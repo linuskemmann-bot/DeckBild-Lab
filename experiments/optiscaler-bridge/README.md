@@ -1,0 +1,9 @@
+# OptiScaler bridge experiment — not a release
+
+Pinned upstream: [OptiScaler v0.9.5 / 90d9568](https://github.com/optiscaler/OptiScaler/tree/90d9568d576d93ebb2d6c1c207596d21e9900651), GPL-3.0. The helper is GPL-3.0-or-later; any distributed modified OptiScaler binary must have its corresponding source and notices available in compliance with upstream licensing. This branch is separate from the Lab and DeckBild release channels.
+
+The source instrumentation targets the successful FFX DX12 evaluation path in inputs/FfxApi_Dx12.cpp. The hook sees the game-supplied renderSize, upscaleSize and resource presence flags for color, depth, motion, exposure and reactive mask. These are dispatch descriptors, not raw pixels, not verified resource contents, not a swapchain output size, and not proof of actual FSR version or generated frames. Passthrough and other input paths are not covered. No GPU readback, shader changes or FG hooks. Throttled file I/O on the calling thread may still cost time; benchmark before release.
+
+The experiment emits the existing Lab schema 1 with producer fsr_dispatch, frame_kind unknown, only for SteamAppId 292030. output_width/height here are the requested upscale dimensions (not display resolution). It requires an explicit DECKBILD_LAB_BRIDGE environment variable for development only; a future managed integration should configure this automatically. No installation, no replacement of the user's existing OptiScaler DLL. No ReShade needed in this path.
+
+Run instrument.py against a clean clone of the exact pinned commit. It checks unique insertion anchors, then copies the original helper and instruments the source. It does not build the complete project. Validate upstream build, runtime path, overhead, and rollback before any device installation. The existing Lab receiver accepts the schema but the current released UI does not expose all these fields. No claim that this is already active on a Steam Deck.
