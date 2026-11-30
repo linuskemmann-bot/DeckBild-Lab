@@ -148,8 +148,8 @@ function Content() {
         {metric("Farbraum",g?.adapter_state==="live"?a?.color_encoding??"–":"–")}
         {metric("Texturgruppen",g?.adapter_state==="live"?g?.catalog_count??0:"–")}
         {metric("Tiefenkandidat",g?.adapter_state!=="live"||a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
-        {btn("Adapter einrichten",()=>navigate("adapter"),busy||!s)}
-        {info("Metadaten sind keine Rohpuffer. Live bedeutet neue, lokal empfangene Proben, keine verifizierte Shaderwirkung.")}
+        {btn(live?"Grafikadapter verwalten":"Erweiterte Grafikdaten aktivieren",()=>navigate("adapter"),busy||!s)}
+        {info("Zusätzliche Grafikdaten; kein aktiver Realism-Effekt.")}
       </PanelSection>
     </>}
     {page==="adapter"&&<>
