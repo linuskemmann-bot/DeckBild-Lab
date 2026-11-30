@@ -32,9 +32,13 @@ class OptiScalerSetupTests(unittest.TestCase):
     def test_binary_changed_after_setup(self):
         self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'connected')
         (self.root/'dxgi.dll').write_bytes(b'updated unrelated build')
-        self.assertEqual(_operate(self.fd,'check',approved=self.approved),'compatible_build_missing')
+        self.assertEqual(_operate(self.fd,'check',approved=self.approved),'inactive_connection')
         self.assertEqual(_operate(self.fd,'disconnect'),'disconnected')
         self.assertEqual((self.root/'dxgi.dll').read_bytes(),b'updated unrelated build')
+    def test_runtime_directory_changed(self):
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'connected')
+        self.assertEqual(_operate(self.fd,'check','/home/deck/new/render-bridge.json',self.approved),'bridge_changed')
+        self.assertEqual(_operate(self.fd,'disconnect'),'disconnected')
     def test_exact_deckbild_proxy_symlink(self):
         library=self.root/'deckbild'/'library'
         binary=library/'versions'/('telemetry-0.9.5-'+self.approved[:12])/'files'/'OptiScaler.dll'
