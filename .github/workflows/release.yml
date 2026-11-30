@@ -1,0 +1,103 @@
+name: Build and publish DeckBild Lab
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lab-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - id: version
+        run: |
+          python3 - <<'PY'
+          import json,os,re
+          p=json.load(open('package.json'));m=json.load(open('plugin.json'))
+          v=p['version']
+          assert re.fullmatch(r'\d+\.\d+\.\d+',v)
+          assert m['name']=='DeckBild Lab'
+          assert p['repository']['url']=='https://github.com/linuskemmann-bot/DeckBild-Lab'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('version='+v+'\n')
+          PY
+      - name: Test collector, graphics and private synchronization
+        run: |
+          python -m py_compile main.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py
+          python -m unittest -v test_lab
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build native Decky UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+          test -s dist/index.js
+      - name: Package and verify
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p 'build/DeckBild Lab/dist'
+          cp main.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
+          cp -r adapter 'build/DeckBild Lab/'
+          cp dist/index.js 'build/DeckBild Lab/dist/'
+          git rev-parse HEAD > 'build/DeckBild Lab/COMMIT.txt'
+          cd build
+          zip -qr "DeckBild-Lab-$VERSION.zip" 'DeckBild Lab'
+          unzip -t "DeckBild-Lab-$VERSION.zip"
+          python3 - <<'PY'
+          import json,os,zipfile
+          v=os.environ['VERSION']
+          with zipfile.ZipFile('DeckBild-Lab-'+v+'.zip') as z:
+              assert z.testzip() is None
+              root='DeckBild Lab/'
+              for f in ('main.py','worker.py','hardware.py','graphics.py','render_bridge.py','private_sync.py','telemetry.py','gamescope_metrics.py','dist/index.js','THIRD-PARTY-LICENSE.txt'):assert root+f in z.namelist(),f
+              assert json.loads(z.read(root+'plugin.json'))['name']=='DeckBild Lab'
+              p=json.loads(z.read(root+'package.json'))
+              assert p['version']==v and p['repository']['url']=='https://github.com/linuskemmann-bot/DeckBild-Lab'
+          PY
+          sha256sum "DeckBild-Lab-$VERSION.zip" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-Lab-release
+          path: |
+            build/DeckBild-Lab-*.zip
+            build/SHA256SUMS
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeckBild-Lab-release
+          path: release
+      - name: Publish new immutable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Version already released; increment package.json version for future releases."
+          else
+            gh release create "v$VERSION" "DeckBild-Lab-$VERSION.zip" SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild Lab $VERSION" --notes "Independent experimental Decky diagnostics plugin. Automated backend tests, UI build and ZIP verification passed. No active in-game Realism effect. Device compatibility requires practical testing. Reports remain local unless private upload is explicitly configured."
+          fi
