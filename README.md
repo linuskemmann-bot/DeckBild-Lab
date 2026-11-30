@@ -4,7 +4,7 @@ Eigenständiges experimentelles Decky-Plugin zur freiwilligen lokalen Grafik- un
 
 ## Aktuelle Version und Installation
 
-**0.4.10 – Übertragung:** Lokale, repository- und inhaltsgebundene Bestätigungen überdauern Neustarts. Hintergrunddienst startet selbstständig, zeigt letzte Versuche und getrennte Zähler für offene, bestätigte und nicht übertragbare Berichte. Automatisierter Test ohne Menü-RPC; Abnahme auf dem Steam Deck bleibt erforderlich. Die bisherigen privaten Upload-Eingänge wurden bestätigt. Keine Änderungen an Upload-Einwilligung oder Grafikpipeline.
+**0.4.12 – Übertragung:** Lokale, repository- und inhaltsgebundene Bestätigungen überdauern Neustarts. Hintergrunddienst startet selbstständig, zeigt letzte Versuche und getrennte Zähler für offene, bestätigte und nicht übertragbare Berichte. Automatisierter Test ohne Menü-RPC; Abnahme auf dem Steam Deck bleibt erforderlich. Die bisherigen privaten Upload-Eingänge wurden bestätigt. Keine Änderungen an Upload-Einwilligung oder Grafikpipeline.
 
 **0.4.1** – Build, 15 automatisierte Backend-Tests und Paketprüfung erfolgreich ([GitHub Actions](https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/46421988659)). Nutzer bestätigt am 30.11.2026 die Aktualisierung über Direct Updater und die Anzeige „Aktuell“. Sensoren, Bildanalyse, Spieladapter und private Übertragung im tatsächlichen Spiel sind noch nicht vollständig abgenommen.
 

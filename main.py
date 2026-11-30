@@ -22,6 +22,7 @@ class Plugin:
         self.pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'recording-enabled.json'
         self.capture_pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'image-analysis.json'
         self.bridge=Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'render-bridge.json'
+        self.live_snapshot=self.bridge.with_name('live-metrics.json');self.live_written=0.
         try: enabled=json.loads(self.pref.read_text()) is True
         except (OSError,ValueError):enabled=False
         if enabled:await self.set_recording(True)
@@ -114,7 +115,9 @@ class Plugin:
                         except asyncio.TimeoutError:
                             self.store.error='worker_timeout';break
                         if not line:break
-                        try:self.store.ingest(json.loads(line))
+                        try:
+                            self.store.ingest(json.loads(line))
+                            self._publish_live()
                         except (ValueError,TypeError):self.store.error='invalid_worker_data'
                 finally:
                     await self._terminate()
@@ -127,6 +130,27 @@ class Plugin:
         finally:
             await self._terminate()
             self.store.finish('stopped')
+    def _publish_live(self):
+        # Local runtime only; no new upload, no GPU polling or injection.
+        now=time.monotonic()
+        if now-self.live_written<2:return
+        self.live_written=now
+        active=self.store.active
+        recent=list(self.store.recent)
+        if not active or not recent:return
+        g=self.store.graphics_status()
+        packet=g['latest_adapter'] if g['adapter_state']=='live' else None
+        # Mean frametime per consecutive sample block; not a wall-clock time axis.
+        chunk=max(1,(len(recent)+47)//48)
+        history=[round(sum(recent[i:i+chunk])/len(recent[i:i+chunk]),3) for i in range(0,len(recent),chunk)]
+        data={'schema':1,'app_id':active['app_id'],'unix':int(time.time()),'presentation_fps':round(1000*len(recent)/sum(recent),2),'frametime_ms':round(sum(recent)/len(recent),3),'history_ms':history,'adapter':packet}
+        tmp=self.live_snapshot.with_suffix('.tmp')
+        try:
+            fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+            with os.fdopen(fd,'w') as f:json.dump(data,f,allow_nan=False,separators=(',',':'))
+            os.replace(tmp,self.live_snapshot)
+        except (OSError,ValueError):
+            pass
     async def _terminate(self):
         p=self.process;self.process=None
         if p and p.returncode is None:
@@ -156,6 +180,19 @@ class Plugin:
                     self.task=None
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
+    async def start_measurement(self):
+        # One explicit Lab action. No DLL replacement, no launch-option changes.
+        # Missing or unavailable adapter never prevents standalone measurements.
+        await self.set_image_analysis(True)
+        await self.set_recording(True)
+        state='unavailable'
+        try:
+            state=await self.optiscaler_adapter('check',False)
+            if state=='ready':
+                state=await self.optiscaler_adapter('connect',True)
+        except Exception:
+            state='unavailable'
+        return dict(await self.status(),adapter_setup=state)
     async def status(self):
         return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_total':getattr(self,'sync_total',None),'sync_other':getattr(self,'sync_other',None),'sync_worker_active':bool(getattr(self,'sync_task',None) and not self.sync_task.done()),'sync_last_attempt':getattr(self,'sync_last_attempt',None),'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
     def capture_enabled(self):
@@ -200,6 +237,36 @@ class Plugin:
         except asyncio.TimeoutError:
             p.kill()
             await p.wait()
+            return 'filesystem_conflict'
+        except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
+    async def optiscaler_adapter(self,action:str,confirmed:bool=False):
+        if action not in ('check','connect','disconnect'):return 'unsupported'
+        if action!='check' and confirmed is not True:return 'confirmation_required'
+        if action!='check' and self.store.active and self.store.active.get('app_id')==292030:
+            return 'game_running'
+        import pwd
+        user=getattr(decky,'DECKY_USER',None)
+        if not user or user=='root':return 'wrong_user'
+        p=None
+        try:
+            pw=pwd.getpwnam(user)
+            if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):return 'wrong_user'
+            kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
+            async with self.lock:
+                p=await asyncio.create_subprocess_exec(
+                    '/usr/bin/python3','-E','-s',str(Path(__file__).resolve().with_name('optiscaler_setup.py')),
+                    action,str(self.bridge),'confirmed' if confirmed else 'check',
+                    env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},
+                    stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
+                out,_=await asyncio.wait_for(p.communicate(),30)
+                if p.returncode!=0:return 'filesystem_conflict'
+                result=json.loads(out)
+                return result if isinstance(result,str) else 'filesystem_conflict'
+        except asyncio.TimeoutError:
+            if p is not None:
+                try:p.kill()
+                except ProcessLookupError:pass
+                await p.wait()
             return 'filesystem_conflict'
         except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
     async def plan_adapter_launch(self,current:str,action:str):

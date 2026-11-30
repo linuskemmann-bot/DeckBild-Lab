@@ -9,9 +9,10 @@ function DeviceQR(){return <svg role="img" aria-label="GitHub Geräteanmeldung Q
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
 type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
-type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_total?:number|null; sync_other?:number|null; sync_worker_active?:boolean; sync_last_attempt?:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_total?:number|null; sync_other?:number|null; sync_worker_active?:boolean; sync_last_attempt?:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;render_width?:number;render_height?:number;upscale_width?:number;upscale_height?:number;buffers?:Record<string,boolean>;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
+const startMeasurement = callable<[],Status & {adapter_setup:string}>("start_measurement");
 const exportReports = callable<[],string>("export_reports");
 const configureUpload=callable<[repo:string,token:string],{ok:boolean;error?:string}>("configure_upload");
 const startDevice=callable<[],DeviceLogin>("start_device_login");
@@ -23,9 +24,9 @@ const planLaunch=callable<[current:string,action:string],{state:string;options:s
 type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean;addon_managed?:boolean;bridge_configured?:boolean}[]};
 const inspectGame=callable<[],AdapterScan>("inspect_adapter_game");
 const manageGame=callable<[mode:string,action:string,confirmed:boolean],string>("manage_adapter_game");
+const optiAdapter=callable<[action:string,confirmed:boolean],string>("optiscaler_adapter");
 const installLabel=(v:string)=>({installed:"Add-on installiert. Startoption noch erforderlich.",installed_auto:"Fertig. Starte The Witcher 3. Lab prüft die Verbindung automatisch.",removed_auto:"Lab-Adapter entfernt. Deine übrige Grafik bleibt unverändert.",removed:"Lab-Add-on entfernt.",existing_file:"Datei oder Einrichtungsnachweis bereits vorhanden.",not_managed:"Keine von Lab verwaltete Installation.",changed_file:"Datei verändert – Entfernung verweigert.",custom_path:"Abweichender ReShade-Add-on-Pfad – keine Änderung.",package_unavailable:"Adapterpaket fehlt oder ungültig.",game_running:"Spiel vollständig beenden.",target_unavailable:"Spielordner nicht eindeutig.",reshade_required:"Vorhandenes ReShade erforderlich.",wrong_user:"Steam-Benutzer oder Dateirechte nicht eindeutig.",filesystem_conflict:"Dateikonflikt – Einrichtung gestoppt.",confirmation_required:"Bestätigung erforderlich."}[v]??"Unbekannter Status");
 const scanLabel=(state:string)=>({not_found:"Nicht gefunden",home_unavailable:"Steam-Benutzer nicht erkannt",ambiguous:"Mehrere Installationen",exe_not_found:"Spiel-EXE fehlt",found:"Gefunden",reshade_candidate:"ReShade-Hinweise",proxy_present:"Grafik-DLL vorhanden",reshade_config_only:"Nur ReShade-Konfiguration",no_reshade_evidence:"Kein ReShade-Hinweis"}[state]??"Unbekannt");
-const markIssue=callable<[kind:string],boolean>("mark_issue");
 type Page = "home" | "performance" | "graphics" | "adapter" | "sync" | "connect";
 const note={fontSize:12,lineHeight:"1.45",opacity:.78,overflowWrap:"anywhere" as const,minWidth:0};
 function Metric({label,value}:{label:string;value:string|number}) {
@@ -47,6 +48,9 @@ function Content() {
   const [launchPlanState,setLaunchPlanState]=useState("");
   const makeLaunchPlan=(kind:string)=>void action(async()=>{const r=await planLaunch(currentLaunch,kind);setLaunchPlanState(r.state);setLaunch(r.options??"");});
   const [scan,setScan]=useState<AdapterScan|null>(null);
+  const [opti,setOpti]=useState("checking");
+  const refreshAdapter=async()=>{setScan(await inspectGame());setOpti(await optiAdapter("check",false));};
+  const changeOpti=(kind:string)=>void action(async()=>{const result=await optiAdapter(kind,true);setInstallResult(({connected:"Fertig. Starte The Witcher 3. Lab erkennt neue Daten automatisch.",disconnected:"OptiScaler-Verbindung entfernt. Grafikprofil unverändert.",already_configured:"Bereits eingerichtet.",bridge_changed:"Verbindungspfad geändert. Entferne zuerst die bisherige Verbindung.",other_adapter_present:"Ein ReShade-Adapter ist vorhanden. Entferne ihn zuerst, um zwei Datenquellen zu vermeiden."} as Record<string,string>)[result]??installLabel(result));await refreshAdapter();});
   const [removeConfirm,setRemoveConfirm]=useState(false);
   const [launchOpen,setLaunchOpen]=useState(false);
   const [launchKind,setLaunchKind]=useState("add");
@@ -59,9 +63,19 @@ function Content() {
     void refresh();const timer=setInterval(()=>void refresh(),2000);
     return ()=>{mounted=false;clearInterval(timer);};
   },[]);
-  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setCurrentLaunch("");setLaunchPlanState("");setReport("");setManual(false);setRemoveConfirm(false);setLaunchOpen(false);setLaunchKind("add");setInstallResult("");setPage(p);if(p==="adapter"){setScan(null);void action(async()=>setScan(await inspectGame()));}};
+  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setCurrentLaunch("");setLaunchPlanState("");setReport("");setManual(false);setRemoveConfirm(false);setLaunchOpen(false);setLaunchKind("add");setInstallResult("");setPage(p);if(p==="adapter"){setScan(null);setOpti("checking");void action(refreshAdapter);}};
   const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();}catch{setError("Aktion fehlgeschlagen. Bitte erneut versuchen.");}finally{setBusy(false);}};
-  const toggle=(v:boolean)=>void action(async()=>setS(await setRecording(v)));
+  const [setupNote,setSetupNote]=useState("");
+  const toggle=(v:boolean)=>void action(async()=>{
+    if(!v){setS(await setRecording(false));setSetupNote("");return;}
+    const next=await startMeasurement();
+    setS(next);
+    setSetupNote(["connected","already_configured"].includes(next.adapter_setup)
+      ?"Grafikadapter bereit. Live-Daten werden erst im Spiel bestätigt."
+      :next.adapter_setup==="game_running"
+      ?"Messung läuft. Neue Grafikadapter-Verbindung erst bei geschlossenem Spiel möglich."
+      :"Messung ohne zusätzlichen Renderadapter. Grafikprofil unverändert.");
+  });
   const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
   const copy=async(value:string)=>{try{await navigator.clipboard.writeText(value);toaster.toast({title:"DeckBild Lab",body:"Kopiert"});return true;}catch{return false;}};
   const exportNow=()=>void action(async()=>{const v=await exportReports();if(!await copy(v))setReport(v);});
@@ -71,12 +85,12 @@ function Content() {
     else setError(errorText(result.error)||"Verbindung fehlgeschlagen.");
   });
   const disconnect=()=>void action(async()=>{await disableUpload();setS(await status());});
-  const marker=(kind:string)=>void action(async()=>{const ok=await markIssue(kind);toaster.toast({title:"DeckBild Lab",body:ok?"Markierung gespeichert":"Keine aktive Sitzung oder Limit erreicht"});});
   const t=s?.session,h=s?.hardware,g=s?.graphics,a=g?.latest_adapter;
   const target=scan?.targets.find(x=>x.mode==="DX12")??scan?.targets[0];
   const live=g?.adapter_state==="live"&&t?.app_id===292030;
   const running=t?.app_id===292030;
-  const canInstall=target?.state==="reshade_candidate"&&!target.addon_present&&!target.addon_managed&&s?.adapter_package==="bundled";
+  const optiReady=opti==="ready"||opti==="already_configured"||opti==="bridge_changed"||opti==="inactive_connection";
+  const canInstall=!optiReady&&target?.state==="reshade_candidate"&&!target.addon_present&&!target.addon_managed&&s?.adapter_package==="bundled";
   const connected=s?.upload==="private_github";
   const device=s?.device_login;
   const [manual,setManual]=useState(false);
@@ -87,25 +101,55 @@ function Content() {
     {page!=="home"&&<PanelSection>{btn("Zur Übersicht",()=>navigate("home"),busy)}</PanelSection>}
     {(offline||error)&&<PanelSection>{info(offline?"Backend nicht erreichbar.":error)}</PanelSection>}
     {page==="home"&&<>
-      <PanelSection title="Aufzeichnung">
-        <PanelSectionRow><ToggleField label="Automatisch erfassen" checked={s?.recording??false} disabled={busy||!s} onChange={toggle}/></PanelSectionRow>
-        {metric("Status",s?.recording?(t?"Aktiv":"Warte auf Spiel"):"Aus")}
+      <PanelSection title="Messung">
+        {btn(busy?"Messung wird eingerichtet …":s?.recording?"Messung stoppen":"Messung starten",()=>toggle(!s?.recording),busy||!s||offline)}
+        {metric("Status",s?.recording?(t?"Messung läuft":"Warte auf Spiel"):"Bereit")}
+        {t&&metric("Steam-App",t.app_id)}
+        {t&&metric("Messabschnitt",fmt(t.duration_s," s"))}
+        {setupNote&&info(setupNote)}
         {s?.error&&info(errorText(s.error))}
-        {metric("FPS",fmt(t?.recent_fps,"",1))}
-        {metric("GPU",fmt(h?.gpu_busy_pct," %"))}
-        {metric("Berichte",s?.saved??0)}
-        {info("Aufzeichnung bleibt nach Neustart aktiv.")}
       </PanelSection>
-      <PanelSection title="Diagnose">
-        {btn("Performance",()=>navigate("performance"))}
-        {btn("Grafik",()=>navigate("graphics"))}
-        {btn(connected?"GitHub · verbunden":"GitHub · einrichten",()=>navigate("sync"))}
+      <PanelSection title="Performance">
+        {metric("Gemessene FPS",fmt(t?.recent_fps,"",1))}
+        {metric("Frametime P95 (Obergrenze)",fmt(t?.p95_ms_upper_bin," ms"))}
+        {metric("Native FPS","Nicht separat gemessen")}
+        {metric("Generierte FPS","Nicht separat gemessen")}
+        {metric("Messwerte",t?.sample_count??0)}
+        {metric("Frames über 50 ms",t?.over_50ms??0)}
       </PanelSection>
-      <PanelSection title="Markierungen">
-        {btn("Ruckler",()=>marker("stutter"),busy||!t)}
-        {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
+      <PanelSection title="Grafikdaten">
+        {metric("Renderadapter",live?"Live · Metadaten":g?.adapter_state==="stale"?"Keine neuen Daten":t?"Nicht bestätigt":"Warte auf Spiel")}
+        {metric("Renderauflösung",live&&a?.render_width&&a?.render_height?`${a.render_width} × ${a.render_height}`:"–")}
+        {metric("Upscaling-Ziel",live&&a?.upscale_width&&a?.upscale_height?`${a.upscale_width} × ${a.upscale_height}`:"–")}
+        {metric("Ausgabe",live&&a?.output_width&&a?.output_height?`${a.output_width} × ${a.output_height}`:"–")}
+        {metric("Tiefenpuffer vorhanden",live?yes(a?.buffers?.depth):"–")}
+        {metric("Bewegungsvektoren vorhanden",live?yes(a?.buffers?.motion):"–")}
+        {metric("Belichtungspuffer vorhanden",live?yes(a?.buffers?.exposure):"–")}
+        {metric("Bildproben",g?.image_samples??0)}
+        {metric("Adapterproben",g?.bridge_samples??0)}
+        {g?.error&&info(errorText(g.error))}
+        {info("Bildstatistik und Puffer-Metadaten, keine Bilddateien oder Pufferinhalte.")}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.10")}</PanelSection>
+      <PanelSection title="Hardware">
+        {metric("GPU / CPU",fmt(h?.gpu_busy_pct," %")+" / "+fmt(h?.cpu_busy_pct," %"))}
+        {metric("GPU-Temperatur",fmt(h?.gpu_temp_c," °C"))}
+        {metric("CPU-Temperatur",fmt(h?.cpu_temp_c," °C"))}
+        {metric("GPU-Leistung",fmt(h?.gpu_power_w," W",1))}
+        {metric("Akkuleistung",fmt(h?.battery_power_w," W",1))}
+        {metric("VRAM / RAM",fmt(h?.vram_used_mib," MiB")+" / "+fmt(h?.ram_used_mib," MiB"))}
+      </PanelSection>
+      <PanelSection title="Übertragung">
+        {metric("GitHub",connected?(s?.sync_error?"Fehler":s?.sync_verified?"Verbunden · bestätigt":"Verbunden"):"Nur lokal")}
+        {metric("Hintergrunddienst",!connected?"Aus":s?.sync_worker_active?"Aktiv":"Nicht aktiv")}
+        {metric("Berichte",s?.sync_total??"–")}
+        {metric("Offen",s?.sync_pending??"–")}
+        {metric("Lokal bestätigt",s?.sync_total==null?"–":s?.sync_count??0)}
+        {metric("Laufend / nicht übertragbar",s?.sync_other??"–")}
+        {s?.sync_error&&info(errorText(s.sync_error))}
+        {info("Fertige Abschnitte alle 10 Min. und bei Fokuswechsel / Stopp. Upload auch bei geschlossenem Menü.")}
+        {btn(connected?"Einstellungen · GitHub":"GitHub einrichten",()=>navigate("sync"),busy)}
+        {btn("Erweiterte Einstellungen",()=>navigate("graphics"),busy)}
+      </PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -145,6 +189,16 @@ function Content() {
         {metric("Proben im Abschnitt",g?.bridge_samples??0)}
         {metric("API",g?.adapter_state==="live"?a?.api??"–":"–")}
         {metric("Ausgabe",g?.adapter_state==="live"&&a?.output_width&&a?.output_height?`${a.output_width} × ${a.output_height}`:"–")}
+        {g?.adapter_state==="live"&&a?.producer==="fsr_dispatch"&&<>
+          {metric("Quelle","OptiScaler · FFX")}
+          {metric("Renderauflösung",a.render_width&&a.render_height?`${a.render_width} × ${a.render_height}`:"–")}
+          {metric("Upscaling-Ziel",a.upscale_width&&a.upscale_height?`${a.upscale_width} × ${a.upscale_height}`:"–")}
+          {metric("Tiefenpuffer",yes(a.buffers?.depth))}
+          {metric("Bewegungsvektoren",yes(a.buffers?.motion))}
+          {metric("Belichtungspuffer",yes(a.buffers?.exposure))}
+          {metric("Reactive Mask",yes(a.buffers?.reactive))}
+          {info("Pufferverfügbarkeit, keine Messung der Inhalte.")}
+        </>}
         {metric("Farbraum",g?.adapter_state==="live"?a?.color_encoding??"–":"–")}
         {metric("Texturgruppen",g?.adapter_state==="live"?g?.catalog_count??0:"–")}
         {metric("Tiefenkandidat",g?.adapter_state!=="live"||a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
@@ -159,10 +213,18 @@ function Content() {
         {scan&&scan.state!=="found"&&info("Spiel konnte nicht eindeutig gefunden werden: "+scanLabel(scan.state)+".")}
         {scan?.state==="found"&&!target&&info("Keine passende Spielversion gefunden.")}
         {live&&info("Aktiv. Erweiterte Grafikdaten kommen an. Du kannst weiterspielen.")}
-        {target&&!live&&<>
+        {optiReady&&<>
+          {info(opti==="ready"?"Kompatibler DeckBild-OptiScaler erkannt. Keine weiteren Grafikmodifikationen notwendig.":opti==="already_configured"?"OptiScaler verbunden. Starte das Spiel und aktiviere die Aufzeichnung.":opti==="inactive_connection"?"Die Testbibliothek wurde entfernt oder gewechselt. Die alte Verbindung kann entfernt werden.":"Der bisherige Verbindungspfad stimmt nicht mehr. Verbindung einmal entfernen und neu einrichten.")}
+          {opti==="ready"&&running&&info("Spiel vollständig beenden, um die Grafikdatenerfassung einzurichten.")}
+          {opti==="ready"&&btn("Grafikdaten aktivieren",()=>changeOpti("connect"),busy||running)}
+          {opti!=="ready"&&btn("OptiScaler-Verbindung entfernen",()=>changeOpti("disconnect"),busy||running)}
+        </>}
+        {opti==="compatible_build_missing"&&target?.state==="proxy_present"&&!live&&info("DeckBild oder eine andere Grafikmodifikation erkannt. Der installierte OptiScaler unterstützt die direkte Lab-Messung noch nicht. Das Grafikprofil bleibt unverändert.")}
+        {opti==="other_adapter_present"&&info("Zuerst den bestehenden Lab-ReShade-Adapter entfernen, wenn du den direkten OptiScaler-Weg verwenden möchtest.")}
+        {target&&!live&&!optiReady&&<>
           {target.addon_present&&info(target.bridge_configured?"Adapter eingerichtet. Starte das Spiel; Lab prüft die Verbindung automatisch.":"Adapter vorhanden. Bei dieser älteren Installation wird noch eine Startoption benötigt.")}
           {!target.addon_present&&target.addon_managed&&info("Eine frühere Einrichtung wurde unterbrochen. Entferne den Einrichtungsrest und versuche es erneut.")}
-          {!target.addon_present&&!target.addon_managed&&target.state!=="reshade_candidate"&&info(target.state==="proxy_present"?"Eine andere Grafikmodifikation wurde gefunden, aber kein eindeutig erkennbares ReShade. Lab überschreibt sie nicht. Die normale Bildanalyse funktioniert weiterhin.":"ReShade wurde nicht vollständig erkannt. Der erweiterte Adapter benötigt ReShade mit Add-on-Unterstützung. Lab verändert deine Grafik nicht automatisch.")}
+          {!target.addon_present&&!target.addon_managed&&target.state!=="reshade_candidate"&&opti!=="compatible_build_missing"&&info(target.state==="proxy_present"?"Eine andere Grafikmodifikation wurde gefunden, aber kein eindeutig erkennbares ReShade. Lab überschreibt sie nicht. Die normale Bildanalyse funktioniert weiterhin.":"ReShade wurde nicht vollständig erkannt. Der erweiterte Adapter benötigt ReShade mit Add-on-Unterstützung. Lab verändert deine Grafik nicht automatisch.")}
           {!target.addon_present&&target.state==="reshade_candidate"&&s?.adapter_package!=="bundled"&&info("Das Adapterpaket fehlt oder ist beschädigt. Bitte Lab aktualisieren.")}
           {canInstall&&running&&info("Bitte The Witcher 3 vollständig beenden. Danach kannst du den Adapter installieren.")}
           {canInstall&&!running&&<>
@@ -182,8 +244,8 @@ function Content() {
           {launchPlanState==="unchanged"&&info("Keine Änderung nötig.")}
           {launchPlanState==="ready"&&<>{info(launch||"(Leere Startoption)")}{btn("Vorschlag kopieren",()=>void action(async()=>{if(!await copy(launch))setError("Kopieren fehlgeschlagen.");}),busy)}{info("Den kopierten Text in Steam einfügen. Danach das Spiel starten.")}</>}
         </>}
-        {btn("Erneut prüfen",()=>void action(async()=>setScan(await inspectGame())),busy||!s)}
-        {scan&&btn("Prüfergebnis kopieren",()=>void action(async()=>{if(!await copy(JSON.stringify({state:scan.state,targets:scan.targets,package:s?.adapter_package,result:installResult})))setError("Kopieren fehlgeschlagen.");}),busy)}
+        {btn("Erneut prüfen",()=>void action(refreshAdapter),busy||!s)}
+        {scan&&btn("Prüfergebnis kopieren",()=>void action(async()=>{if(!await copy(JSON.stringify({state:scan.state,targets:scan.targets,package:s?.adapter_package,optiscaler:opti,result:installResult})))setError("Kopieren fehlgeschlagen.");}),busy)}
       </PanelSection>
       {scan?.targets.some(x=>x.addon_managed)&&<PanelSection title="Verwaltung">
         {!removeConfirm&&btn("Lab-Adapter entfernen …",()=>setRemoveConfirm(true),busy)}
