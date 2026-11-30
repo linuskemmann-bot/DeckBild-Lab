@@ -77,7 +77,12 @@ def _operate(dfd, action, bridge=None, approved=None, library_root=None):
         try:
             if _proxy_hash(dfd,name,library_root,approved)==approved:matched.append(name)
         except (OSError,ValueError):continue
-    if len(matched)!=1:return 'ambiguous_binary' if matched else 'compatible_build_missing'
+    if len(matched)!=1:
+        if not matched and _exists(dfd,RECEIPT):
+            receipt=_owned(dfd)
+            if receipt and (not _exists(dfd,NAME) or _hash(_read_at(dfd,NAME,4096))==receipt['sha256']):
+                return 'inactive_connection'
+        return 'ambiguous_binary' if matched else 'compatible_build_missing'
     if _exists(dfd,NAME) or _exists(dfd,RECEIPT):
         receipt=_owned(dfd)
         if receipt and _exists(dfd,NAME) and _hash(_read_at(dfd,NAME,4096))==receipt['sha256']:
@@ -106,7 +111,7 @@ def manage(home, action, bridge=None, approved=None, confirmed=False):
         try:
             if os.fstat(fd).st_uid!=os.geteuid():return 'wrong_user'
             if action!='check' and game_running():return 'game_running'
-            if action=='connect' and _exists(fd,'DeckBildLabMetadata.addon64'):return 'other_adapter_present'
+            if action in ('check','connect') and _exists(fd,'DeckBildLabMetadata.addon64'):return 'other_adapter_present'
             return _operate(fd,action,bridge,approved,Path(home)/'deckbild'/'library')
         finally:os.close(fd)
     except (OSError,ValueError,TypeError):return 'filesystem_conflict'
