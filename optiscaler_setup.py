@@ -81,6 +81,7 @@ def _operate(dfd, action, bridge=None, approved=None, library_root=None):
     if _exists(dfd,NAME) or _exists(dfd,RECEIPT):
         receipt=_owned(dfd)
         if receipt and _exists(dfd,NAME) and _hash(_read_at(dfd,NAME,4096))==receipt['sha256']:
+            if bridge is not None and _hash(_bridge_bytes(bridge))!=receipt['sha256']:return 'bridge_changed'
             return 'already_configured'
         return 'existing_file'
     if action=='check':return 'ready'
@@ -105,6 +106,14 @@ def manage(home, action, bridge=None, approved=None, confirmed=False):
         try:
             if os.fstat(fd).st_uid!=os.geteuid():return 'wrong_user'
             if action!='check' and game_running():return 'game_running'
+            if action=='connect' and _exists(fd,'DeckBildLabMetadata.addon64'):return 'other_adapter_present'
             return _operate(fd,action,bridge,approved,Path(home)/'deckbild'/'library')
         finally:os.close(fd)
     except (OSError,ValueError,TypeError):return 'filesystem_conflict'
+
+if __name__=='__main__':
+    import sys
+    if len(sys.argv)!=4 or sys.argv[1] not in ('check','connect','disconnect'):
+        raise SystemExit(2)
+    # The approved checksum is fixed by the build, never supplied by the UI.
+    print(json.dumps(manage(Path.home(),sys.argv[1],sys.argv[2],CANDIDATE_SHA,sys.argv[3]=='confirmed')))
