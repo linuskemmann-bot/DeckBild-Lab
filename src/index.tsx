@@ -3,6 +3,10 @@ import { callable, definePlugin, toaster } from "@decky/api";
 import { useState, useEffect } from "react";
 import { FaFlask } from "react-icons/fa";
 
+// Fixed offline QR for https://github.com/login/device, 29 modules plus quiet zone.
+const deviceQrRows=[533611135,273882177,391827037,390932573,390464605,273649473,534074751,1811968,11358057,307341119,255520967,218967432,444255738,3924001,533887092,175281032,143796971,317847064,430037825,431375800,100240225,488557824,156435071,387044673,166920285,400046941,387848797,155079745,200428927];
+function DeviceQR(){return <svg role="img" aria-label="GitHub Geräteanmeldung QR-Code" viewBox="0 0 37 37" width="148" height="148" shapeRendering="crispEdges"><rect width="37" height="37" fill="white"/><path fill="black" d={deviceQrRows.map((row,y)=>Array.from({length:29},(_,x)=>(row>>>x)&1?`M${x+4} ${y+4}h1v1h-1z`:"").join("")).join("")}/></svg>;}
+
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
 type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
 type Status = {device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
@@ -84,7 +88,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.6")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.7")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -152,6 +156,7 @@ function Content() {
         {info("Mit dem iPhone anmelden. Nur das private Lab-Datenrepository freigeben.")}
         {device?.state==="waiting"?<>
           {info("Öffne github.com/login/device auf dem iPhone und gib diesen Code ein:")}
+          <PanelSectionRow><div style={{display:"flex",justifyContent:"center",width:"100%"}}><DeviceQR/></div></PanelSectionRow>
           <PanelSectionRow><div style={{fontSize:24,fontWeight:700,textAlign:"center",letterSpacing:2,width:"100%"}}>{device.user_code}</div></PanelSectionRow>
           {metric("Gültig",fmt(device.expires_in," s"))}
           {info("Nur bestätigen, wenn GitHub deine eigene DeckBild-Lab-App anzeigt. Kein Token muss abgetippt werden.")}
