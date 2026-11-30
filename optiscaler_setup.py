@@ -13,6 +13,8 @@ NAME='DeckBildOptiScaler.bridge'
 RECEIPT='.deckbild-optiscaler-bridge.json'
 DLL_NAMES=('OptiScaler.dll','dxgi.dll','d3d12.dll','d3d11.dll','winmm.dll','version.dll','nvngx.dll')
 MAX_DLL=128*1024*1024
+# Exact CI candidate, not an installation approval.
+CANDIDATE_SHA='36df7e05aabd809335ed276b7bd68083a9144d1c25dddc5e68c300393cadcf2c'
 HEX=re.compile(r'[a-f0-9]{64}')
 
 def _hash(data):return hashlib.sha256(data).hexdigest()
@@ -31,6 +33,24 @@ def _binary_hash(dfd,name):
             digest.update(data)
         return digest.hexdigest()
 
+def _proxy_hash(dfd,name,library_root,approved):
+    info=os.stat(name,dir_fd=dfd,follow_symlinks=False)
+    if not stat.S_ISLNK(info.st_mode):
+        return _binary_hash(dfd,name)
+    if name!='dxgi.dll' or library_root is None:
+        raise ValueError('unapproved proxy link')
+    expected=Path(library_root)/'versions'/('telemetry-0.9.5-'+approved[:12])/'files'/'OptiScaler.dll'
+    actual=os.readlink(name,dir_fd=dfd)
+    if not os.path.isabs(actual) or Path(actual)!=expected or expected.resolve(strict=True)!=expected:
+        raise ValueError('unapproved proxy target')
+    parent=os.open(expected.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        if os.fstat(parent).st_uid!=os.geteuid():raise ValueError('wrong library owner')
+        result=_binary_hash(parent,expected.name)
+        if os.readlink(name,dir_fd=dfd)!=actual:raise ValueError('proxy changed')
+        return result
+    finally:os.close(parent)
+
 def _owned(dfd):
     if not _exists(dfd,RECEIPT):return None
     r=json.loads(_read_at(dfd,RECEIPT,4096))
@@ -40,7 +60,7 @@ def _owned(dfd):
         raise ValueError('invalid digest')
     return r
 
-def _operate(dfd, action, bridge=None, approved=None):
+def _operate(dfd, action, bridge=None, approved=None, library_root=None):
     if action=='disconnect':
         receipt=_owned(dfd)
         if receipt is None:return 'not_managed'
@@ -55,7 +75,7 @@ def _operate(dfd, action, bridge=None, approved=None):
     for name in DLL_NAMES:
         if not _exists(dfd,name):continue
         try:
-            if _binary_hash(dfd,name)==approved:matched.append(name)
+            if _proxy_hash(dfd,name,library_root,approved)==approved:matched.append(name)
         except (OSError,ValueError):continue
     if len(matched)!=1:return 'ambiguous_binary' if matched else 'compatible_build_missing'
     if _exists(dfd,NAME) or _exists(dfd,RECEIPT):
@@ -85,6 +105,6 @@ def manage(home, action, bridge=None, approved=None, confirmed=False):
         try:
             if os.fstat(fd).st_uid!=os.geteuid():return 'wrong_user'
             if action!='check' and game_running():return 'game_running'
-            return _operate(fd,action,bridge,approved)
+            return _operate(fd,action,bridge,approved,Path(home)/'deckbild'/'library')
         finally:os.close(fd)
     except (OSError,ValueError,TypeError):return 'filesystem_conflict'
