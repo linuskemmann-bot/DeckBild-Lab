@@ -2,7 +2,7 @@ import base64,json,tempfile,unittest,urllib.error
 from pathlib import Path
 from telemetry import Store
 from private_sync import GitHubSync,error_code,pending_reports
-from device_auth import DeviceLogin,refresh_config,TARGET_REPO,CODE_URL,TOKEN_URL,VERIFY_URL
+from device_auth import DeviceLogin,refresh_config,TARGET_REPO,TARGET_REPO_ID,CODE_URL,TOKEN_URL,VERIFY_URL
 from hardware import Hardware,safe_metrics
 from graphics import image_stats,GraphicsReader,WlArray
 from render_bridge import valid_packet,read_packet
@@ -248,6 +248,7 @@ class DeviceAuthTests(unittest.TestCase):
         self.assertNotIn(cfg["token"],json.dumps(self.device.status()))
         self.assertNotIn(cfg["refresh_token"],json.dumps(self.device.status()))
         self.assertEqual(self.calls[-1][1]["grant_type"],"urn:ietf:params:oauth:grant-type:device_code")
+        self.assertEqual(self.calls[-1][1]["repository_id"],str(TARGET_REPO_ID))
     def test_wrong_url_and_missing_registration_fail_closed(self):
         self.responses=[self.code(verification_uri="https://example.com")]
         self.assertEqual(self.device.start()["state"],"start_failed")
