@@ -40,4 +40,13 @@ jobs:
           $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
           if ($dlls.Count -eq 0) { throw 'OptiScaler.dll not found' }
           $dlls | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize
-      # No distribution of binaries, release, or installation from this workflow.
+      - name: Package exact candidate and corresponding source
+        run: python experiments/optiscaler-bridge/package_candidate.py upstream upstream/x64/Release/OptiScaler.dll candidate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: optiscaler-experimental-candidate
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      # CI review artifact only; no GitHub release or automatic installation.
