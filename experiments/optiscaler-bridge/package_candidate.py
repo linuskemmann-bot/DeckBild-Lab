@@ -19,8 +19,10 @@ def package(root,dll,dest):
     root=root.resolve();dll=dll.resolve();dest=dest.resolve()
     if git(root,"rev-parse","HEAD").decode().strip()!=PIN:
         raise ValueError("unexpected upstream")
-    if dll.name!="OptiScaler.dll" or not dll.is_file() or not dll.is_relative_to(root):
-        raise ValueError("invalid candidate")
+    expected=(root/"x64"/"Release").resolve()
+    if dll.name.casefold()!="optiscaler.dll":raise ValueError(f"unexpected binary name: {dll.name}")
+    if not dll.is_file():raise ValueError(f"binary missing: {dll}")
+    if not dll.is_relative_to(expected):raise ValueError(f"binary outside build directory: {dll}; expected {expected}")
     paths=set(git(root,"ls-files","--recurse-submodules","-z").decode("utf-8").split("\0"))
     paths.discard("")
     paths.add("OptiScaler/inputs/DeckBildProbe.h")
