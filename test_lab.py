@@ -282,3 +282,18 @@ class DeviceAuthTests(unittest.TestCase):
         self.assertIsNone(self.device.poll());self.assertEqual(self.device.state,"auth_failed")
 
 if __name__=='__main__':unittest.main()
+
+class TLSContextTests(unittest.TestCase):
+    def test_system_ca_bundle_preserves_verification(self):
+        import ssl,private_sync
+        with patch.object(private_sync.ssl,'create_default_context') as create, patch.object(private_sync.os.path,'isfile',return_value=True), patch.object(private_sync.urllib.request,'build_opener') as build:
+            context=create.return_value
+            private_sync.github_opener()
+            context.load_verify_locations.assert_called_once_with(cafile='/etc/ssl/certs/ca-certificates.crt')
+            self.assertIs(build.call_args.args[1]._context,context)
+    def test_real_context_requires_certificate_and_hostname(self):
+        import ssl,private_sync,urllib.request
+        opener=private_sync.github_opener()
+        context=next(h._context for h in opener.handlers if isinstance(h,urllib.request.HTTPSHandler))
+        self.assertEqual(context.verify_mode,ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
