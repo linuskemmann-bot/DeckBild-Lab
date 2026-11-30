@@ -29,6 +29,12 @@ class OptiScalerSetupTests(unittest.TestCase):
         (self.root/'OptiScaler.dll').write_bytes(self.binary)
         self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'ambiguous_binary')
         self.assertFalse((self.root/NAME).exists())
+    def test_binary_changed_after_setup(self):
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'connected')
+        (self.root/'dxgi.dll').write_bytes(b'updated unrelated build')
+        self.assertEqual(_operate(self.fd,'check',approved=self.approved),'compatible_build_missing')
+        self.assertEqual(_operate(self.fd,'disconnect'),'disconnected')
+        self.assertEqual((self.root/'dxgi.dll').read_bytes(),b'updated unrelated build')
     def test_foreign_sidecar(self):
         (self.root/NAME).write_text('foreign')
         self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'existing_file')
