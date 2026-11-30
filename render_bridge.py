@@ -4,7 +4,7 @@ All fields are producer-reported, not independently verified game capabilities.
 """
 import json,math,os,stat,time
 from pathlib import Path
-NUMBERS={'depth_candidate_width':(1,16384),'depth_candidate_height':(1,16384),'depth_candidate_format_id':(0,4294967295),'resource_catalog_dropped':(0,4294967295),'output_format_id':(0,4294967295),'render_width':(1,16384),'render_height':(1,16384),'output_width':(1,16384),'output_height':(1,16384),'gpu_render_ms':(0,10000),'upscale_ms':(0,10000),'framegen_ms':(0,10000),'realism_ms':(0,10000),'motion_mean_px':(0,16384),'depth_valid_fraction':(0,1),'metallic_mean':(0,1),'roughness_mean':(0,1),'normal_valid_fraction':(0,1),'reactive_mean':(0,1),'exposure':(.000001,100000)}
+NUMBERS={'depth_candidate_width':(1,16384),'depth_candidate_height':(1,16384),'depth_candidate_format_id':(0,4294967295),'resource_catalog_dropped':(0,4294967295),'output_format_id':(0,4294967295),'upscale_width':(1,16384),'upscale_height':(1,16384),'render_width':(1,16384),'render_height':(1,16384),'output_width':(1,16384),'output_height':(1,16384),'gpu_render_ms':(0,10000),'upscale_ms':(0,10000),'framegen_ms':(0,10000),'realism_ms':(0,10000),'motion_mean_px':(0,16384),'depth_valid_fraction':(0,1),'metallic_mean':(0,1),'roughness_mean':(0,1),'normal_valid_fraction':(0,1),'reactive_mean':(0,1),'exposure':(.000001,100000)}
 ENUMS={'api':('vulkan','d3d11','d3d12','opengl'),'color_encoding':('srgb','linear','pq','scrgb','hlg','unknown'),'frame_kind':('native','generated','unknown'),'producer':('reshade_metadata','fsr_dispatch','game_adapter')}
 BUFFERS=('color','depth','motion','normals','metallic','roughness','reactive','exposure','lighting','ui_mask')
 def valid_packet(p,app,now=None):
