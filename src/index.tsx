@@ -9,7 +9,7 @@ function DeviceQR(){return <svg role="img" aria-label="GitHub Geräteanmeldung Q
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
 type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
-type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
@@ -26,7 +26,7 @@ const manageGame=callable<[mode:string,action:string,confirmed:boolean],string>(
 const installLabel=(v:string)=>({installed:"Add-on installiert. Startoption noch erforderlich.",removed:"Lab-Add-on entfernt.",existing_file:"Datei oder Einrichtungsnachweis bereits vorhanden.",not_managed:"Keine von Lab verwaltete Installation.",changed_file:"Datei verändert – Entfernung verweigert.",custom_path:"Abweichender ReShade-Add-on-Pfad – keine Änderung.",package_unavailable:"Adapterpaket fehlt oder ungültig.",game_running:"Spiel vollständig beenden.",target_unavailable:"Spielordner nicht eindeutig.",reshade_required:"Vorhandenes ReShade erforderlich.",wrong_user:"Steam-Benutzer oder Dateirechte nicht eindeutig.",filesystem_conflict:"Dateikonflikt – Einrichtung gestoppt.",confirmation_required:"Bestätigung erforderlich."}[v]??"Unbekannter Status");
 const scanLabel=(state:string)=>({not_found:"Nicht gefunden",home_unavailable:"Steam-Benutzer nicht erkannt",ambiguous:"Mehrere Installationen",exe_not_found:"Spiel-EXE fehlt",found:"Gefunden",reshade_candidate:"ReShade-Hinweise",proxy_present:"Grafik-DLL vorhanden",reshade_config_only:"Nur ReShade-Konfiguration",no_reshade_evidence:"Kein ReShade-Hinweis"}[state]??"Unbekannt");
 const markIssue=callable<[kind:string],boolean>("mark_issue");
-type Page = "home" | "performance" | "graphics" | "sync" | "connect";
+type Page = "home" | "performance" | "graphics" | "adapter" | "sync" | "connect";
 const note={fontSize:12,lineHeight:"1.45",opacity:.78,overflowWrap:"anywhere" as const,minWidth:0};
 function Metric({label,value}:{label:string;value:string|number}) {
   return <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:8,width:"100%",minWidth:0,fontSize:13,lineHeight:"1.45"}}><span style={{opacity:.75,minWidth:0,overflowWrap:"anywhere"}}>{label}</span><span style={{textAlign:"right",minWidth:0,overflowWrap:"anywhere",fontWeight:600}}>{value}</span></div>;
@@ -134,6 +134,21 @@ function Content() {
         {metric("Unterstützte Hz",g?.display?.supported_refresh_hz?.join(", ")||"–")}
       </PanelSection>
       <PanelSection title="Renderadapter">
+        {metric("Paket",s?.adapter_package==="bundled"?"Enthalten (x64)":s?.adapter_package==="missing"?"Fehlt":s?.adapter_package?"Ungültig / unvollständig":"–")}
+        {metric("Spielverbindung",g?.adapter_state==="live"?"Live · Metadaten":g?.adapter_state==="stale"?"Keine neuen Daten":g?.adapter_state==="waiting"?"Warte auf Adapter":"Kein aktives Spiel")}
+        {metric("Letzte neue Probe",fmt(g?.adapter_age_s," s"))}
+        {metric("Proben im Abschnitt",g?.bridge_samples??0)}
+        {metric("API",g?.adapter_state==="live"?a?.api??"–":"–")}
+        {metric("Ausgabe",g?.adapter_state==="live"&&a?.output_width&&a?.output_height?`${a.output_width} × ${a.output_height}`:"–")}
+        {metric("Farbraum",g?.adapter_state==="live"?a?.color_encoding??"–":"–")}
+        {metric("Texturgruppen",g?.adapter_state==="live"?g?.catalog_count??0:"–")}
+        {metric("Tiefenkandidat",g?.adapter_state!=="live"||a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
+        {btn("Adapter einrichten",()=>navigate("adapter"),busy||!s)}
+        {info("Metadaten sind keine Rohpuffer. Live bedeutet neue, lokal empfangene Proben, keine verifizierte Shaderwirkung.")}
+      </PanelSection>
+    </>}
+    {page==="adapter"&&<>
+      <PanelSection title="Adapter einrichten">
         {btn("The Witcher 3 prüfen",()=>void action(async()=>setScan(await inspectGame())),busy||!s)}
         {scan&&metric("Spielinstallation",scanLabel(scan.state))}
         {scan?.targets.map(t=><PanelSectionRow key={t.mode}><div style={note}><strong>{t.mode}: {scanLabel(t.state)}</strong><div>DLL: {t.proxies.join(", ")||"Keine erkannt"}</div><div>Lab-Add-on im Spielordner: {t.addon_present?"Vorhanden":"Nicht gefunden"}</div></div></PanelSectionRow>)}
@@ -144,14 +159,6 @@ function Content() {
           {scan.targets.map(t=><PanelSectionRow key={"manage"+t.mode}><div style={{width:"100%"}}><ButtonItem layout="below" disabled={busy||!installConfirm||t.state!=="reshade_candidate"||t.addon_present||s?.adapter_package!=="bundled"} onClick={()=>manage(t.mode,"install")}>{t.mode} · Add-on installieren</ButtonItem><ButtonItem layout="below" disabled={busy||!installConfirm} onClick={()=>manage(t.mode,"remove")}>{t.mode} · Lab-Add-on entfernen</ButtonItem></div></PanelSectionRow>)}
         </>}
         {installResult&&info(installResult)}
-        {metric("Paket",s?.adapter_package==="bundled"?"Enthalten (x64)":s?.adapter_package==="missing"?"Fehlt":s?.adapter_package?"Ungültig / unvollständig":"–")}
-        {metric("Spielverbindung",a?"Daten erhalten":"Nicht verbunden")}
-        {metric("Proben",g?.bridge_samples??0)}
-        {metric("API",a?.api??"–")}
-        {metric("Ausgabe",a?.output_width&&a?.output_height?`${a.output_width} × ${a.output_height}`:"–")}
-        {metric("Farbraum",a?.color_encoding??"–")}
-        {metric("Texturgruppen",g?.catalog_count??0)}
-        {metric("Tiefenkandidat",a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
         {info("Startoptionen: Vorhandene Steam-Startoptionen vollständig einfügen. Nur wenn dort nichts steht, Feld leer lassen. Lab erstellt einen Vorschlag; Steam wird nicht verändert.")}
         <PanelSectionRow><TextField label="Aktuelle Startoptionen" value={currentLaunch} disabled={busy} onChange={e=>{setCurrentLaunch(e.target.value);setLaunchReviewed(false);setLaunchPlanState("");setLaunch("");}}/></PanelSectionRow>
         <PanelSectionRow><ToggleField label="Vollständige Startoptionen übernommen" checked={launchReviewed} disabled={busy} onChange={v=>{setLaunchReviewed(v);setLaunchPlanState("");setLaunch("");}}/></PanelSectionRow>
@@ -164,6 +171,7 @@ function Content() {
         {info("Das Add-on wird mit Lab ausgeliefert. Ein kompatibles ReShade mit Add-on-Unterstützung ist weiterhin erforderlich. Nur explizite Installation oder Entfernung.")}
         {info("Vorschlag in Steam unter Eigenschaften → Startoptionen einfügen. Startoption erst bei eingerichtetem Add-on verwenden.")}
       </PanelSection>
+      <PanelSection>{btn("Zur Grafikdiagnose",()=>navigate("graphics"),busy)}</PanelSection>
     </>}
     {page==="sync"&&<PanelSection title="GitHub">
       {metric("Übertragung",connected?"Eingerichtet":"Aus")}
