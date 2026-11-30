@@ -20,7 +20,7 @@ const syncNow=callable<[],Status>("sync_now");
 const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
 const planLaunch=callable<[current:string,action:string],{state:string;options:string|null}>("plan_adapter_launch");
-type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean}[]};
+type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean;addon_managed?:boolean}[]};
 const inspectGame=callable<[],AdapterScan>("inspect_adapter_game");
 const manageGame=callable<[mode:string,action:string,confirmed:boolean],string>("manage_adapter_game");
 const installLabel=(v:string)=>({installed:"Add-on installiert. Startoption noch erforderlich.",removed:"Lab-Add-on entfernt.",existing_file:"Datei oder Einrichtungsnachweis bereits vorhanden.",not_managed:"Keine von Lab verwaltete Installation.",changed_file:"Datei verändert – Entfernung verweigert.",custom_path:"Abweichender ReShade-Add-on-Pfad – keine Änderung.",package_unavailable:"Adapterpaket fehlt oder ungültig.",game_running:"Spiel vollständig beenden.",target_unavailable:"Spielordner nicht eindeutig.",reshade_required:"Vorhandenes ReShade erforderlich.",wrong_user:"Steam-Benutzer oder Dateirechte nicht eindeutig.",filesystem_conflict:"Dateikonflikt – Einrichtung gestoppt.",confirmation_required:"Bestätigung erforderlich."}[v]??"Unbekannter Status");
@@ -44,13 +44,14 @@ function Content() {
   const [token,setToken]=useState("");
   const [launch,setLaunch]=useState("");
   const [currentLaunch,setCurrentLaunch]=useState("");
-  const [launchReviewed,setLaunchReviewed]=useState(false);
   const [launchPlanState,setLaunchPlanState]=useState("");
   const makeLaunchPlan=(kind:string)=>void action(async()=>{const r=await planLaunch(currentLaunch,kind);setLaunchPlanState(r.state);setLaunch(r.options??"");});
   const [scan,setScan]=useState<AdapterScan|null>(null);
-  const [installConfirm,setInstallConfirm]=useState(false);
+  const [removeConfirm,setRemoveConfirm]=useState(false);
+  const [launchOpen,setLaunchOpen]=useState(false);
+  const [launchKind,setLaunchKind]=useState("add");
   const [installResult,setInstallResult]=useState("");
-  const manage=(mode:string,kind:string)=>void action(async()=>{const result=await manageGame(mode,kind,installConfirm);setInstallResult(installLabel(result));setInstallConfirm(false);setScan(await inspectGame());});
+  const manage=(mode:string,kind:string)=>void action(async()=>{const result=await manageGame(mode,kind,true);setInstallResult(installLabel(result));setRemoveConfirm(false);setScan(await inspectGame());if(result==="installed"){setLaunchKind("add");setLaunchOpen(true);}if(result==="removed"){setLaunchKind("remove");setLaunchOpen(true);}});
   const [report,setReport]=useState("");
   useEffect(()=>{
     let mounted=true,running=false;
@@ -58,7 +59,7 @@ function Content() {
     void refresh();const timer=setInterval(()=>void refresh(),2000);
     return ()=>{mounted=false;clearInterval(timer);};
   },[]);
-  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setCurrentLaunch("");setLaunchReviewed(false);setLaunchPlanState("");setReport("");setManual(false);setInstallConfirm(false);setInstallResult("");setPage(p);};
+  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setCurrentLaunch("");setLaunchPlanState("");setReport("");setManual(false);setRemoveConfirm(false);setLaunchOpen(false);setLaunchKind("add");setInstallResult("");setPage(p);if(p==="adapter"){setScan(null);void action(async()=>setScan(await inspectGame()));}};
   const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();}catch{setError("Aktion fehlgeschlagen. Bitte erneut versuchen.");}finally{setBusy(false);}};
   const toggle=(v:boolean)=>void action(async()=>setS(await setRecording(v)));
   const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
@@ -72,6 +73,10 @@ function Content() {
   const disconnect=()=>void action(async()=>{await disableUpload();setS(await status());});
   const marker=(kind:string)=>void action(async()=>{const ok=await markIssue(kind);toaster.toast({title:"DeckBild Lab",body:ok?"Markierung gespeichert":"Keine aktive Sitzung oder Limit erreicht"});});
   const t=s?.session,h=s?.hardware,g=s?.graphics,a=g?.latest_adapter;
+  const target=scan?.targets.find(x=>x.mode==="DX12")??scan?.targets[0];
+  const live=g?.adapter_state==="live"&&t?.app_id===292030;
+  const running=t?.app_id===292030;
+  const canInstall=target?.state==="reshade_candidate"&&!target.addon_present&&!target.addon_managed&&s?.adapter_package==="bundled";
   const connected=s?.upload==="private_github";
   const device=s?.device_login;
   const [manual,setManual]=useState(false);
@@ -100,7 +105,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.8")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.9")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -148,29 +153,46 @@ function Content() {
       </PanelSection>
     </>}
     {page==="adapter"&&<>
-      <PanelSection title="Adapter einrichten">
-        {btn("The Witcher 3 prüfen",()=>void action(async()=>setScan(await inspectGame())),busy||!s)}
-        {scan&&metric("Spielinstallation",scanLabel(scan.state))}
-        {scan?.targets.map(t=><PanelSectionRow key={t.mode}><div style={note}><strong>{t.mode}: {scanLabel(t.state)}</strong><div>DLL: {t.proxies.join(", ")||"Keine erkannt"}</div><div>Lab-Add-on im Spielordner: {t.addon_present?"Vorhanden":"Nicht gefunden"}</div></div></PanelSectionRow>)}
-        {scan&&info("Dateihinweise sind kein Nachweis für Add-on-API, aktive Grafik-API oder ReShade-Kompatibilität. Prüfung ändert nichts am Spiel.")}
-        {!!scan?.targets.length&&<>
-          {info("Nur bei geschlossenem Spiel. Installation setzt funktionierendes ReShade mit Add-on-Unterstützung und Standard-Add-on-Ordner voraus. Keine Grafik-DLL oder Startoption wird geändert.")}
-          <PanelSectionRow><ToggleField label="Spiel beendet; Voraussetzungen geprüft" checked={installConfirm} disabled={busy} onChange={setInstallConfirm}/></PanelSectionRow>
-          {scan.targets.map(t=><PanelSectionRow key={"manage"+t.mode}><div style={{width:"100%"}}><ButtonItem layout="below" disabled={busy||!installConfirm||t.state!=="reshade_candidate"||t.addon_present||s?.adapter_package!=="bundled"} onClick={()=>manage(t.mode,"install")}>{t.mode} · Add-on installieren</ButtonItem><ButtonItem layout="below" disabled={busy||!installConfirm} onClick={()=>manage(t.mode,"remove")}>{t.mode} · Lab-Add-on entfernen</ButtonItem></div></PanelSectionRow>)}
+      <PanelSection title="Erweiterte Grafikdaten">
+        {info("The Witcher 3 · "+(target?.mode??"automatische Erkennung"))}
+        {!scan&&info(busy?"Spiel wird geprüft …":"Spielprüfung nicht abgeschlossen.")}
+        {scan&&scan.state!=="found"&&info("Spiel konnte nicht eindeutig gefunden werden: "+scanLabel(scan.state)+".")}
+        {scan?.state==="found"&&!target&&info("Keine passende Spielversion gefunden.")}
+        {live&&info("Aktiv. Erweiterte Grafikdaten kommen an. Du kannst weiterspielen.")}
+        {target&&!live&&<>
+          {target.addon_present&&info("Adapter vorhanden. Starte das Spiel nach der Einrichtung; Lab prüft die Verbindung automatisch.")}
+          {!target.addon_present&&target.addon_managed&&info("Eine frühere Einrichtung wurde unterbrochen. Entferne den Einrichtungsrest und versuche es erneut.")}
+          {!target.addon_present&&!target.addon_managed&&target.state!=="reshade_candidate"&&info(target.state==="proxy_present"?"Eine andere Grafikmodifikation wurde gefunden, aber kein eindeutig erkennbares ReShade. Lab überschreibt sie nicht. Die normale Bildanalyse funktioniert weiterhin.":"ReShade wurde nicht vollständig erkannt. Der erweiterte Adapter benötigt ReShade mit Add-on-Unterstützung. Lab verändert deine Grafik nicht automatisch.")}
+          {!target.addon_present&&target.state==="reshade_candidate"&&s?.adapter_package!=="bundled"&&info("Das Adapterpaket fehlt oder ist beschädigt. Bitte Lab aktualisieren.")}
+          {canInstall&&running&&info("Bitte The Witcher 3 vollständig beenden. Danach kannst du den Adapter installieren.")}
+          {canInstall&&!running&&<>
+            {info("Spiel vollständig schließen. Es wird nur der Lab-Adapter hinzugefügt; vorhandene Grafikdateien bleiben erhalten. ReShade muss Add-ons unterstützen.")}
+            {btn("Grafikadapter installieren",()=>manage(target.mode,"install"),busy)}
+          </>}
         </>}
         {installResult&&info(installResult)}
-        {info("Startoptionen: Vorhandene Steam-Startoptionen vollständig einfügen. Nur wenn dort nichts steht, Feld leer lassen. Lab erstellt einen Vorschlag; Steam wird nicht verändert.")}
-        <PanelSectionRow><TextField label="Aktuelle Startoptionen" value={currentLaunch} disabled={busy} onChange={e=>{setCurrentLaunch(e.target.value);setLaunchReviewed(false);setLaunchPlanState("");setLaunch("");}}/></PanelSectionRow>
-        <PanelSectionRow><ToggleField label="Vollständige Startoptionen übernommen" checked={launchReviewed} disabled={busy} onChange={v=>{setLaunchReviewed(v);setLaunchPlanState("");setLaunch("");}}/></PanelSectionRow>
-        {btn("Startoption ergänzen",()=>makeLaunchPlan("add"),busy||!s||!launchReviewed)}
-        {btn("Lab-Startoption entfernen",()=>makeLaunchPlan("remove"),busy||!s||!launchReviewed)}
-        {launchPlanState==="unsupported"&&info("Komplexe Startoption – bitte manuell prüfen. Nichts verändert.")}
-        {launchPlanState==="conflict"&&info("Widersprüchliche Lab-Startoption – bitte manuell prüfen.")}
-        {launchPlanState==="unchanged"&&info("Keine Änderung erforderlich.")}
-        {launchPlanState==="ready"&&<>{info(launch||"(Leere Startoption)")}{btn("Vorschlag kopieren",()=>void action(async()=>{if(!await copy(launch))setError("Kopieren fehlgeschlagen.");}),busy)}</>}
-        {info("Das Add-on wird mit Lab ausgeliefert. Ein kompatibles ReShade mit Add-on-Unterstützung ist weiterhin erforderlich. Nur explizite Installation oder Entfernung.")}
-        {info("Vorschlag in Steam unter Eigenschaften → Startoptionen einfügen. Startoption erst bei eingerichtetem Add-on verwenden.")}
+        {target?.addon_present&&!live&&!launchOpen&&btn("Startoption vorbereiten",()=>{setLaunchKind("add");setLaunchOpen(true);},busy)}
+        {launchOpen&&<>
+          {info(launchKind==="remove"?"Letzter Schritt: Lab-Eintrag aus den Steam-Startoptionen entfernen.":"Letzter Schritt: Lab-Eintrag zu den Steam-Startoptionen hinzufügen.")}
+          {info("Steam → The Witcher 3 → Eigenschaften → Startoptionen. Falls dort bereits Text steht, übernimm ihn vollständig hier.")}
+          <PanelSectionRow><TextField label="Vorhandene Startoptionen" value={currentLaunch} disabled={busy} onChange={e=>{setCurrentLaunch(e.target.value);setLaunchPlanState("");setLaunch("");}}/></PanelSectionRow>
+          {btn(currentLaunch.trim()?(launchKind==="remove"?"Lab-Eintrag entfernen":"Optionen sicher ergänzen"):"Steam-Startoptionen sind leer",()=>makeLaunchPlan(launchKind),busy)}
+          {launchPlanState==="unsupported"&&info("Diese Startoptionen benötigen eine manuelle Prüfung. Nichts wurde verändert.")}
+          {launchPlanState==="conflict"&&info("Ein anderer Lab-Eintrag ist vorhanden. Nichts wurde verändert.")}
+          {launchPlanState==="unchanged"&&info("Keine Änderung nötig.")}
+          {launchPlanState==="ready"&&<>{info(launch||"(Leere Startoption)")}{btn("Vorschlag kopieren",()=>void action(async()=>{if(!await copy(launch))setError("Kopieren fehlgeschlagen.");}),busy)}{info("Den kopierten Text in Steam einfügen. Danach das Spiel starten.")}</>}
+        </>}
+        {btn("Erneut prüfen",()=>void action(async()=>setScan(await inspectGame())),busy||!s)}
+        {scan&&btn("Prüfergebnis kopieren",()=>void action(async()=>{if(!await copy(JSON.stringify({state:scan.state,targets:scan.targets,package:s?.adapter_package,result:installResult})))setError("Kopieren fehlgeschlagen.");}),busy)}
       </PanelSection>
+      {scan?.targets.some(x=>x.addon_managed)&&<PanelSection title="Verwaltung">
+        {!removeConfirm&&btn("Lab-Adapter entfernen …",()=>setRemoveConfirm(true),busy)}
+        {removeConfirm&&<>
+          {info("Spiel vollständig beenden. Nur die unveränderte Lab-Datei wird entfernt. Andere Grafikmodifikationen bleiben erhalten.")}
+          {scan.targets.filter(x=>x.addon_managed).map(x=><PanelSectionRow key={x.mode}><ButtonItem layout="below" disabled={busy||running} onClick={()=>manage(x.mode,"remove")}>{x.mode} · Entfernung bestätigen</ButtonItem></PanelSectionRow>)}
+          {btn("Abbrechen",()=>setRemoveConfirm(false),busy)}
+        </>}
+      </PanelSection>}
       <PanelSection>{btn("Zur Grafikdiagnose",()=>navigate("graphics"),busy)}</PanelSection>
     </>}
     {page==="sync"&&<PanelSection title="GitHub">
