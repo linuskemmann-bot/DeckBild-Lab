@@ -209,6 +209,27 @@ class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(p.sync_task.done())
                     self.assertTrue(p.device_task.done())
 
+    async def test_one_button_measurement_does_not_require_graphics_mod(self):
+        from unittest.mock import AsyncMock
+        with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):
+            backend=importlib.import_module('main')
+        for states, expected, calls in [
+            (['compatible_build_missing'],'compatible_build_missing',[('check',False)]),
+            (['ready','connected'],'connected',[('check',False),('connect',True)]),
+            (['already_configured'],'already_configured',[('check',False)]),
+            (['ready','game_running'],'game_running',[('check',False),('connect',True)]),
+        ]:
+            p=backend.Plugin()
+            p.set_image_analysis=AsyncMock()
+            p.set_recording=AsyncMock()
+            p.status=AsyncMock(return_value={'recording':True})
+            p.optiscaler_adapter=AsyncMock(side_effect=states)
+            result=await p.start_measurement()
+            self.assertEqual(result,{'recording':True,'adapter_setup':expected})
+            p.set_image_analysis.assert_awaited_once_with(True)
+            p.set_recording.assert_awaited_once_with(True)
+            self.assertEqual([x.args for x in p.optiscaler_adapter.await_args_list],calls)
+
     async def test_manual_check_and_upload(self):
         with tempfile.TemporaryDirectory() as t:
             with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):
