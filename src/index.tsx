@@ -20,10 +20,10 @@ const syncNow=callable<[],Status>("sync_now");
 const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
 const planLaunch=callable<[current:string,action:string],{state:string;options:string|null}>("plan_adapter_launch");
-type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean;addon_managed?:boolean}[]};
+type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean;addon_managed?:boolean;bridge_configured?:boolean}[]};
 const inspectGame=callable<[],AdapterScan>("inspect_adapter_game");
 const manageGame=callable<[mode:string,action:string,confirmed:boolean],string>("manage_adapter_game");
-const installLabel=(v:string)=>({installed:"Add-on installiert. Startoption noch erforderlich.",removed:"Lab-Add-on entfernt.",existing_file:"Datei oder Einrichtungsnachweis bereits vorhanden.",not_managed:"Keine von Lab verwaltete Installation.",changed_file:"Datei verändert – Entfernung verweigert.",custom_path:"Abweichender ReShade-Add-on-Pfad – keine Änderung.",package_unavailable:"Adapterpaket fehlt oder ungültig.",game_running:"Spiel vollständig beenden.",target_unavailable:"Spielordner nicht eindeutig.",reshade_required:"Vorhandenes ReShade erforderlich.",wrong_user:"Steam-Benutzer oder Dateirechte nicht eindeutig.",filesystem_conflict:"Dateikonflikt – Einrichtung gestoppt.",confirmation_required:"Bestätigung erforderlich."}[v]??"Unbekannter Status");
+const installLabel=(v:string)=>({installed:"Add-on installiert. Startoption noch erforderlich.",installed_auto:"Fertig. Starte The Witcher 3. Lab prüft die Verbindung automatisch.",removed_auto:"Lab-Adapter entfernt. Deine übrige Grafik bleibt unverändert.",removed:"Lab-Add-on entfernt.",existing_file:"Datei oder Einrichtungsnachweis bereits vorhanden.",not_managed:"Keine von Lab verwaltete Installation.",changed_file:"Datei verändert – Entfernung verweigert.",custom_path:"Abweichender ReShade-Add-on-Pfad – keine Änderung.",package_unavailable:"Adapterpaket fehlt oder ungültig.",game_running:"Spiel vollständig beenden.",target_unavailable:"Spielordner nicht eindeutig.",reshade_required:"Vorhandenes ReShade erforderlich.",wrong_user:"Steam-Benutzer oder Dateirechte nicht eindeutig.",filesystem_conflict:"Dateikonflikt – Einrichtung gestoppt.",confirmation_required:"Bestätigung erforderlich."}[v]??"Unbekannter Status");
 const scanLabel=(state:string)=>({not_found:"Nicht gefunden",home_unavailable:"Steam-Benutzer nicht erkannt",ambiguous:"Mehrere Installationen",exe_not_found:"Spiel-EXE fehlt",found:"Gefunden",reshade_candidate:"ReShade-Hinweise",proxy_present:"Grafik-DLL vorhanden",reshade_config_only:"Nur ReShade-Konfiguration",no_reshade_evidence:"Kein ReShade-Hinweis"}[state]??"Unbekannt");
 const markIssue=callable<[kind:string],boolean>("mark_issue");
 type Page = "home" | "performance" | "graphics" | "adapter" | "sync" | "connect";
@@ -160,18 +160,18 @@ function Content() {
         {scan?.state==="found"&&!target&&info("Keine passende Spielversion gefunden.")}
         {live&&info("Aktiv. Erweiterte Grafikdaten kommen an. Du kannst weiterspielen.")}
         {target&&!live&&<>
-          {target.addon_present&&info("Adapter vorhanden. Starte das Spiel nach der Einrichtung; Lab prüft die Verbindung automatisch.")}
+          {target.addon_present&&info(target.bridge_configured?"Adapter eingerichtet. Starte das Spiel; Lab prüft die Verbindung automatisch.":"Adapter vorhanden. Bei dieser älteren Installation wird noch eine Startoption benötigt.")}
           {!target.addon_present&&target.addon_managed&&info("Eine frühere Einrichtung wurde unterbrochen. Entferne den Einrichtungsrest und versuche es erneut.")}
           {!target.addon_present&&!target.addon_managed&&target.state!=="reshade_candidate"&&info(target.state==="proxy_present"?"Eine andere Grafikmodifikation wurde gefunden, aber kein eindeutig erkennbares ReShade. Lab überschreibt sie nicht. Die normale Bildanalyse funktioniert weiterhin.":"ReShade wurde nicht vollständig erkannt. Der erweiterte Adapter benötigt ReShade mit Add-on-Unterstützung. Lab verändert deine Grafik nicht automatisch.")}
           {!target.addon_present&&target.state==="reshade_candidate"&&s?.adapter_package!=="bundled"&&info("Das Adapterpaket fehlt oder ist beschädigt. Bitte Lab aktualisieren.")}
           {canInstall&&running&&info("Bitte The Witcher 3 vollständig beenden. Danach kannst du den Adapter installieren.")}
           {canInstall&&!running&&<>
-            {info("Spiel vollständig schließen. Es wird nur der Lab-Adapter hinzugefügt; vorhandene Grafikdateien bleiben erhalten. ReShade muss Add-ons unterstützen.")}
+            {info("Spiel vollständig schließen. Es werden nur der Lab-Adapter und seine Verbindungseinstellung hinzugefügt. Steam-Startoptionen und vorhandene Grafikdateien bleiben erhalten. ReShade muss Add-ons unterstützen.")}
             {btn("Grafikadapter installieren",()=>manage(target.mode,"install"),busy)}
           </>}
         </>}
         {installResult&&info(installResult)}
-        {target?.addon_present&&!live&&!launchOpen&&btn("Startoption vorbereiten",()=>{setLaunchKind("add");setLaunchOpen(true);},busy)}
+        {target?.addon_present&&!target.bridge_configured&&!live&&!launchOpen&&btn("Startoption vorbereiten",()=>{setLaunchKind("add");setLaunchOpen(true);},busy)}
         {launchOpen&&<>
           {info(launchKind==="remove"?"Letzter Schritt: Lab-Eintrag aus den Steam-Startoptionen entfernen.":"Letzter Schritt: Lab-Eintrag zu den Steam-Startoptionen hinzufügen.")}
           {info("Steam → The Witcher 3 → Eigenschaften → Startoptionen. Falls dort bereits Text steht, übernimm ihn vollständig hier.")}
