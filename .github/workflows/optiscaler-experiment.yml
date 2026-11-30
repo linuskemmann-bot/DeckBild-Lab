@@ -41,7 +41,15 @@ jobs:
           if ($dlls.Count -eq 0) { throw 'OptiScaler.dll not found' }
           $dlls | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize
       - name: Package exact candidate and corresponding source
-        run: python experiments/optiscaler-bridge/package_candidate.py upstream upstream/x64/Release/OptiScaler.dll candidate
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path upstream).Path
+          $dlls = @(Get-ChildItem (Join-Path $root 'x64/Release') -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -ne 1) { throw "Expected one OptiScaler DLL, found $($dlls.Count)" }
+          $dll = $dlls[0].FullName
+          Write-Host "Packaging verified binary: $dll"
+          python experiments/optiscaler-bridge/package_candidate.py "$root" "$dll" candidate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: optiscaler-experimental-candidate
