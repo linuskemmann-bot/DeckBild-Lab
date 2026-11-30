@@ -35,6 +35,24 @@ class OptiScalerSetupTests(unittest.TestCase):
         self.assertEqual(_operate(self.fd,'check',approved=self.approved),'compatible_build_missing')
         self.assertEqual(_operate(self.fd,'disconnect'),'disconnected')
         self.assertEqual((self.root/'dxgi.dll').read_bytes(),b'updated unrelated build')
+    def test_exact_deckbild_proxy_symlink(self):
+        library=self.root/'deckbild'/'library'
+        binary=library/'versions'/('telemetry-0.9.5-'+self.approved[:12])/'files'/'OptiScaler.dll'
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(self.binary)
+        proxy=self.root/'dxgi.dll'
+        proxy.unlink()
+        proxy.symlink_to(binary)
+        self.assertEqual(_operate(self.fd,'check',approved=self.approved,library_root=library),'ready')
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved,library),'connected')
+        self.assertEqual(_operate(self.fd,'disconnect'),'disconnected')
+        self.assertTrue(proxy.is_symlink())
+        self.assertEqual(proxy.read_bytes(),self.binary)
+        proxy.unlink()
+        foreign=self.root/'unrelated.dll'
+        foreign.write_bytes(self.binary)
+        proxy.symlink_to(foreign)
+        self.assertEqual(_operate(self.fd,'check',approved=self.approved,library_root=library),'compatible_build_missing')
     def test_foreign_sidecar(self):
         (self.root/NAME).write_text('foreign')
         self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'existing_file')
