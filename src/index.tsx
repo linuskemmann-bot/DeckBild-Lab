@@ -80,7 +80,7 @@ function Content() {
   const target=scan?.targets.find(x=>x.mode==="DX12")??scan?.targets[0];
   const live=g?.adapter_state==="live"&&t?.app_id===292030;
   const running=t?.app_id===292030;
-  const optiReady=opti==="ready"||opti==="already_configured"||opti==="bridge_changed";
+  const optiReady=opti==="ready"||opti==="already_configured"||opti==="bridge_changed"||opti==="inactive_connection";
   const canInstall=!optiReady&&target?.state==="reshade_candidate"&&!target.addon_present&&!target.addon_managed&&s?.adapter_package==="bundled";
   const connected=s?.upload==="private_github";
   const device=s?.device_login;
@@ -175,7 +175,7 @@ function Content() {
         {scan?.state==="found"&&!target&&info("Keine passende Spielversion gefunden.")}
         {live&&info("Aktiv. Erweiterte Grafikdaten kommen an. Du kannst weiterspielen.")}
         {optiReady&&<>
-          {info(opti==="ready"?"Kompatibler DeckBild-OptiScaler erkannt. Keine weiteren Grafikmodifikationen notwendig.":opti==="already_configured"?"OptiScaler verbunden. Starte das Spiel und aktiviere die Aufzeichnung.":"Der bisherige Verbindungspfad stimmt nicht mehr. Verbindung einmal entfernen und neu einrichten.")}
+          {info(opti==="ready"?"Kompatibler DeckBild-OptiScaler erkannt. Keine weiteren Grafikmodifikationen notwendig.":opti==="already_configured"?"OptiScaler verbunden. Starte das Spiel und aktiviere die Aufzeichnung.":opti==="inactive_connection"?"Die Testbibliothek wurde entfernt oder gewechselt. Die alte Verbindung kann entfernt werden.":"Der bisherige Verbindungspfad stimmt nicht mehr. Verbindung einmal entfernen und neu einrichten.")}
           {opti==="ready"&&running&&info("Spiel vollständig beenden, um die Grafikdatenerfassung einzurichten.")}
           {opti==="ready"&&btn("Grafikdaten aktivieren",()=>changeOpti("connect"),busy||running)}
           {opti!=="ready"&&btn("OptiScaler-Verbindung entfernen",()=>changeOpti("disconnect"),busy||running)}
