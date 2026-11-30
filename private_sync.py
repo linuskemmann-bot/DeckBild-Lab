@@ -1,0 +1,60 @@
+"""Opt-in private GitHub report sync. No secret in source or report, no redirects.
+Only completed, sanitized session summaries are uploaded. No background network
+until explicitly configured locally. Repository must remain private.
+"""
+import base64,json,os,re,urllib.error,urllib.request,urllib.parse
+from pathlib import Path
+REPO=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$')
+SESSION=re.compile(r'^[0-9a-f]{32}$')
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
+class GitHubSync:
+    def __init__(self,path):
+        self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True)
+    def config(self):
+        try:
+            if self.path.is_symlink() or self.path.stat().st_mode&0o077:return None
+            value=json.loads(self.path.read_text())
+            if not REPO.fullmatch(value.get('repo','')) or not isinstance(value.get('token'),str) or not 16<=len(value['token'])<=512:return None
+            return value
+        except (OSError,ValueError,TypeError):return None
+    def request(self,cfg,method,suffix='',data=None):
+        if not REPO.fullmatch(cfg['repo']):raise ValueError('invalid repository')
+        url='https://api.github.com/repos/'+cfg['repo']+suffix
+        req=urllib.request.Request(url,method=method,data=json.dumps(data).encode() if data is not None else None,headers={'Authorization':'Bearer '+cfg['token'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'DeckBild-Lab/0.3','Content-Type':'application/json'})
+        with urllib.request.build_opener(NoRedirect()).open(req,timeout=10) as response:
+            raw=response.read(262145)
+            if len(raw)>262144:raise ValueError('response too large')
+            return json.loads(raw)
+    def verify_private(self,cfg):
+        r=self.request(cfg,'GET')
+        if r.get('private') is not True or r.get('visibility')!='private' or r.get('full_name','').lower()!=cfg['repo'].lower():raise ValueError('private repository required')
+        return r.get('default_branch','main')
+    def configure(self,repo,token):
+        if not isinstance(repo,str) or not REPO.fullmatch(repo) or not isinstance(token,str) or not 16<=len(token)<=512 or any(c.isspace() for c in token):raise ValueError('invalid configuration')
+        cfg={'repo':repo,'token':token};self.verify_private(cfg)
+        tmp=self.path.with_suffix('.tmp')
+        fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as f:json.dump(cfg,f);f.flush();os.fsync(f.fileno())
+        os.replace(tmp,self.path)
+    def disable(self):self.path.unlink(missing_ok=True)
+    def upload(self,report):
+        cfg=self.config()
+        if not cfg:return False
+        session=report.get('session_id','')
+        if not SESSION.fullmatch(session) or report.get('status')=='recording' or not (report.get('sample_count') or report.get('hardware') or report.get('graphics')):return False
+        branch=self.verify_private(cfg)
+        # Exact allowlist: no paths, credentials, screenshots, usernames, process env or raw logs.
+        fields=('schema','session_id','app_id','mode','start_unix','duration_s','sample_count','mean_frametime_ms','fps_from_mean','max_ms','over_33ms','over_50ms','p95_ms_upper_bin','p99_ms_upper_bin','status','source','limits','hardware','windows','markers','graphics')
+        payload={k:report[k] for k in fields if k in report}
+        raw=json.dumps(payload,allow_nan=False,separators=(',',':')).encode()
+        if len(raw)>65536:raise ValueError('report too large')
+        suffix='/contents/deckbild-lab/reports/'+session+'.json'
+        try:
+            existing=self.request(cfg,'GET',suffix+'?ref='+urllib.parse.quote(branch,safe=''))
+            if existing.get('type')=='file' and base64.b64decode(existing.get('content',''))==raw:return True
+            raise ValueError('existing report conflict')
+        except urllib.error.HTTPError as e:
+            if e.code!=404:raise
+        self.request(cfg,'PUT',suffix,{'message':'DeckBild Lab session summary','content':base64.b64encode(raw).decode(),'branch':branch})
+        return True
