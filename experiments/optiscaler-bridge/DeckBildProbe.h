@@ -16,8 +16,20 @@ inline std::atomic<unsigned long long> last{0}, sequence{0};
 
 inline bool Destination(wchar_t (&dest)[1024]) {
     wchar_t path[900]={};
-    DWORD n=GetEnvironmentVariableW(L"DECKBILD_LAB_BRIDGE",path,900);
-    if(n<2||n>=900||path[0]!=L'/')return false;
+    wchar_t file[1024]={};
+    DWORD len=GetModuleFileNameW(nullptr,file,1024);
+    if(!len||len>=1024)return false;
+    auto slash=wcsrchr(file,L'\\');if(!slash)return false;
+    if(wcscpy_s(slash+1,1024-(slash+1-file),L"DeckBildOptiScaler.bridge")!=0)return false;
+    HANDLE f=CreateFileW(file,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+                        FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(f==INVALID_HANDLE_VALUE)return false;
+    char bytes[4097];DWORD n=0;
+    BOOL ok=ReadFile(f,bytes,sizeof(bytes),&n,nullptr);CloseHandle(f);
+    if(!ok||n<2||n>4096||memchr(bytes,0,n))return false;
+    int chars=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes,(int)n,path,899);
+    if(chars<2||path[0]!=L'/')return false;
+    path[chars]=0;
     for(const wchar_t* p=path;*p;++p)
         if(*p<32||wcschr(L"\\:*?\"<>|",*p))return false;
     if(wcsstr(path,L"/../")||wcsstr(path,L"/./"))return false;
@@ -30,10 +42,10 @@ inline bool Destination(wchar_t (&dest)[1024]) {
 inline void Observe(unsigned rw,unsigned rh,unsigned ow,unsigned oh,
                     bool color,bool depth,bool motion,bool exposure,bool reactive) noexcept {
     // At most one observation every five seconds, only after a successful upscale.
-    const auto seq=++sequence;
     const auto now=GetTickCount64();
     auto old=last.load();
     if(now-old<5000||!last.compare_exchange_strong(old,now))return;
+    const auto seq=++sequence;
     if(!rw||!rh||!ow||!oh||rw>16384||rh>16384||ow>16384||oh>16384)return;
     char app[32]={};DWORD n=GetEnvironmentVariableA("SteamAppId",app,32);
     if(!n||n>=32||strcmp(app,"292030"))return; // first prototype restricted to Witcher 3
@@ -42,7 +54,7 @@ inline void Observe(unsigned rw,unsigned rh,unsigned ow,unsigned oh,
     const int size=snprintf(data,sizeof(data),
         "{\"schema\":1,\"app_id\":292030,\"unix\":%lld,\"frame_id\":%llu,"
         "\"producer\":\"fsr_dispatch\",\"api\":\"d3d12\",\"frame_kind\":\"unknown\","
-        "\"render_width\":%u,\"render_height\":%u,\"output_width\":%u,\"output_height\":%u,"
+        "\"render_width\":%u,\"render_height\":%u,\"upscale_width\":%u,\"upscale_height\":%u,"
         "\"buffers\":{\"color\":%s,\"depth\":%s,\"motion\":%s,\"exposure\":%s,\"reactive\":%s}}",
         (long long)time(nullptr),seq,rw,rh,ow,oh,
         color?"true":"false",depth?"true":"false",motion?"true":"false",
