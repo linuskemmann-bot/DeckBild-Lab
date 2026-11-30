@@ -9,7 +9,7 @@ function DeviceQR(){return <svg role="img" aria-label="GitHub Geräteanmeldung Q
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
 type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
-type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;render_width?:number;render_height?:number;upscale_width?:number;upscale_height?:number;buffers?:Record<string,boolean>;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
@@ -145,6 +145,16 @@ function Content() {
         {metric("Proben im Abschnitt",g?.bridge_samples??0)}
         {metric("API",g?.adapter_state==="live"?a?.api??"–":"–")}
         {metric("Ausgabe",g?.adapter_state==="live"&&a?.output_width&&a?.output_height?`${a.output_width} × ${a.output_height}`:"–")}
+        {g?.adapter_state==="live"&&a?.producer==="fsr_dispatch"&&<>
+          {metric("Quelle","OptiScaler · FFX")}
+          {metric("Renderauflösung",a.render_width&&a.render_height?`${a.render_width} × ${a.render_height}`:"–")}
+          {metric("Upscaling-Ziel",a.upscale_width&&a.upscale_height?`${a.upscale_width} × ${a.upscale_height}`:"–")}
+          {metric("Tiefenpuffer",yes(a.buffers?.depth))}
+          {metric("Bewegungsvektoren",yes(a.buffers?.motion))}
+          {metric("Belichtungspuffer",yes(a.buffers?.exposure))}
+          {metric("Reactive Mask",yes(a.buffers?.reactive))}
+          {info("Pufferverfügbarkeit, keine Messung der Inhalte.")}
+        </>}
         {metric("Farbraum",g?.adapter_state==="live"?a?.color_encoding??"–":"–")}
         {metric("Texturgruppen",g?.adapter_state==="live"?g?.catalog_count??0:"–")}
         {metric("Tiefenkandidat",g?.adapter_state!=="live"||a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
