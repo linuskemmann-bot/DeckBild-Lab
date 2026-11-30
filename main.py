@@ -165,6 +165,29 @@ class Plugin:
                 try: home=pwd.getpwnam(user).pw_dir
                 except KeyError: pass
         return await asyncio.to_thread(inspect_witcher,home)
+    async def manage_adapter_game(self,mode:str,action:str,confirmed:bool):
+        if mode not in ('DX11','DX12') or action not in ('install','remove') or confirmed is not True:
+            return 'confirmation_required'
+        if self.store.active and self.store.active.get('app_id')==292030:
+            return 'game_running'
+        import pwd
+        user=getattr(decky,'DECKY_USER',None)
+        if not user or user=='root':return 'wrong_user'
+        try:
+            pw=pwd.getpwnam(user)
+            if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):return 'wrong_user'
+            kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
+            async with self.lock:
+                p=await asyncio.create_subprocess_exec('/usr/bin/python3','-E','-s',str(Path(__file__).resolve().with_name('adapter_install.py')),mode,action,'confirmed',env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
+                out,_=await asyncio.wait_for(p.communicate(),30)
+                if p.returncode!=0:return 'filesystem_conflict'
+                result=json.loads(out)
+                return result if isinstance(result,str) else 'filesystem_conflict'
+        except asyncio.TimeoutError:
+            p.kill()
+            await p.wait()
+            return 'filesystem_conflict'
+        except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
     async def adapter_launch_option(self):
         # Display only, never modify game launch options.
         return 'DECKBILD_LAB_BRIDGE='+__import__('shlex').quote(str(self.bridge))+' %command%'
