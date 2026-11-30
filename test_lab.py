@@ -1,12 +1,13 @@
 import base64,json,tempfile,unittest,urllib.error
 from pathlib import Path
 from telemetry import Store
-from private_sync import GitHubSync
+from private_sync import GitHubSync,error_code,pending_reports
 from hardware import Hardware,safe_metrics
 from graphics import image_stats,GraphicsReader,WlArray
 from render_bridge import valid_packet,read_packet
 import ctypes,time
 from unittest.mock import patch
+import sys,types,importlib,asyncio
 class FakeSync(GitHubSync):
     def __init__(self,path,private=True):
         super().__init__(path);self.private=private;self.calls=[];self.files={}
@@ -138,4 +139,48 @@ class Tests(unittest.TestCase):
             g=s.report()['graphics'];self.assertEqual(g['resource_catalog'],[row]);self.assertEqual(len(g['adapter_samples']),2)
             self.assertNotIn('resource_catalog',g['adapter_samples'][0]['data'])
             s.focus(43);self.assertEqual(s.graphics_status()['catalog_count'],0)
+    def test_queue_oldest_first_and_filters(self):
+        def row(sid,**kw):return dict({'session_id':sid*32,'status':'stopped','sample_count':1},**kw)
+        data=[row('a'),row('b',status='recording'),row('c'),row('d',sample_count=0),row('e',sample_count=0,hardware={'x':1}),row('c'),{'session_id':None},None]
+        self.assertEqual([x['session_id'] for x in pending_reports(data,{'a'*32})],['e'*32,'c'*32])
+    def test_sync_errors_are_safe_codes(self):
+        for status,expected in [(401,'sync_auth'),(403,'sync_permission_or_limit'),(404,'sync_repo_access'),(409,'sync_conflict'),(422,'sync_rejected'),(429,'sync_rate_limit')]:
+            self.assertEqual(error_code(urllib.error.HTTPError('https://api.github.com/secret',status,'token secret',None,None)),expected)
+        self.assertEqual(error_code(ValueError('private repository required')),'sync_not_private')
+        self.assertEqual(error_code(ValueError('token secret')),'sync_failed')
+        self.assertEqual(error_code(TimeoutError('secret')),'sync_network')
+    def test_invalid_config_types(self):
+        with tempfile.TemporaryDirectory() as t:
+            c=FakeSync(Path(t)/'cfg.json')
+            for invalid in [[],{'repo':42},None]:
+                c.path.write_text(json.dumps(invalid));c.path.chmod(0o600)
+                self.assertIsNone(c.config())
+
+class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
+    async def test_manual_check_and_upload(self):
+        with tempfile.TemporaryDirectory() as t:
+            with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):
+                backend=importlib.import_module('main')
+            p=backend.Plugin()
+            p.sync=FakeSync(Path(t)/'cfg.json');p.sync_lock=asyncio.Lock()
+            p.store=Store(Path(t)/'reports');p.closing=False
+            p.synced=set();p.sync_pending=None;p.sync_count=0;p.sync_error=None;p.sync_verified=False;p.sync_last_ok=None
+            await p._sync_once(check=True)
+            self.assertEqual(p.sync.calls,[])
+            self.assertTrue((await p.configure_upload('owner/repo','token-123456789012345'))['ok'])
+            await p._sync_once(check=True)
+            self.assertTrue(p.sync_verified);self.assertEqual(p.sync_pending,0)
+            self.assertFalse(any(m=='PUT' for m,_ in p.sync.calls))
+            p.store.focus(42);p.store.ingest({'kind':'sample','app':42,'ms':[20,30]});p.store.finish('stopped')
+            p.sync.private=False
+            await p._sync_once(check=True)
+            self.assertEqual(p.sync_error,'sync_not_private');self.assertFalse(p.sync_verified);self.assertEqual(p.sync_pending,1)
+            p.sync.private=True
+            await p._sync_once(check=True)
+            self.assertTrue(p.sync_verified);self.assertEqual(p.sync_count,1);self.assertEqual(p.sync_pending,0)
+            await p._sync_once(check=True)
+            self.assertEqual(sum(m=='PUT' for m,_ in p.sync.calls),1)
+            await p.disable_upload()
+            self.assertFalse(p.sync_verified);self.assertIsNone(p.sync_last_ok);self.assertEqual(p.sync_count,0)
+
 if __name__=='__main__':unittest.main()
