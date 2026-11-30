@@ -8,14 +8,14 @@ from telemetry import Store
 from private_sync import GitHubSync,error_code,pending_reports
 class Plugin:
     async def _main(self):
-        self.store=Store(Path(decky.DECKY_RUNTIME_DIR)/'reports')
+        self.store=Store(Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'reports')
         self.process=None;self.task=None;self.lock=asyncio.Lock();self.enabled=False
-        self.sync=GitHubSync(Path(decky.DECKY_SETTINGS_DIR)/'private-upload.json')
+        self.sync=GitHubSync(Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'private-upload.json')
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         self.synced=set();self.sync_task=asyncio.create_task(self._sync_loop())
-        self.pref=Path(decky.DECKY_SETTINGS_DIR)/'recording-enabled.json'
-        self.capture_pref=Path(decky.DECKY_SETTINGS_DIR)/'image-analysis.json'
-        self.bridge=Path(decky.DECKY_RUNTIME_DIR)/'render-bridge.json'
+        self.pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'recording-enabled.json'
+        self.capture_pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'image-analysis.json'
+        self.bridge=Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'render-bridge.json'
         try: enabled=json.loads(self.pref.read_text()) is True
         except (OSError,ValueError):enabled=False
         if enabled:await self.set_recording(True)
