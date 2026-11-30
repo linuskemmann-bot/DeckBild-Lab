@@ -20,6 +20,7 @@ class Plugin:
         self.pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'recording-enabled.json'
         self.capture_pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'image-analysis.json'
         self.bridge=Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'render-bridge.json'
+        self.live_snapshot=self.bridge.with_name('live-metrics.json');self.live_written=0.
         try: enabled=json.loads(self.pref.read_text()) is True
         except (OSError,ValueError):enabled=False
         if enabled:await self.set_recording(True)
@@ -101,7 +102,9 @@ class Plugin:
                         except asyncio.TimeoutError:
                             self.store.error='worker_timeout';break
                         if not line:break
-                        try:self.store.ingest(json.loads(line))
+                        try:
+                            self.store.ingest(json.loads(line))
+                            self._publish_live()
                         except (ValueError,TypeError):self.store.error='invalid_worker_data'
                 finally:
                     await self._terminate()
@@ -114,6 +117,27 @@ class Plugin:
         finally:
             await self._terminate()
             self.store.finish('stopped')
+    def _publish_live(self):
+        # Local runtime only; no new upload, no GPU polling or injection.
+        now=time.monotonic()
+        if now-self.live_written<2:return
+        self.live_written=now
+        active=self.store.active
+        recent=list(self.store.recent)
+        if not active or not recent:return
+        g=self.store.graphics_status()
+        packet=g['latest_adapter'] if g['adapter_state']=='live' else None
+        # Mean frametime per consecutive sample block; not a wall-clock time axis.
+        chunk=max(1,(len(recent)+47)//48)
+        history=[round(sum(recent[i:i+chunk])/len(recent[i:i+chunk]),3) for i in range(0,len(recent),chunk)]
+        data={'schema':1,'app_id':active['app_id'],'unix':int(time.time()),'presentation_fps':round(1000*len(recent)/sum(recent),2),'frametime_ms':round(sum(recent)/len(recent),3),'history_ms':history,'adapter':packet}
+        tmp=self.live_snapshot.with_suffix('.tmp')
+        try:
+            fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+            with os.fdopen(fd,'w') as f:json.dump(data,f,allow_nan=False,separators=(',',':'))
+            os.replace(tmp,self.live_snapshot)
+        except (OSError,ValueError):
+            pass
     async def _terminate(self):
         p=self.process;self.process=None
         if p and p.returncode is None:
