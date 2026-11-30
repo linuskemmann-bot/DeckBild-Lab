@@ -12,6 +12,7 @@ type DeviceLogin = {available:boolean;state:string;user_code:string|null;verific
 type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;render_width?:number;render_height?:number;upscale_width?:number;upscale_height?:number;buffers?:Record<string,boolean>;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
+const startMeasurement = callable<[],Status & {adapter_setup:string}>("start_measurement");
 const exportReports = callable<[],string>("export_reports");
 const configureUpload=callable<[repo:string,token:string],{ok:boolean;error?:string}>("configure_upload");
 const startDevice=callable<[],DeviceLogin>("start_device_login");
@@ -65,7 +66,17 @@ function Content() {
   },[]);
   const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setCurrentLaunch("");setLaunchPlanState("");setReport("");setManual(false);setRemoveConfirm(false);setLaunchOpen(false);setLaunchKind("add");setInstallResult("");setPage(p);if(p==="adapter"){setScan(null);setOpti("checking");void action(refreshAdapter);}};
   const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();}catch{setError("Aktion fehlgeschlagen. Bitte erneut versuchen.");}finally{setBusy(false);}};
-  const toggle=(v:boolean)=>void action(async()=>setS(await setRecording(v)));
+  const [setupNote,setSetupNote]=useState("");
+  const toggle=(v:boolean)=>void action(async()=>{
+    if(!v){setS(await setRecording(false));setSetupNote("");return;}
+    const next=await startMeasurement();
+    setS(next);
+    setSetupNote(["connected","already_configured"].includes(next.adapter_setup)
+      ?"Grafikadapter bereit. Live-Daten werden erst im Spiel bestätigt."
+      :next.adapter_setup==="game_running"
+      ?"Messung läuft. Neue Grafikadapter-Verbindung erst bei geschlossenem Spiel möglich."
+      :"Messung ohne zusätzlichen Renderadapter. Grafikprofil unverändert.");
+  });
   const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
   const copy=async(value:string)=>{try{await navigator.clipboard.writeText(value);toaster.toast({title:"DeckBild Lab",body:"Kopiert"});return true;}catch{return false;}};
   const exportNow=()=>void action(async()=>{const v=await exportReports();if(!await copy(v))setReport(v);});
@@ -92,25 +103,53 @@ function Content() {
     {page!=="home"&&<PanelSection>{btn("Zur Übersicht",()=>navigate("home"),busy)}</PanelSection>}
     {(offline||error)&&<PanelSection>{info(offline?"Backend nicht erreichbar.":error)}</PanelSection>}
     {page==="home"&&<>
-      <PanelSection title="Aufzeichnung">
-        <PanelSectionRow><ToggleField label="Automatisch erfassen" checked={s?.recording??false} disabled={busy||!s} onChange={toggle}/></PanelSectionRow>
-        {metric("Status",s?.recording?(t?"Aktiv":"Warte auf Spiel"):"Aus")}
+      <PanelSection title="Messung">
+        {btn(busy?"Messung wird eingerichtet …":s?.recording?"Messung stoppen":"Messung starten",()=>toggle(!s?.recording),busy||!s||offline)}
+        {metric("Status",s?.recording?(t?"Messung läuft":"Warte auf Spiel"):"Bereit")}
+        {t&&metric("Steam-App",t.app_id)}
+        {t&&metric("Messabschnitt",fmt(t.duration_s," s"))}
+        {setupNote&&info(setupNote)}
         {s?.error&&info(errorText(s.error))}
-        {metric("FPS",fmt(t?.recent_fps,"",1))}
-        {metric("GPU",fmt(h?.gpu_busy_pct," %"))}
+      </PanelSection>
+      <PanelSection title="Performance">
+        {metric("Gemessene FPS",fmt(t?.recent_fps,"",1))}
+        {metric("Frametime P95 (Obergrenze)",fmt(t?.p95_ms_upper_bin," ms"))}
+        {metric("Native FPS","Nicht separat gemessen")}
+        {metric("Generierte FPS","Nicht separat gemessen")}
+        {metric("Messwerte",t?.sample_count??0)}
+        {metric("Frames über 50 ms",t?.over_50ms??0)}
+      </PanelSection>
+      <PanelSection title="Grafikdaten">
+        {metric("Renderadapter",live?"Live · Metadaten":g?.adapter_state==="stale"?"Keine neuen Daten":t?"Nicht bestätigt":"Warte auf Spiel")}
+        {metric("Renderauflösung",live&&a?.render_width&&a?.render_height?`${a.render_width} × ${a.render_height}`:"–")}
+        {metric("Upscaling-Ziel",live&&a?.upscale_width&&a?.upscale_height?`${a.upscale_width} × ${a.upscale_height}`:"–")}
+        {metric("Ausgabe",live&&a?.output_width&&a?.output_height?`${a.output_width} × ${a.output_height}`:"–")}
+        {metric("Tiefenpuffer vorhanden",live?yes(a?.buffers?.depth):"–")}
+        {metric("Bewegungsvektoren vorhanden",live?yes(a?.buffers?.motion):"–")}
+        {metric("Belichtungspuffer vorhanden",live?yes(a?.buffers?.exposure):"–")}
+        {metric("Bildproben",g?.image_samples??0)}
+        {metric("Adapterproben",g?.bridge_samples??0)}
+        {g?.error&&info(errorText(g.error))}
+        {info("Bildstatistik und Puffer-Metadaten, keine Bilddateien oder Pufferinhalte.")}
+      </PanelSection>
+      <PanelSection title="Hardware">
+        {metric("GPU / CPU",fmt(h?.gpu_busy_pct," %")+" / "+fmt(h?.cpu_busy_pct," %"))}
+        {metric("GPU-Temperatur",fmt(h?.gpu_temp_c," °C"))}
+        {metric("CPU-Temperatur",fmt(h?.cpu_temp_c," °C"))}
+        {metric("GPU-Leistung",fmt(h?.gpu_power_w," W",1))}
+        {metric("Akkuleistung",fmt(h?.battery_power_w," W",1))}
+        {metric("VRAM / RAM",fmt(h?.vram_used_mib," MiB")+" / "+fmt(h?.ram_used_mib," MiB"))}
+      </PanelSection>
+      <PanelSection title="Übertragung">
+        {metric("GitHub",connected?(s?.sync_error?"Fehler":s?.sync_verified?"Verbunden · bestätigt":"Verbunden"):"Nur lokal")}
         {metric("Berichte",s?.saved??0)}
-        {info("Aufzeichnung bleibt nach Neustart aktiv.")}
+        {metric("Offen",s?.sync_pending??"–")}
+        {metric("Bestätigte Uploads",s?.sync_count??0)}
+        {s?.sync_error&&info(errorText(s.sync_error))}
+        {info("Fertige Abschnitte alle 10 Min. und bei Fokuswechsel / Stopp. Upload automatisch.")}
+        {btn(connected?"Einstellungen · GitHub":"GitHub einrichten",()=>navigate("sync"),busy)}
+        {btn("Erweiterte Einstellungen",()=>navigate("graphics"),busy)}
       </PanelSection>
-      <PanelSection title="Diagnose">
-        {btn("Performance",()=>navigate("performance"))}
-        {btn("Grafik",()=>navigate("graphics"))}
-        {btn(connected?"GitHub · verbunden":"GitHub · einrichten",()=>navigate("sync"))}
-      </PanelSection>
-      <PanelSection title="Markierungen">
-        {btn("Ruckler",()=>marker("stutter"),busy||!t)}
-        {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
-      </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · OptiScaler-Testbuild")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
