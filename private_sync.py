@@ -6,6 +6,27 @@ import base64,json,os,re,urllib.error,urllib.request,urllib.parse
 from pathlib import Path
 REPO=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$')
 SESSION=re.compile(r'^[0-9a-f]{32}$')
+def error_code(error):
+    """Expose only fixed diagnostic codes, never URLs, tokens or server bodies."""
+    if isinstance(error,urllib.error.HTTPError):
+        return {401:'sync_auth',403:'sync_permission_or_limit',404:'sync_repo_access',409:'sync_conflict',422:'sync_rejected',429:'sync_rate_limit'}.get(error.code,'sync_http')
+    if isinstance(error,(TimeoutError,urllib.error.URLError,ConnectionError)):
+        return 'sync_network'
+    if isinstance(error,ValueError):
+        return {'private repository required':'sync_not_private','existing report conflict':'sync_conflict','report too large':'sync_report_size','invalid configuration':'sync_config'}.get(str(error),'sync_failed')
+    return 'sync_failed'
+
+def pending_reports(reports,confirmed):
+    """Oldest completed, nonempty reports first; no live or duplicate segments."""
+    result={}
+    for report in reports:
+        if not isinstance(report,dict):continue
+        sid=report.get('session_id')
+        if not isinstance(sid,str) or not SESSION.fullmatch(sid) or sid in confirmed:continue
+        if report.get('status')=='recording' or not (report.get('sample_count') or report.get('hardware') or report.get('graphics')):continue
+        result.setdefault(sid,report)
+    return list(reversed(list(result.values())))
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 class GitHubSync:
@@ -15,7 +36,7 @@ class GitHubSync:
         try:
             if self.path.is_symlink() or self.path.stat().st_mode&0o077:return None
             value=json.loads(self.path.read_text())
-            if not REPO.fullmatch(value.get('repo','')) or not isinstance(value.get('token'),str) or not 16<=len(value['token'])<=512:return None
+            if not isinstance(value,dict) or not isinstance(value.get('repo'),str) or not REPO.fullmatch(value.get('repo','')) or not isinstance(value.get('token'),str) or not 16<=len(value['token'])<=512:return None
             return value
         except (OSError,ValueError,TypeError):return None
     def request(self,cfg,method,suffix='',data=None):
