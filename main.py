@@ -11,11 +11,13 @@ from adapter_discovery import inspect_witcher
 from private_sync import GitHubSync,error_code,pending_reports
 from device_auth import DeviceLogin,refresh_config,TARGET_REPO
 class Plugin:
+    SYNC_INTERVAL=30
     async def _main(self):
         self.store=Store(Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'reports')
         self.process=None;self.task=None;self.lock=asyncio.Lock();self.enabled=False
         self.sync=GitHubSync(Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'private-upload.json')
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
+        self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
         self.synced=set();self.device=DeviceLogin();self.device_task=asyncio.create_task(self._device_loop());self.sync_task=asyncio.create_task(self._sync_loop())
         self.pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'recording-enabled.json'
         self.capture_pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'image-analysis.json'
@@ -25,9 +27,8 @@ class Plugin:
         if enabled:await self.set_recording(True)
     async def _sync_loop(self):
         while not self.closing:
-            await asyncio.sleep(30)
-            if self.closing:break
             await self._sync_once()
+            await asyncio.sleep(self.SYNC_INTERVAL)
     async def _sync_once(self,check=False):
         async with self.sync_lock:
             if self.closing or not self.sync.config():return
@@ -36,14 +37,23 @@ class Plugin:
                 if cfg.get('auth')=='device':
                     refreshed=await asyncio.to_thread(refresh_config,cfg)
                     if refreshed!=cfg:self.sync.save_config(refreshed)
-                reports=pending_reports(json.loads(self.store.export(limit=100))['reports'],self.synced)
+                retained=json.loads(self.store.export(limit=100))['reports']
+                eligible=pending_reports(retained,set())
+                self.synced=self.sync.confirmed_ids(retained)
+                reports=pending_reports(retained,self.synced)
+                self.sync_total=len(list(self.store.path.glob('*.json')))
+                self.sync_other=max(0,self.sync_total-len(eligible))
+                self.sync_count=len(eligible)-len(reports)
                 self.sync_pending=len(reports)
                 if reports:
+                    self.sync_last_attempt=int(time.time())
                     report=reports[0]
                     if not await asyncio.to_thread(self.sync.upload,report):raise ValueError('upload not confirmed')
-                    self.synced.add(report['session_id']);self.sync_count+=1
-                    self.sync_pending-=1
-                elif check:
+                    self.synced.add(report['session_id'])
+                    self.sync.save_confirmed(retained,self.synced)
+                    self.sync_count+=1;self.sync_pending-=1
+                elif check or not self.sync_verified:
+                    self.sync_last_attempt=int(time.time())
                     await asyncio.to_thread(self.sync.verify_private,self.sync.config())
                 else:return
                 self.sync_last_ok=int(time.time());self.sync_verified=True;self.sync_error=None
@@ -90,6 +100,7 @@ class Plugin:
             if hasattr(self,'device'):self.device.cancel()
             self.sync_error=None
             self.sync_count=0;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
+            self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
         return True
     async def _collect(self):
         try:
@@ -144,7 +155,7 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
     async def status(self):
-        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
+        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_total':getattr(self,'sync_total',None),'sync_other':getattr(self,'sync_other',None),'sync_worker_active':bool(getattr(self,'sync_task',None) and not self.sync_task.done()),'sync_last_attempt':getattr(self,'sync_last_attempt',None),'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
     def capture_enabled(self):
         try:return json.loads(self.capture_pref.read_text()) is True
         except (OSError,ValueError):return False
