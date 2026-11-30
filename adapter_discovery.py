@@ -39,6 +39,11 @@ def managed_addon(folder):
         if receipt.is_symlink() or binary.is_symlink() or not receipt.is_file() or receipt.stat().st_size>4096:return False
         r=json.loads(receipt.read_text())
         if not isinstance(r,dict) or r.get('schema')!=1 or r.get('name')!=binary.name:return False
+        sidecar=folder/'DeckBildLabMetadata.bridge'
+        if 'bridge_sha256' in r and (sidecar.exists() or sidecar.is_symlink()):
+            if sidecar.is_symlink() or not sidecar.is_file() or sidecar.stat().st_size>4096:return False
+            with sidecar.open('rb') as f: data=f.read(4097)
+            if len(data)>4096 or hashlib.sha256(data).hexdigest()!=r['bridge_sha256']:return False
         if not binary.exists():return True
         if not binary.is_file() or binary.stat().st_size>16*1024*1024:return False
         with binary.open('rb') as f: data=f.read(16*1024*1024+1)
@@ -77,6 +82,8 @@ def inspect_witcher(home, include_paths=False):
         # A proxy can be another mod. An INI alone is not proof of ReShade loading.
         state='reshade_candidate' if ini and proxies else 'proxy_present' if proxies else 'reshade_config_only' if ini else 'no_reshade_evidence'
         target={'mode':mode,'state':state,'proxies':proxies,'addon_present':addon,'addon_managed':managed_addon(folder)}
+        sidecar=folder/'DeckBildLabMetadata.bridge'
+        target['bridge_configured']=target['addon_managed'] and sidecar.is_file() and not sidecar.is_symlink()
         if include_paths:target['folder']=str(folder)
         result['targets'].append(target)
     if not result['targets']:result['state']='exe_not_found'
