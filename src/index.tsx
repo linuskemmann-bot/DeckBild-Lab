@@ -105,7 +105,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.9")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.10")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
