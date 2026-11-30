@@ -27,7 +27,6 @@ const manageGame=callable<[mode:string,action:string,confirmed:boolean],string>(
 const optiAdapter=callable<[action:string,confirmed:boolean],string>("optiscaler_adapter");
 const installLabel=(v:string)=>({installed:"Add-on installiert. Startoption noch erforderlich.",installed_auto:"Fertig. Starte The Witcher 3. Lab prüft die Verbindung automatisch.",removed_auto:"Lab-Adapter entfernt. Deine übrige Grafik bleibt unverändert.",removed:"Lab-Add-on entfernt.",existing_file:"Datei oder Einrichtungsnachweis bereits vorhanden.",not_managed:"Keine von Lab verwaltete Installation.",changed_file:"Datei verändert – Entfernung verweigert.",custom_path:"Abweichender ReShade-Add-on-Pfad – keine Änderung.",package_unavailable:"Adapterpaket fehlt oder ungültig.",game_running:"Spiel vollständig beenden.",target_unavailable:"Spielordner nicht eindeutig.",reshade_required:"Vorhandenes ReShade erforderlich.",wrong_user:"Steam-Benutzer oder Dateirechte nicht eindeutig.",filesystem_conflict:"Dateikonflikt – Einrichtung gestoppt.",confirmation_required:"Bestätigung erforderlich."}[v]??"Unbekannter Status");
 const scanLabel=(state:string)=>({not_found:"Nicht gefunden",home_unavailable:"Steam-Benutzer nicht erkannt",ambiguous:"Mehrere Installationen",exe_not_found:"Spiel-EXE fehlt",found:"Gefunden",reshade_candidate:"ReShade-Hinweise",proxy_present:"Grafik-DLL vorhanden",reshade_config_only:"Nur ReShade-Konfiguration",no_reshade_evidence:"Kein ReShade-Hinweis"}[state]??"Unbekannt");
-const markIssue=callable<[kind:string],boolean>("mark_issue");
 type Page = "home" | "performance" | "graphics" | "adapter" | "sync" | "connect";
 const note={fontSize:12,lineHeight:"1.45",opacity:.78,overflowWrap:"anywhere" as const,minWidth:0};
 function Metric({label,value}:{label:string;value:string|number}) {
@@ -86,7 +85,6 @@ function Content() {
     else setError(errorText(result.error)||"Verbindung fehlgeschlagen.");
   });
   const disconnect=()=>void action(async()=>{await disableUpload();setS(await status());});
-  const marker=(kind:string)=>void action(async()=>{const ok=await markIssue(kind);toaster.toast({title:"DeckBild Lab",body:ok?"Markierung gespeichert":"Keine aktive Sitzung oder Limit erreicht"});});
   const t=s?.session,h=s?.hardware,g=s?.graphics,a=g?.latest_adapter;
   const target=scan?.targets.find(x=>x.mode==="DX12")??scan?.targets[0];
   const live=g?.adapter_state==="live"&&t?.app_id===292030;
