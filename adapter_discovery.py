@@ -2,7 +2,7 @@
 No launch-option parsing, game writes, executable loading or network access.
 """
 from pathlib import Path
-import re, stat
+import re, stat, json, hashlib
 
 APP_ID=292030
 MAX_VDF=2*1024*1024
@@ -31,6 +31,19 @@ def _libraries(home):
             if p not in seen:
                 seen.add(p)
                 yield p/'steamapps'
+
+def managed_addon(folder):
+    # Read only; the installer rechecks the digest before removal.
+    try:
+        receipt=folder/'.deckbild-lab-addon.json';binary=folder/'DeckBildLabMetadata.addon64'
+        if receipt.is_symlink() or binary.is_symlink() or not receipt.is_file() or receipt.stat().st_size>4096:return False
+        r=json.loads(receipt.read_text())
+        if not isinstance(r,dict) or r.get('schema')!=1 or r.get('name')!=binary.name:return False
+        if not binary.exists():return True
+        if not binary.is_file() or binary.stat().st_size>16*1024*1024:return False
+        with binary.open('rb') as f: data=f.read(16*1024*1024+1)
+        return len(data)<=16*1024*1024 and hashlib.sha256(data).hexdigest()==r.get('sha256')
+    except (OSError,ValueError,TypeError):return False
 
 def inspect_witcher(home, include_paths=False):
     result={'app_id':APP_ID,'state':'not_found','targets':[]}
@@ -63,7 +76,7 @@ def inspect_witcher(home, include_paths=False):
         addon=(folder/'DeckBildLabMetadata.addon64').is_file()
         # A proxy can be another mod. An INI alone is not proof of ReShade loading.
         state='reshade_candidate' if ini and proxies else 'proxy_present' if proxies else 'reshade_config_only' if ini else 'no_reshade_evidence'
-        target={'mode':mode,'state':state,'proxies':proxies,'addon_present':addon}
+        target={'mode':mode,'state':state,'proxies':proxies,'addon_present':addon,'addon_managed':managed_addon(folder)}
         if include_paths:target['folder']=str(folder)
         result['targets'].append(target)
     if not result['targets']:result['state']='exe_not_found'
