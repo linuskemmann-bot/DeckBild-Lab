@@ -22,6 +22,8 @@ const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
 const adapterLaunch=callable<[],string>("adapter_launch_option");
 type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean}[]};
 const inspectGame=callable<[],AdapterScan>("inspect_adapter_game");
+const manageGame=callable<[mode:string,action:string,confirmed:boolean],string>("manage_adapter_game");
+const installLabel=(v:string)=>({installed:"Add-on installiert. Startoption noch erforderlich.",removed:"Lab-Add-on entfernt.",existing_file:"Datei oder Einrichtungsnachweis bereits vorhanden.",not_managed:"Keine von Lab verwaltete Installation.",changed_file:"Datei verändert – Entfernung verweigert.",custom_path:"Abweichender ReShade-Add-on-Pfad – keine Änderung.",package_unavailable:"Adapterpaket fehlt oder ungültig.",game_running:"Spiel vollständig beenden.",target_unavailable:"Spielordner nicht eindeutig.",reshade_required:"Vorhandenes ReShade erforderlich.",wrong_user:"Steam-Benutzer oder Dateirechte nicht eindeutig.",filesystem_conflict:"Dateikonflikt – Einrichtung gestoppt.",confirmation_required:"Bestätigung erforderlich."}[v]??"Unbekannter Status");
 const scanLabel=(state:string)=>({not_found:"Nicht gefunden",home_unavailable:"Steam-Benutzer nicht erkannt",ambiguous:"Mehrere Installationen",exe_not_found:"Spiel-EXE fehlt",found:"Gefunden",reshade_candidate:"ReShade-Hinweise",proxy_present:"Grafik-DLL vorhanden",reshade_config_only:"Nur ReShade-Konfiguration",no_reshade_evidence:"Kein ReShade-Hinweis"}[state]??"Unbekannt");
 const markIssue=callable<[kind:string],boolean>("mark_issue");
 type Page = "home" | "performance" | "graphics" | "sync" | "connect";
@@ -42,6 +44,9 @@ function Content() {
   const [token,setToken]=useState("");
   const [launch,setLaunch]=useState("");
   const [scan,setScan]=useState<AdapterScan|null>(null);
+  const [installConfirm,setInstallConfirm]=useState(false);
+  const [installResult,setInstallResult]=useState("");
+  const manage=(mode:string,kind:string)=>void action(async()=>{const result=await manageGame(mode,kind,installConfirm);setInstallResult(installLabel(result));setInstallConfirm(false);setScan(await inspectGame());});
   const [report,setReport]=useState("");
   useEffect(()=>{
     let mounted=true,running=false;
@@ -49,7 +54,7 @@ function Content() {
     void refresh();const timer=setInterval(()=>void refresh(),2000);
     return ()=>{mounted=false;clearInterval(timer);};
   },[]);
-  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setReport("");setManual(false);setPage(p);};
+  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setReport("");setManual(false);setInstallConfirm(false);setInstallResult("");setPage(p);};
   const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();}catch{setError("Aktion fehlgeschlagen. Bitte erneut versuchen.");}finally{setBusy(false);}};
   const toggle=(v:boolean)=>void action(async()=>setS(await setRecording(v)));
   const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
@@ -130,6 +135,12 @@ function Content() {
         {scan&&metric("Spielinstallation",scanLabel(scan.state))}
         {scan?.targets.map(t=><PanelSectionRow key={t.mode}><div style={note}><strong>{t.mode}: {scanLabel(t.state)}</strong><div>DLL: {t.proxies.join(", ")||"Keine erkannt"}</div><div>Lab-Add-on im Spielordner: {t.addon_present?"Vorhanden":"Nicht gefunden"}</div></div></PanelSectionRow>)}
         {scan&&info("Dateihinweise sind kein Nachweis für Add-on-API, aktive Grafik-API oder ReShade-Kompatibilität. Prüfung ändert nichts am Spiel.")}
+        {!!scan?.targets.length&&<>
+          {info("Nur bei geschlossenem Spiel. Installation setzt funktionierendes ReShade mit Add-on-Unterstützung und Standard-Add-on-Ordner voraus. Keine Grafik-DLL oder Startoption wird geändert.")}
+          <PanelSectionRow><ToggleField label="Spiel beendet; Voraussetzungen geprüft" checked={installConfirm} disabled={busy} onChange={setInstallConfirm}/></PanelSectionRow>
+          {scan.targets.map(t=><PanelSectionRow key={"manage"+t.mode}><div style={{width:"100%"}}><ButtonItem layout="below" disabled={busy||!installConfirm||t.state!=="reshade_candidate"||t.addon_present||s?.adapter_package!=="bundled"} onClick={()=>manage(t.mode,"install")}>{t.mode} · Add-on installieren</ButtonItem><ButtonItem layout="below" disabled={busy||!installConfirm} onClick={()=>manage(t.mode,"remove")}>{t.mode} · Lab-Add-on entfernen</ButtonItem></div></PanelSectionRow>)}
+        </>}
+        {installResult&&info(installResult)}
         {metric("Paket",s?.adapter_package==="bundled"?"Enthalten (x64)":s?.adapter_package==="missing"?"Fehlt":s?.adapter_package?"Ungültig / unvollständig":"–")}
         {metric("Spielverbindung",a?"Daten erhalten":"Nicht verbunden")}
         {metric("Proben",g?.bridge_samples??0)}
@@ -140,7 +151,7 @@ function Content() {
         {metric("Tiefenkandidat",a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
         {btn("Startoption kopieren",copyLaunch,busy||!s)}
         {launch&&info(launch)}
-        {info("Das Add-on wird mit Lab ausgeliefert. Zum Laden ist weiterhin ein kompatibles ReShade mit Add-on-Unterstützung nötig. Keine automatische Änderung am Spiel.")}
+        {info("Das Add-on wird mit Lab ausgeliefert. Ein kompatibles ReShade mit Add-on-Unterstützung ist weiterhin erforderlich. Nur explizite Installation oder Entfernung.")}
         {info("Startoption nur bei eingerichtetem Add-on verwenden. Bestehende Optionen beibehalten, %command% nicht doppeln.")}
       </PanelSection>
     </>}
