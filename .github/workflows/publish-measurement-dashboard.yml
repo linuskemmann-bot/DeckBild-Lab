@@ -1,0 +1,72 @@
+name: Publish tested Lab measurement dashboard 0.4.11
+on:
+  push:
+    branches: [experimental/optiscaler-integration]
+    paths: ['.github/workflows/publish-measurement-dashboard.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46514406222
+          name: DeckBild-Lab-release
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: updater
+          persist-credentials: false
+      - name: Reversion exact tested package and validate using Direct Updater
+        run: |
+          cd candidate
+          sha256sum -c SHA256SUMS
+          cd ..
+          curl -fL --retry 2 -o old.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.10/DeckBild-Lab-0.4.10.zip
+          echo '813f3f6ccd7513331a6988913e79b70d544a9db8c6152bdfea9d683af4995a3f  old.zip' | sha256sum -c
+          PYTHONPATH=updater python3 - <<'PY'
+          import json, zipfile, pathlib, tempfile, shutil, hashlib
+          from direct_updater.package_validation import validate_package
+          from direct_updater.security_staging import SecurityStaging
+          from direct_updater.installed_plugins import installed_plugins
+          name='DeckBild Lab'
+          root='DeckBild Lab/'
+          with zipfile.ZipFile('candidate/DeckBild-Lab-0.4.9.zip') as src,zipfile.ZipFile('DeckBild-Lab-0.4.11.zip','w',zipfile.ZIP_DEFLATED) as dst:
+              assert src.testzip() is None
+              assert src.read(root+'COMMIT.txt').decode().strip()=='503f8e5d1f4bd75b7534f849a47bfd38a988a87f'
+              assert b'Messung starten' in src.read(root+'dist/index.js')
+              assert b'start_measurement' in src.read(root+'main.py')
+              for item in src.infolist():
+                  data=src.read(item)
+                  if item.filename==root+'package.json':
+                      p=json.loads(data);assert p['version']=='0.4.9'
+                      p['version']='0.4.11';data=(json.dumps(p,indent=2)+'\n').encode()
+                  dst.writestr(item,data)
+          old=validate_package('old.zip',name,'0.4.10')
+          new=validate_package('DeckBild-Lab-0.4.11.zip',name,'0.4.11',expected_root=old['root'],expected_package_name=old['package_name'])
+          with tempfile.TemporaryDirectory() as t:
+              p=pathlib.Path(t);plugins=p/'plugins';plugins.mkdir();stage=p/'staged';stage.mkdir()
+              with zipfile.ZipFile('old.zip') as z:z.extractall(plugins)
+              assert len(installed_plugins(plugins))==1
+              f=stage/'update-fixture.zip';shutil.copyfile('DeckBild-Lab-0.4.11.zip',f)
+              review=SecurityStaging(plugins,stage)
+              candidate=review.register({'artifact':'file://'+str(f),'name':name,'version':'0.4.11','hash':hashlib.sha256(f.read_bytes()).hexdigest(),'root':new['root'],'package_name':new['package_name'],'security_facts':new['security'],'install_type':'update'},updating=True)
+              approved=review.authorize(candidate['review_token'],acknowledged=True)
+              assert approved['security_authorized']
+              print('Direct Updater validation and security staging passed; fixture consent only.')
+          PY
+          sha256sum DeckBild-Lab-0.4.11.zip > SHA256SUMS
+      - name: Publish tested immutable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v0.4.11 >/dev/null 2>&1; then exit 0; fi
+          gh release create v0.4.11 DeckBild-Lab-0.4.11.zip SHA256SUMS --target 503f8e5d1f4bd75b7534f849a47bfd38a988a87f --latest --title "DeckBild Lab 0.4.11 – Messübersicht" --notes "Eine Messübersicht mit Start/Stopp, automatischer Verbindung vorhandener kompatibler Adapter und lokaler Live-Metrikdatei für DeckBild. Normale Messung unabhängig von OptiScaler. Keine DLL-Änderung, keine Startoptionen, keine Änderung der bestehenden GitHub-Verbindung. Berichte enthalten weiterhin nur Metadaten und Bildstatistiken, keine Bilddateien. Vollständiger UI-Build und Backendtests bestanden; Direct-Updater-Paketprüfung und Sicherheitsfreigabe in CI bestanden. Praxistest der neuen Oberfläche offen."
