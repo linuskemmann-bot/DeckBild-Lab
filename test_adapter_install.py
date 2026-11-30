@@ -1,6 +1,6 @@
 import os,tempfile,unittest
 from pathlib import Path
-from adapter_install import _operate, NAME, RECEIPT
+from adapter_install import _operate, NAME, RECEIPT, BRIDGE
 
 class AdapterInstallTests(unittest.TestCase):
     def setUp(self):
@@ -20,6 +20,28 @@ class AdapterInstallTests(unittest.TestCase):
         self.assertFalse((self.root/RECEIPT).exists())
         self.assertEqual((self.root/'dxgi.dll').read_bytes(),b'existing graphics proxy')
         self.assertEqual((self.root/'ReShade.ini').read_text(),'[ADDON]\nAddonPath=.\n')
+    def test_automatic_bridge_roundtrip(self):
+        bridge='/home/deck/DeckBild Lab/render-bridge.json'
+        self.assertEqual(_operate(self.dfd,'install',b'ours',bridge),'installed_auto')
+        self.assertEqual((self.root/BRIDGE).read_text(),bridge)
+        self.assertEqual(_operate(self.dfd,'remove',None),'removed_auto')
+        self.assertFalse((self.root/BRIDGE).exists())
+        self.assertFalse((self.root/NAME).exists())
+        self.assertFalse((self.root/RECEIPT).exists())
+    def test_modified_sidecar_protects_both_files(self):
+        _operate(self.dfd,'install',b'ours','/tmp/render-bridge.json')
+        (self.root/BRIDGE).write_text('foreign')
+        self.assertEqual(_operate(self.dfd,'remove',None),'changed_file')
+        self.assertTrue((self.root/NAME).exists())
+        self.assertEqual((self.root/BRIDGE).read_text(),'foreign')
+    def test_existing_sidecar_not_overwritten(self):
+        (self.root/BRIDGE).write_text('foreign')
+        self.assertEqual(_operate(self.dfd,'install',b'ours','/tmp/render-bridge.json'),'existing_file')
+        self.assertEqual((self.root/BRIDGE).read_text(),'foreign')
+    def test_bad_bridge_rejected_before_writes(self):
+        with self.assertRaises(ValueError):
+            _operate(self.dfd,'install',b'ours','/tmp/../render-bridge.json')
+        self.assertFalse((self.root/RECEIPT).exists())
     def test_foreign_file_not_removed(self):
         (self.root/NAME).write_bytes(b'foreign')
         self.assertEqual(_operate(self.dfd,'install',b'ours'),'existing_file')
