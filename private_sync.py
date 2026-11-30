@@ -54,6 +54,8 @@ class GitHubSync:
     def configure(self,repo,token):
         if not isinstance(repo,str) or not REPO.fullmatch(repo) or not isinstance(token,str) or not 16<=len(token)<=512 or any(c.isspace() for c in token):raise ValueError('invalid configuration')
         cfg={'repo':repo,'token':token};self.verify_private(cfg)
+        self.save_config(cfg)
+    def save_config(self,cfg):
         tmp=self.path.with_suffix('.tmp')
         fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,'w') as f:json.dump(cfg,f);f.flush();os.fsync(f.fileno())
