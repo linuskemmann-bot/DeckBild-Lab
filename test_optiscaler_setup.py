@@ -1,0 +1,45 @@
+import hashlib, os, tempfile, unittest
+from pathlib import Path
+from optiscaler_setup import _operate, NAME, RECEIPT
+
+class OptiScalerSetupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.root=Path(self.temp.name)
+        self.fd=os.open(self.root,os.O_RDONLY|os.O_DIRECTORY)
+        self.binary=b'fixture instrumented OptiScaler'
+        self.approved=hashlib.sha256(self.binary).hexdigest()
+        self.bridge='/home/deck/runtime/render-bridge.json'
+        (self.root/'dxgi.dll').write_bytes(self.binary)
+    def tearDown(self):
+        os.close(self.fd);self.temp.cleanup()
+    def test_roundtrip(self):
+        self.assertEqual(_operate(self.fd,'check',approved=self.approved),'ready')
+        self.assertFalse((self.root/NAME).exists())
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'connected')
+        self.assertEqual((self.root/NAME).read_text(),self.bridge)
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'already_configured')
+        self.assertEqual(_operate(self.fd,'disconnect'),'disconnected')
+        self.assertFalse((self.root/NAME).exists())
+        self.assertFalse((self.root/RECEIPT).exists())
+        self.assertEqual((self.root/'dxgi.dll').read_bytes(),self.binary)
+    def test_unapproved_or_ambiguous(self):
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,None),'build_not_approved')
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,'0'*64),'compatible_build_missing')
+        (self.root/'OptiScaler.dll').write_bytes(self.binary)
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'ambiguous_binary')
+        self.assertFalse((self.root/NAME).exists())
+    def test_foreign_sidecar(self):
+        (self.root/NAME).write_text('foreign')
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'existing_file')
+        self.assertEqual(_operate(self.fd,'disconnect'),'not_managed')
+        self.assertEqual((self.root/NAME).read_text(),'foreign')
+    def test_modified_sidecar(self):
+        _operate(self.fd,'connect',self.bridge,self.approved)
+        (self.root/NAME).write_text('changed')
+        self.assertEqual(_operate(self.fd,'disconnect'),'changed_file')
+        self.assertEqual((self.root/NAME).read_text(),'changed')
+    def test_invalid_path(self):
+        with self.assertRaises(ValueError):
+            _operate(self.fd,'connect','/tmp/../render-bridge.json',self.approved)
+        self.assertFalse((self.root/RECEIPT).exists())
