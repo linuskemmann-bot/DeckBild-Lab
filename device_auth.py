@@ -6,6 +6,7 @@ from private_sync import NoRedirect
 # Public identifier, not a credential. Set only after owner registers the app.
 CLIENT_ID = ""
 TARGET_REPO = "linuskemmann-bot/DeckBild-Lab-Data"
+TARGET_REPO_ID = 1477843069
 VERIFY_URL = "https://github.com/login/device"
 CODE_URL = "https://github.com/login/device/code"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
@@ -23,7 +24,7 @@ def post(url,fields):
 
 def token_fields(data,now):
     token=data.get("access_token")
-    if not isinstance(token,str) or not re.fullmatch(r"ghu_[A-Za-z0-9_]{12,508}",token):
+    if not isinstance(token,str) or not re.fullmatch(r"ghu_[A-Za-z0-9_]{12,508}",token) or data.get("scope","")!="" or str(data.get("token_type","bearer")).lower()!="bearer":
         raise ValueError("invalid app token")
     out={"repo":TARGET_REPO,"token":token,"auth":"device","client_id":CLIENT_ID}
     if "expires_in" in data:
@@ -62,9 +63,9 @@ class DeviceLogin:
         if now<self.next:return None
         self.next=now+self.interval
         try:
-            d=self.transport(TOKEN_URL,{"client_id":self.client_id,"device_code":self.secret,"grant_type":"urn:ietf:params:oauth:grant-type:device_code"})
+            d=self.transport(TOKEN_URL,{"client_id":self.client_id,"device_code":self.secret,"grant_type":"urn:ietf:params:oauth:grant-type:device_code","repository_id":str(TARGET_REPO_ID)})
             err=d.get("error")
-            if err=="authorization_pending":return None
+            if err=="authorization_pending":self.next=self.clock()+self.interval;return None
             if err=="slow_down":
                 suggested=d.get("interval",0);self.interval=max(self.interval+5,suggested if type(suggested) is int and 0<suggested<=300 else 0)
                 self.next=self.clock()+self.interval;return None
