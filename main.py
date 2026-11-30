@@ -5,6 +5,9 @@ import decky
 # Decky loads main.py dynamically; resolve only our sibling modules.
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
+from adapter_package import package_status
+from launch_plan import plan_launch
+from adapter_discovery import inspect_witcher
 from private_sync import GitHubSync,error_code,pending_reports
 from device_auth import DeviceLogin,refresh_config,TARGET_REPO
 class Plugin:
@@ -141,7 +144,7 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
     async def status(self):
-        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'bridge_path':str(self.bridge),'device_login':self.device.status()}
+        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
     def capture_enabled(self):
         try:return json.loads(self.capture_pref.read_text()) is True
         except (OSError,ValueError):return False
@@ -153,6 +156,41 @@ class Plugin:
         with os.fdopen(fd,'w') as f:json.dump(enabled,f)
         os.replace(tmp,self.capture_pref)
         return await self.status()
+    async def inspect_adapter_game(self):
+        # Never infer the Steam home from the privileged service account.
+        home=getattr(decky,'DECKY_USER_HOME',None)
+        if not home:
+            import pwd
+            user=getattr(decky,'DECKY_USER',None)
+            if user and user!='root':
+                try: home=pwd.getpwnam(user).pw_dir
+                except KeyError: pass
+        return await asyncio.to_thread(inspect_witcher,home)
+    async def manage_adapter_game(self,mode:str,action:str,confirmed:bool):
+        if mode not in ('DX11','DX12') or action not in ('install','remove') or confirmed is not True:
+            return 'confirmation_required'
+        if self.store.active and self.store.active.get('app_id')==292030:
+            return 'game_running'
+        import pwd
+        user=getattr(decky,'DECKY_USER',None)
+        if not user or user=='root':return 'wrong_user'
+        try:
+            pw=pwd.getpwnam(user)
+            if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):return 'wrong_user'
+            kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
+            async with self.lock:
+                p=await asyncio.create_subprocess_exec('/usr/bin/python3','-E','-s',str(Path(__file__).resolve().with_name('adapter_install.py')),mode,action,'confirmed',env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
+                out,_=await asyncio.wait_for(p.communicate(),30)
+                if p.returncode!=0:return 'filesystem_conflict'
+                result=json.loads(out)
+                return result if isinstance(result,str) else 'filesystem_conflict'
+        except asyncio.TimeoutError:
+            p.kill()
+            await p.wait()
+            return 'filesystem_conflict'
+        except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
+    async def plan_adapter_launch(self,current:str,action:str):
+        return plan_launch(current,str(self.bridge),action)
     async def adapter_launch_option(self):
         # Display only, never modify game launch options.
         return 'DECKBILD_LAB_BRIDGE='+__import__('shlex').quote(str(self.bridge))+' %command%'

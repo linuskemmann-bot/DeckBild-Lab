@@ -21,6 +21,24 @@ class FakeSync(GitHubSync):
             raise urllib.error.HTTPError('https://api.github.com',404,'missing',None,None)
         self.files[name]=data['content'];return {'ok':True}
 class Tests(unittest.TestCase):
+    def test_adapter_connection_freshness(self):
+        with tempfile.TemporaryDirectory() as t:
+            s=Store(t)
+            self.assertEqual(s.graphics_status()['adapter_state'],'idle')
+            with patch('telemetry.time.monotonic',return_value=100):
+                s.focus(292030)
+                self.assertEqual(s.graphics_status()['adapter_state'],'waiting')
+                data={'kind':'graphics','app':292030,'bridge':{'frame_id':1,'source':'local_adapter_unverified'}}
+                s.ingest(data)
+                self.assertEqual(s.graphics_status()['adapter_state'],'live')
+            with patch('telemetry.time.monotonic',return_value=121):
+                s.ingest(data)
+                self.assertEqual(s.graphics_status()['adapter_state'],'stale')
+                self.assertEqual(s.graphics_status()['adapter_age_s'],21)
+                s.ingest(dict(data,bridge=dict(data['bridge'],frame_id=2)))
+                self.assertEqual(s.graphics_status()['adapter_state'],'live')
+                s.focus(43)
+                self.assertEqual(s.graphics_status()['adapter_state'],'waiting')
     def test_collection_and_persistence(self):
         with tempfile.TemporaryDirectory() as t:
             s=Store(t);s.focus(769);self.assertIsNone(s.active);s.focus(292030)

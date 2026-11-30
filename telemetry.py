@@ -7,7 +7,7 @@ LIMIT=100
 class Store:
     def __init__(self,path):
         self.path=Path(path);self.path.mkdir(mode=0o700,parents=True,exist_ok=True)
-        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0
+        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None
     def focus(self,app):
         if not isinstance(app,int) or isinstance(app,bool) or not 0<=app<=0xffffffff: return
         if app==769:app=0
@@ -15,7 +15,7 @@ class Store:
         self.finish('focus_changed')
         if app:
             self.active={'schema':3,'session_id':uuid.uuid4().hex,'app_id':app,'mode':'baseline_no_effect','start_unix':int(time.time()),'sample_count':0,'sum_ms':0.,'max_ms':0.,'over_33ms':0,'over_50ms':0,'histogram_ms':[0]*1001,'status':'recording'}
-            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0
+            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None
     def ingest(self,data):
         if not isinstance(data,dict):return
         kind=data.get('kind')
@@ -35,7 +35,8 @@ class Store:
                     catalog=packet.pop('resource_catalog')
                     if catalog:self.resource_catalog=catalog
                 self.catalog_dropped=packet.pop('resource_catalog_dropped',self.catalog_dropped)
-                self.bridge_samples.append({'offset_s':int(time.monotonic()-self.started),'data':packet})
+                self.bridge_last=time.monotonic()
+                self.bridge_samples.append({'offset_s':int(self.bridge_last-self.started),'data':packet})
             return
         if kind=='image_stats':
             if isinstance(data.get('stats'),dict):
@@ -75,7 +76,9 @@ class Store:
             self.checkpoint();return True
         return False
     def graphics_status(self):
-        return {'display':self.display,'image_samples':len(self.images),'bridge_samples':len(self.bridge_samples),'latest_adapter':self.bridge_samples[-1]['data'] if self.bridge_samples else None,'catalog_count':len(self.resource_catalog),'error':self.graphics_error}
+        age=max(0,int(time.monotonic()-self.bridge_last)) if self.bridge_last is not None else None
+        state='live' if age is not None and age<20 else 'stale' if age is not None else 'waiting' if self.active else 'idle'
+        return {'adapter_state':state,'adapter_age_s':age,'display':self.display,'image_samples':len(self.images),'bridge_samples':len(self.bridge_samples),'latest_adapter':self.bridge_samples[-1]['data'] if self.bridge_samples else None,'catalog_count':len(self.resource_catalog),'error':self.graphics_error}
     def report(self):
         if not self.active:return None
         a=self.active;n=a['sample_count'];out={k:v for k,v in a.items() if k not in ('sum_ms','histogram_ms')}
@@ -105,7 +108,7 @@ class Store:
     def finish(self,reason):
         if self.active:
             self.active['status']=reason;self.checkpoint();self.saved+=1;self.active=None
-        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0
+        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None
     def export(self,limit=20):
         records=[]
         for file in sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)[:max(1,min(100,limit))]:

@@ -2,6 +2,8 @@ name: Build and publish DeckBild Lab
 on:
   push:
     branches: [main, feature/github-device-login]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,7 +11,34 @@ concurrency:
   group: lab-release
   cancel-in-progress: false
 jobs:
+  adapter:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: crosire/reshade
+          ref: ebc5773aa55f01b7d483a3b3d36f21913a28511b
+          path: reshade-sdk
+          persist-credentials: false
+      - name: Compile x64 metadata add-on
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          mkdir adapter-build
+          cl /nologo /LD /std:c++17 /EHsc /O2 /MT /Ireshade-sdk\include adapter\reshade-metadata.cpp /link /OUT:adapter-build\DeckBildLabMetadata.addon64
+          if errorlevel 1 exit /b 1
+          copy /Y reshade-sdk\LICENSE.md adapter-build\ReShade-LICENSE.md
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-adapter-x64
+          path: adapter-build/
+          if-no-files-found: error
   build:
+    needs: adapter
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -33,7 +62,7 @@ jobs:
       - name: Test collector, graphics and private synchronization
         run: |
           python -m py_compile main.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py
-          python -m unittest -v test_lab
+          python -m unittest -v test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -47,13 +76,18 @@ jobs:
           pnpm exec tsc --noEmit
           pnpm build
           test -s dist/index.js
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab-adapter-x64
+          path: adapter
       - name: Package and verify
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p 'build/DeckBild Lab/dist'
-          cp main.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
+          cp main.py launch_plan.py adapter_package.py adapter_discovery.py adapter_install.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
           cp -r adapter 'build/DeckBild Lab/'
+          python -c "from adapter_package import package_status; assert package_status('build/DeckBild Lab') == 'bundled'"
           cp dist/index.js 'build/DeckBild Lab/dist/'
           git rev-parse HEAD > 'build/DeckBild Lab/COMMIT.txt'
           cd build
@@ -65,7 +99,7 @@ jobs:
           with zipfile.ZipFile('DeckBild-Lab-'+v+'.zip') as z:
               assert z.testzip() is None
               root='DeckBild Lab/'
-              for f in ('main.py','worker.py','hardware.py','graphics.py','render_bridge.py','private_sync.py','device_auth.py','telemetry.py','gamescope_metrics.py','dist/index.js','THIRD-PARTY-LICENSE.txt'):assert root+f in z.namelist(),f
+              for f in ('main.py','launch_plan.py','adapter_package.py','adapter_discovery.py','adapter_install.py','adapter/DeckBildLabMetadata.addon64','adapter/ReShade-LICENSE.md','worker.py','hardware.py','graphics.py','render_bridge.py','private_sync.py','device_auth.py','telemetry.py','gamescope_metrics.py','dist/index.js','THIRD-PARTY-LICENSE.txt'):assert root+f in z.namelist(),f
               assert json.loads(z.read(root+'plugin.json'))['name']=='DeckBild Lab'
               p=json.loads(z.read(root+'package.json'))
               assert p['version']==v and p['repository']['url']=='https://github.com/linuskemmann-bot/DeckBild-Lab'
