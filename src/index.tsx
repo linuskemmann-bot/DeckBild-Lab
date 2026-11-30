@@ -9,7 +9,7 @@ function DeviceQR(){return <svg role="img" aria-label="GitHub Geräteanmeldung Q
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
 type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
-type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_total?:number|null; sync_other?:number|null; sync_worker_active?:boolean; sync_last_attempt?:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
@@ -105,7 +105,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.9")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.10")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -198,11 +198,15 @@ function Content() {
     {page==="sync"&&<PanelSection title="GitHub">
       {metric("Übertragung",connected?"Eingerichtet":"Aus")}
       {metric("Letzte Prüfung",!connected?"–":s?.sync_error?"Fehler":s?.sync_verified?"Bestätigt":"Noch nicht geprüft")}
-      {metric("Berichte offen",s?.sync_pending??"–")}
-      {metric("Bestätigte Berichte seit Start",s?.sync_count??0)}
-      {metric("Letzter Erfolg",s?.sync_last_ok?new Date(s.sync_last_ok*1000).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):"–")}
+      {metric("Hintergrunddienst",!connected?"Aus":s?.sync_worker_active?"Aktiv":"Nicht aktiv")}
+      {metric("Berichte (letzte Prüfung)",s?.sync_total??"–")}
+      {metric("Noch offen",s?.sync_pending??"–")}
+      {metric("Lokal bestätigt",s?.sync_total==null?"–":s?.sync_count??0)}
+      {metric("Laufend / nicht übertragbar",s?.sync_other??"–")}
+      {metric("Letzter Versuch",s?.sync_last_attempt?new Date(s.sync_last_attempt*1000).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"–")}
+      {metric("Letzter erfolgreicher Kontakt",s?.sync_last_ok?new Date(s.sync_last_ok*1000).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"–")}
       {connected&&btn("Jetzt prüfen / übertragen",()=>void action(async()=>setS(await syncNow())),busy)}
-      {connected&&info("Prüft die private Verbindung oder überträgt den nächsten fertigen Bericht. Erst ein bestätigter Bericht belegt Schreibzugriff.")}
+      {connected&&info("Übertragung läuft auch bei geschlossenem Menü. Ein fertiger Bericht je 30-Sekunden-Zyklus. Bestätigungen bleiben beim Neustart erhalten; die Anzeige bezieht sich auf lokal aufbewahrte Berichte, nicht den gesamten GitHub-Bestand.")}
       {s?.sync_error&&info(errorText(s.sync_error))}
       {info("Nur private Repositories. Technische Berichte, App-ID und Zeit werden übertragen.")}
       {connected?btn("Verbindung trennen",disconnect,busy):btn("Repository verbinden",()=>navigate("connect"),busy||!s)}
