@@ -6,6 +6,7 @@ import decky
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
 from adapter_package import package_status
+from adapter_discovery import inspect_witcher
 from private_sync import GitHubSync,error_code,pending_reports
 from device_auth import DeviceLogin,refresh_config,TARGET_REPO
 class Plugin:
@@ -154,6 +155,16 @@ class Plugin:
         with os.fdopen(fd,'w') as f:json.dump(enabled,f)
         os.replace(tmp,self.capture_pref)
         return await self.status()
+    async def inspect_adapter_game(self):
+        # Never infer the Steam home from the privileged service account.
+        home=getattr(decky,'DECKY_USER_HOME',None)
+        if not home:
+            import pwd
+            user=getattr(decky,'DECKY_USER',None)
+            if user and user!='root':
+                try: home=pwd.getpwnam(user).pw_dir
+                except KeyError: pass
+        return await asyncio.to_thread(inspect_witcher,home)
     async def adapter_launch_option(self):
         # Display only, never modify game launch options.
         return 'DECKBILD_LAB_BRIDGE='+__import__('shlex').quote(str(self.bridge))+' %command%'
