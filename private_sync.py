@@ -2,7 +2,7 @@
 Only completed, sanitized session summaries are uploaded. No background network
 until explicitly configured locally. Repository must remain private.
 """
-import base64,json,os,re,urllib.error,urllib.request,urllib.parse
+import base64,json,os,re,urllib.error,urllib.request,urllib.parse,ssl
 from pathlib import Path
 REPO=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$')
 SESSION=re.compile(r'^[0-9a-f]{32}$')
@@ -29,6 +29,14 @@ def pending_reports(reports,confirmed):
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
+def github_opener():
+    # Decky's bundled Python may not discover SteamOS's system CA bundle.
+    context=ssl.create_default_context()
+    for path in ('/etc/ssl/certs/ca-certificates.crt','/etc/ssl/cert.pem','/etc/pki/tls/certs/ca-bundle.crt'):
+        if os.path.isfile(path):
+            context.load_verify_locations(cafile=path)
+            break
+    return urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=context))
 class GitHubSync:
     def __init__(self,path):
         self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -43,7 +51,7 @@ class GitHubSync:
         if not REPO.fullmatch(cfg['repo']):raise ValueError('invalid repository')
         url='https://api.github.com/repos/'+cfg['repo']+suffix
         req=urllib.request.Request(url,method=method,data=json.dumps(data).encode() if data is not None else None,headers={'Authorization':'Bearer '+cfg['token'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'DeckBild-Lab/0.3','Content-Type':'application/json'})
-        with urllib.request.build_opener(NoRedirect()).open(req,timeout=10) as response:
+        with github_opener().open(req,timeout=10) as response:
             raw=response.read(262145)
             if len(raw)>262144:raise ValueError('response too large')
             return json.loads(raw)
