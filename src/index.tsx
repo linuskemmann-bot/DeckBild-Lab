@@ -84,7 +84,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.4")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.5")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -157,7 +157,7 @@ function Content() {
           {info("Nur bestätigen, wenn GitHub deine eigene DeckBild-Lab-App anzeigt. Kein Token muss abgetippt werden.")}
           {btn("Anmeldung abbrechen",()=>void action(async()=>{await cancelDevice();setS(await status());}),busy)}
         </>:<>
-          {device?.state&&device.state!=="idle"&&info(({app_not_configured:"GitHub App noch nicht eingerichtet",expired:"Code abgelaufen. Erneut anmelden.",denied:"Anmeldung abgelehnt",disabled:"Geräteanmeldung in GitHub App deaktiviert",repo_failed:"App hat keinen Zugriff auf das private Datenrepository",auth_failed:"Anmeldung fehlgeschlagen",start_failed:"GitHub nicht erreichbar oder App nicht eingerichtet"} as Record<string,string>)[device.state]??"")}
+          {device?.state&&device.state!=="idle"&&info(({app_not_configured:"GitHub App noch nicht eingerichtet",expired:"Code abgelaufen. Erneut anmelden.",denied:"Anmeldung abgelehnt",disabled:"Geräteanmeldung in GitHub App deaktiviert",repo_failed:"App hat keinen Zugriff auf das private Datenrepository",auth_failed:"Anmeldung fehlgeschlagen",start_failed:"Interner Anmeldefehler",client_invalid:"GitHub lehnt die Client ID ab",network_error:"Netzwerkverbindung zu GitHub fehlgeschlagen",tls_error:"TLS-Zertifikatsprüfung fehlgeschlagen",invalid_response:"GitHub-Antwort entspricht nicht dem erwarteten Gerätecode",github_rejected:"GitHub hat die Code-Anforderung abgelehnt",github_forbidden:"GitHub verweigert die Code-Anforderung (403)",github_http:"GitHub HTTP-Fehler",rate_limit:"GitHub-Anfragelimit erreicht"} as Record<string,string>)[device.state]??"")}
           {btn("Mit GitHub anmelden",()=>void action(async()=>{await startDevice();setS(await status());}),busy||!device?.available)}
           {!device?.available&&info("Geräteanmeldung benötigt einmalig die registrierte GitHub App.")}
         </>}
