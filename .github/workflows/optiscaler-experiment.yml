@@ -1,0 +1,43 @@
+name: OptiScaler bridge experiment
+on:
+  push:
+    branches: [experimental/optiscaler-bridge]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: optiscaler-experiment-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate Lab receiver and instrumentation
+        run: python -m unittest -v test_optiscaler_bridge
+      - name: Instrument exact upstream checkout
+        run: python experiments/optiscaler-bridge/instrument.py upstream
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile full instrumented OptiScaler
+        working-directory: upstream
+        run: msbuild OptiScaler.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+      - name: Verify experimental DLL exists
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -eq 0) { throw 'OptiScaler.dll not found' }
+          $dlls | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize
+      # No distribution of binaries, release, or installation from this workflow.
