@@ -23,6 +23,7 @@ const planLaunch=callable<[current:string,action:string],{state:string;options:s
 type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean;addon_managed?:boolean;bridge_configured?:boolean}[]};
 const inspectGame=callable<[],AdapterScan>("inspect_adapter_game");
 const manageGame=callable<[mode:string,action:string,confirmed:boolean],string>("manage_adapter_game");
+const optiAdapter=callable<[action:string,confirmed:boolean],string>("optiscaler_adapter");
 const installLabel=(v:string)=>({installed:"Add-on installiert. Startoption noch erforderlich.",installed_auto:"Fertig. Starte The Witcher 3. Lab prüft die Verbindung automatisch.",removed_auto:"Lab-Adapter entfernt. Deine übrige Grafik bleibt unverändert.",removed:"Lab-Add-on entfernt.",existing_file:"Datei oder Einrichtungsnachweis bereits vorhanden.",not_managed:"Keine von Lab verwaltete Installation.",changed_file:"Datei verändert – Entfernung verweigert.",custom_path:"Abweichender ReShade-Add-on-Pfad – keine Änderung.",package_unavailable:"Adapterpaket fehlt oder ungültig.",game_running:"Spiel vollständig beenden.",target_unavailable:"Spielordner nicht eindeutig.",reshade_required:"Vorhandenes ReShade erforderlich.",wrong_user:"Steam-Benutzer oder Dateirechte nicht eindeutig.",filesystem_conflict:"Dateikonflikt – Einrichtung gestoppt.",confirmation_required:"Bestätigung erforderlich."}[v]??"Unbekannter Status");
 const scanLabel=(state:string)=>({not_found:"Nicht gefunden",home_unavailable:"Steam-Benutzer nicht erkannt",ambiguous:"Mehrere Installationen",exe_not_found:"Spiel-EXE fehlt",found:"Gefunden",reshade_candidate:"ReShade-Hinweise",proxy_present:"Grafik-DLL vorhanden",reshade_config_only:"Nur ReShade-Konfiguration",no_reshade_evidence:"Kein ReShade-Hinweis"}[state]??"Unbekannt");
 const markIssue=callable<[kind:string],boolean>("mark_issue");
@@ -47,6 +48,9 @@ function Content() {
   const [launchPlanState,setLaunchPlanState]=useState("");
   const makeLaunchPlan=(kind:string)=>void action(async()=>{const r=await planLaunch(currentLaunch,kind);setLaunchPlanState(r.state);setLaunch(r.options??"");});
   const [scan,setScan]=useState<AdapterScan|null>(null);
+  const [opti,setOpti]=useState("checking");
+  const refreshAdapter=async()=>{setScan(await inspectGame());setOpti(await optiAdapter("check",false));};
+  const changeOpti=(kind:string)=>void action(async()=>{const result=await optiAdapter(kind,true);setInstallResult(({connected:"Fertig. Starte The Witcher 3. Lab erkennt neue Daten automatisch.",disconnected:"OptiScaler-Verbindung entfernt. Grafikprofil unverändert.",already_configured:"Bereits eingerichtet.",bridge_changed:"Verbindungspfad geändert. Entferne zuerst die bisherige Verbindung.",other_adapter_present:"Ein ReShade-Adapter ist vorhanden. Entferne ihn zuerst, um zwei Datenquellen zu vermeiden."} as Record<string,string>)[result]??installLabel(result));await refreshAdapter();});
   const [removeConfirm,setRemoveConfirm]=useState(false);
   const [launchOpen,setLaunchOpen]=useState(false);
   const [launchKind,setLaunchKind]=useState("add");
@@ -59,7 +63,7 @@ function Content() {
     void refresh();const timer=setInterval(()=>void refresh(),2000);
     return ()=>{mounted=false;clearInterval(timer);};
   },[]);
-  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setCurrentLaunch("");setLaunchPlanState("");setReport("");setManual(false);setRemoveConfirm(false);setLaunchOpen(false);setLaunchKind("add");setInstallResult("");setPage(p);if(p==="adapter"){setScan(null);void action(async()=>setScan(await inspectGame()));}};
+  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setCurrentLaunch("");setLaunchPlanState("");setReport("");setManual(false);setRemoveConfirm(false);setLaunchOpen(false);setLaunchKind("add");setInstallResult("");setPage(p);if(p==="adapter"){setScan(null);setOpti("checking");void action(refreshAdapter);}};
   const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();}catch{setError("Aktion fehlgeschlagen. Bitte erneut versuchen.");}finally{setBusy(false);}};
   const toggle=(v:boolean)=>void action(async()=>setS(await setRecording(v)));
   const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
@@ -76,7 +80,8 @@ function Content() {
   const target=scan?.targets.find(x=>x.mode==="DX12")??scan?.targets[0];
   const live=g?.adapter_state==="live"&&t?.app_id===292030;
   const running=t?.app_id===292030;
-  const canInstall=target?.state==="reshade_candidate"&&!target.addon_present&&!target.addon_managed&&s?.adapter_package==="bundled";
+  const optiReady=opti==="ready"||opti==="already_configured"||opti==="bridge_changed";
+  const canInstall=!optiReady&&target?.state==="reshade_candidate"&&!target.addon_present&&!target.addon_managed&&s?.adapter_package==="bundled";
   const connected=s?.upload==="private_github";
   const device=s?.device_login;
   const [manual,setManual]=useState(false);
@@ -105,7 +110,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.9")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · OptiScaler-Testbuild")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -169,10 +174,18 @@ function Content() {
         {scan&&scan.state!=="found"&&info("Spiel konnte nicht eindeutig gefunden werden: "+scanLabel(scan.state)+".")}
         {scan?.state==="found"&&!target&&info("Keine passende Spielversion gefunden.")}
         {live&&info("Aktiv. Erweiterte Grafikdaten kommen an. Du kannst weiterspielen.")}
-        {target&&!live&&<>
+        {optiReady&&<>
+          {info(opti==="ready"?"Kompatibler DeckBild-OptiScaler erkannt. Keine weiteren Grafikmodifikationen notwendig.":opti==="already_configured"?"OptiScaler verbunden. Starte das Spiel und aktiviere die Aufzeichnung.":"Der bisherige Verbindungspfad stimmt nicht mehr. Verbindung einmal entfernen und neu einrichten.")}
+          {opti==="ready"&&running&&info("Spiel vollständig beenden, um die Grafikdatenerfassung einzurichten.")}
+          {opti==="ready"&&btn("Grafikdaten aktivieren",()=>changeOpti("connect"),busy||running)}
+          {opti!=="ready"&&btn("OptiScaler-Verbindung entfernen",()=>changeOpti("disconnect"),busy||running)}
+        </>}
+        {opti==="compatible_build_missing"&&target?.state==="proxy_present"&&!live&&info("DeckBild oder eine andere Grafikmodifikation erkannt. Der installierte OptiScaler unterstützt die direkte Lab-Messung noch nicht. Das Grafikprofil bleibt unverändert.")}
+        {opti==="other_adapter_present"&&info("Zuerst den bestehenden Lab-ReShade-Adapter entfernen, wenn du den direkten OptiScaler-Weg verwenden möchtest.")}
+        {target&&!live&&!optiReady&&<>
           {target.addon_present&&info(target.bridge_configured?"Adapter eingerichtet. Starte das Spiel; Lab prüft die Verbindung automatisch.":"Adapter vorhanden. Bei dieser älteren Installation wird noch eine Startoption benötigt.")}
           {!target.addon_present&&target.addon_managed&&info("Eine frühere Einrichtung wurde unterbrochen. Entferne den Einrichtungsrest und versuche es erneut.")}
-          {!target.addon_present&&!target.addon_managed&&target.state!=="reshade_candidate"&&info(target.state==="proxy_present"?"Eine andere Grafikmodifikation wurde gefunden, aber kein eindeutig erkennbares ReShade. Lab überschreibt sie nicht. Die normale Bildanalyse funktioniert weiterhin.":"ReShade wurde nicht vollständig erkannt. Der erweiterte Adapter benötigt ReShade mit Add-on-Unterstützung. Lab verändert deine Grafik nicht automatisch.")}
+          {!target.addon_present&&!target.addon_managed&&target.state!=="reshade_candidate"&&opti!=="compatible_build_missing"&&info(target.state==="proxy_present"?"Eine andere Grafikmodifikation wurde gefunden, aber kein eindeutig erkennbares ReShade. Lab überschreibt sie nicht. Die normale Bildanalyse funktioniert weiterhin.":"ReShade wurde nicht vollständig erkannt. Der erweiterte Adapter benötigt ReShade mit Add-on-Unterstützung. Lab verändert deine Grafik nicht automatisch.")}
           {!target.addon_present&&target.state==="reshade_candidate"&&s?.adapter_package!=="bundled"&&info("Das Adapterpaket fehlt oder ist beschädigt. Bitte Lab aktualisieren.")}
           {canInstall&&running&&info("Bitte The Witcher 3 vollständig beenden. Danach kannst du den Adapter installieren.")}
           {canInstall&&!running&&<>
@@ -192,8 +205,8 @@ function Content() {
           {launchPlanState==="unchanged"&&info("Keine Änderung nötig.")}
           {launchPlanState==="ready"&&<>{info(launch||"(Leere Startoption)")}{btn("Vorschlag kopieren",()=>void action(async()=>{if(!await copy(launch))setError("Kopieren fehlgeschlagen.");}),busy)}{info("Den kopierten Text in Steam einfügen. Danach das Spiel starten.")}</>}
         </>}
-        {btn("Erneut prüfen",()=>void action(async()=>setScan(await inspectGame())),busy||!s)}
-        {scan&&btn("Prüfergebnis kopieren",()=>void action(async()=>{if(!await copy(JSON.stringify({state:scan.state,targets:scan.targets,package:s?.adapter_package,result:installResult})))setError("Kopieren fehlgeschlagen.");}),busy)}
+        {btn("Erneut prüfen",()=>void action(refreshAdapter),busy||!s)}
+        {scan&&btn("Prüfergebnis kopieren",()=>void action(async()=>{if(!await copy(JSON.stringify({state:scan.state,targets:scan.targets,package:s?.adapter_package,optiscaler:opti,result:installResult})))setError("Kopieren fehlgeschlagen.");}),busy)}
       </PanelSection>
       {scan?.targets.some(x=>x.addon_managed)&&<PanelSection title="Verwaltung">
         {!removeConfirm&&btn("Lab-Adapter entfernen …",()=>setRemoveConfirm(true),busy)}
