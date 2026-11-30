@@ -6,6 +6,7 @@ import decky
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
 from adapter_package import package_status
+from launch_plan import plan_launch
 from adapter_discovery import inspect_witcher
 from private_sync import GitHubSync,error_code,pending_reports
 from device_auth import DeviceLogin,refresh_config,TARGET_REPO
@@ -188,6 +189,8 @@ class Plugin:
             await p.wait()
             return 'filesystem_conflict'
         except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
+    async def plan_adapter_launch(self,current:str,action:str):
+        return plan_launch(current,str(self.bridge),action)
     async def adapter_launch_option(self):
         # Display only, never modify game launch options.
         return 'DECKBILD_LAB_BRIDGE='+__import__('shlex').quote(str(self.bridge))+' %command%'
