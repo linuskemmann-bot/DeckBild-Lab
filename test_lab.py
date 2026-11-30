@@ -157,6 +157,38 @@ class Tests(unittest.TestCase):
                 self.assertIsNone(c.config())
 
 class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_decky_api_startup_and_shutdown(self):
+        # Decky's documented API v1 exports only the plugin-scoped directory names.
+        # Do not provide aliases for nonexistent DECKY_SETTINGS_DIR / DECKY_RUNTIME_DIR.
+        with tempfile.TemporaryDirectory() as t:
+            runtime=Path(t)/'runtime';settings=Path(t)/'settings'
+            runtime.mkdir();settings.mkdir()
+            api=types.ModuleType('decky')
+            api.DECKY_PLUGIN_RUNTIME_DIR=str(runtime)
+            api.DECKY_PLUGIN_SETTINGS_DIR=str(settings)
+            with patch.dict(sys.modules,{'decky':api}):
+                backend=importlib.import_module('main')
+                with patch.object(backend,'decky',api):
+                    p=backend.Plugin()
+                    await p._main()
+                    try:
+                        status=await p.status()
+                        self.assertFalse(status['recording'])
+                        self.assertEqual(status['upload'],'local_only')
+                        self.assertEqual(p.store.path,runtime/'reports')
+                        self.assertEqual(p.sync.path,settings/'private-upload.json')
+                        self.assertEqual(p.pref,settings/'recording-enabled.json')
+                        self.assertEqual(p.capture_pref,settings/'image-analysis.json')
+                        self.assertEqual(status['bridge_path'],str(runtime/'render-bridge.json'))
+                        self.assertTrue((runtime/'reports').is_dir())
+                        self.assertTrue((await p.set_image_analysis(True))['image_analysis'])
+                        self.assertTrue(p.capture_pref.is_file())
+                        self.assertFalse((await p.sync_now())['sync_verified'])
+                        self.assertFalse(p.sync.path.exists())
+                    finally:
+                        await p._unload()
+                    self.assertTrue(p.sync_task.done())
+
     async def test_manual_check_and_upload(self):
         with tempfile.TemporaryDirectory() as t:
             with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):
