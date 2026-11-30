@@ -6,13 +6,14 @@ import decky
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
 from private_sync import GitHubSync,error_code,pending_reports
+from device_auth import DeviceLogin,refresh_config,TARGET_REPO
 class Plugin:
     async def _main(self):
         self.store=Store(Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'reports')
         self.process=None;self.task=None;self.lock=asyncio.Lock();self.enabled=False
         self.sync=GitHubSync(Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'private-upload.json')
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
-        self.synced=set();self.sync_task=asyncio.create_task(self._sync_loop())
+        self.synced=set();self.device=DeviceLogin();self.device_task=asyncio.create_task(self._device_loop());self.sync_task=asyncio.create_task(self._sync_loop())
         self.pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'recording-enabled.json'
         self.capture_pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'image-analysis.json'
         self.bridge=Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'render-bridge.json'
@@ -28,6 +29,10 @@ class Plugin:
         async with self.sync_lock:
             if self.closing or not self.sync.config():return
             try:
+                cfg=self.sync.config()
+                if cfg.get('auth')=='device':
+                    refreshed=await asyncio.to_thread(refresh_config,cfg)
+                    if refreshed!=cfg:self.sync.save_config(refreshed)
                 reports=pending_reports(json.loads(self.store.export(limit=100))['reports'],self.synced)
                 self.sync_pending=len(reports)
                 if reports:
@@ -41,12 +46,36 @@ class Plugin:
                 self.sync_last_ok=int(time.time());self.sync_verified=True;self.sync_error=None
             except Exception as e:
                 self.sync_error=error_code(e);self.sync_verified=False
+    async def _device_loop(self):
+        while not self.closing:
+            await asyncio.sleep(2)
+            async with self.sync_lock:
+                if self.closing or self.device.state!='waiting':continue
+                cfg=await asyncio.to_thread(self.device.poll)
+                if cfg is None:continue
+                try:
+                    if cfg['repo']!=TARGET_REPO:raise ValueError('invalid repository')
+                    await asyncio.to_thread(self.sync.verify_private,cfg)
+                    self.sync.save_config(cfg)
+                    self.synced.clear();self.sync_error=None;self.sync_count=0;self.sync_last_ok=int(time.time());self.sync_verified=True;self.sync_pending=None
+                    self.device.state='connected'
+                except Exception:
+                    self.device.state='repo_failed'
+    async def start_device_login(self):
+        async with self.sync_lock:
+            if self.sync.config():
+                return dict(self.device.status(),state='already_connected')
+            return await asyncio.to_thread(self.device.start)
+    async def cancel_device_login(self):
+        async with self.sync_lock:self.device.cancel()
+        return self.device.status()
     async def sync_now(self):
         # Explicit one-report retry, or read-only verification if no eligible report.
         await self._sync_once(check=True)
         return await self.status()
     async def configure_upload(self,repo:str,token:str):
         async with self.sync_lock:
+            if hasattr(self,'device'):self.device.cancel()
             try:await asyncio.to_thread(self.sync.configure,repo,token)
             except Exception as e:return {'ok':False,'error':error_code(e)}
             self.synced.clear();self.sync_error=None;self.sync_count=0
@@ -54,7 +83,9 @@ class Plugin:
         return {'ok':True}
     async def disable_upload(self):
         async with self.sync_lock:
-            self.sync.disable();self.synced.clear();self.sync_error=None
+            self.sync.disable();self.synced.clear();
+            if hasattr(self,'device'):self.device.cancel()
+            self.sync_error=None
             self.sync_count=0;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         return True
     async def _collect(self):
@@ -110,7 +141,7 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
     async def status(self):
-        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'bridge_path':str(self.bridge)}
+        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'bridge_path':str(self.bridge),'device_login':self.device.status()}
     def capture_enabled(self):
         try:return json.loads(self.capture_pref.read_text()) is True
         except (OSError,ValueError):return False
@@ -134,6 +165,9 @@ class Plugin:
         if hasattr(self,'sync_lock'):
             self.closing=True
             async with self.sync_lock:pass
+            self.device_task.cancel()
+            try:await self.device_task
+            except asyncio.CancelledError:pass
             self.sync_task.cancel()
             try:await self.sync_task
             except asyncio.CancelledError:pass

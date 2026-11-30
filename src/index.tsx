@@ -4,11 +4,14 @@ import { useState, useEffect } from "react";
 import { FaFlask } from "react-icons/fa";
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
-type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
+type Status = {device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
 const configureUpload=callable<[repo:string,token:string],{ok:boolean;error?:string}>("configure_upload");
+const startDevice=callable<[],DeviceLogin>("start_device_login");
+const cancelDevice=callable<[],DeviceLogin>("cancel_device_login");
 const syncNow=callable<[],Status>("sync_now");
 const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
@@ -38,7 +41,7 @@ function Content() {
     void refresh();const timer=setInterval(()=>void refresh(),2000);
     return ()=>{mounted=false;clearInterval(timer);};
   },[]);
-  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setReport("");setPage(p);};
+  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setReport("");setManual(false);setPage(p);};
   const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();}catch{setError("Aktion fehlgeschlagen. Bitte erneut versuchen.");}finally{setBusy(false);}};
   const toggle=(v:boolean)=>void action(async()=>setS(await setRecording(v)));
   const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
@@ -54,6 +57,8 @@ function Content() {
   const marker=(kind:string)=>void action(async()=>{const ok=await markIssue(kind);toaster.toast({title:"DeckBild Lab",body:ok?"Markierung gespeichert":"Keine aktive Sitzung oder Limit erreicht"});});
   const t=s?.session,h=s?.hardware,g=s?.graphics,a=g?.latest_adapter;
   const connected=s?.upload==="private_github";
+  const device=s?.device_login;
+  const [manual,setManual]=useState(false);
   const btn=(label:string,onClick:()=>void,disabled=false)=><PanelSectionRow><ButtonItem layout="below" disabled={disabled} onClick={onClick}>{label}</ButtonItem></PanelSectionRow>;
   const metric=(label:string,value:string|number)=><PanelSectionRow><Metric label={label} value={value}/></PanelSectionRow>;
   const info=(message:string)=><PanelSectionRow><div style={note}>{message}</div></PanelSectionRow>;
@@ -79,7 +84,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.3")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.4")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -140,13 +145,31 @@ function Content() {
       {report&&<PanelSectionRow><div style={{...note,maxHeight:120,overflowY:"auto",userSelect:"text"}}>{report}</div></PanelSectionRow>}
     </PanelSection>}
     {page==="connect"&&<PanelSection title="GitHub verbinden">
-      {info("1. Privates Repository auf GitHub erstellen.")}
-      <PanelSectionRow><TextField label="Repository" value={repo} onChange={e=>setRepo(e.target.value)} disabled={busy}/></PanelSectionRow>
-      {info("2. Fine-grained Token nur für dieses Repo erstellen: Contents – Read and write.")}
-      <PanelSectionRow><TextField label="Zugriffstoken" bIsPassword value={token} onChange={e=>setToken(e.target.value)} disabled={busy}/></PanelSectionRow>
-      {info("3. Verbinden. Token bleibt lokal. Vorhandene Berichte werden ebenfalls übertragen.")}
-      {btn(busy?"Prüfe Verbindung …":"Verbinden",connect,busy||!repo.trim()||!token.trim())}
-      {btn("Abbrechen",()=>navigate("sync"),busy)}
+      {connected?<>
+        {info("Privates Repository verbunden.")}
+        {btn("Zur Übertragung",()=>navigate("sync"))}
+      </>:<>
+        {info("Mit dem iPhone anmelden. Nur das private Lab-Datenrepository freigeben.")}
+        {device?.state==="waiting"?<>
+          {info("Öffne github.com/login/device auf dem iPhone und gib diesen Code ein:")}
+          <PanelSectionRow><div style={{fontSize:24,fontWeight:700,textAlign:"center",letterSpacing:2,width:"100%"}}>{device.user_code}</div></PanelSectionRow>
+          {metric("Gültig",fmt(device.expires_in," s"))}
+          {info("Nur bestätigen, wenn GitHub deine eigene DeckBild-Lab-App anzeigt. Kein Token muss abgetippt werden.")}
+          {btn("Anmeldung abbrechen",()=>void action(async()=>{await cancelDevice();setS(await status());}),busy)}
+        </>:<>
+          {device?.state&&device.state!=="idle"&&info(({app_not_configured:"GitHub App noch nicht eingerichtet",expired:"Code abgelaufen. Erneut anmelden.",denied:"Anmeldung abgelehnt",disabled:"Geräteanmeldung in GitHub App deaktiviert",repo_failed:"App hat keinen Zugriff auf das private Datenrepository",auth_failed:"Anmeldung fehlgeschlagen",start_failed:"GitHub nicht erreichbar oder App nicht eingerichtet"} as Record<string,string>)[device.state]??"")}
+          {btn("Mit GitHub anmelden",()=>void action(async()=>{await startDevice();setS(await status());}),busy||!device?.available)}
+          {!device?.available&&info("Geräteanmeldung benötigt einmalig die registrierte GitHub App.")}
+        </>}
+        {device?.state!=="waiting"&&btn(manual?"Token-Eingabe ausblenden":"Alternativ: Zugriffstoken",()=>setManual(v=>!v),busy)}
+        {manual&&device?.state!=="waiting"&&<>
+          <PanelSectionRow><TextField label="Repository" value={repo} onChange={e=>setRepo(e.target.value)} disabled={busy}/></PanelSectionRow>
+          <PanelSectionRow><TextField label="Zugriffstoken" bIsPassword value={token} onChange={e=>setToken(e.target.value)} disabled={busy}/></PanelSectionRow>
+          {info("Fine-grained Token nur für dieses Repo. Kein kurzer Zahlencode.")}
+          {btn(busy?"Prüfe Verbindung …":"Verbinden",connect,busy||!repo.trim()||token.trim().length<16)}
+        </>}
+        {btn("Zurück",()=>navigate("sync"),busy)}
+      </>}
     </PanelSection>}
   </>;
 }

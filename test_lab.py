@@ -2,6 +2,7 @@ import base64,json,tempfile,unittest,urllib.error
 from pathlib import Path
 from telemetry import Store
 from private_sync import GitHubSync,error_code,pending_reports
+from device_auth import DeviceLogin,refresh_config,TARGET_REPO,TARGET_REPO_ID,CODE_URL,TOKEN_URL,VERIFY_URL
 from hardware import Hardware,safe_metrics
 from graphics import image_stats,GraphicsReader,WlArray
 from render_bridge import valid_packet,read_packet
@@ -188,6 +189,7 @@ class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
                     finally:
                         await p._unload()
                     self.assertTrue(p.sync_task.done())
+                    self.assertTrue(p.device_task.done())
 
     async def test_manual_check_and_upload(self):
         with tempfile.TemporaryDirectory() as t:
@@ -214,5 +216,69 @@ class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sum(m=='PUT' for m,_ in p.sync.calls),1)
             await p.disable_upload()
             self.assertFalse(p.sync_verified);self.assertIsNone(p.sync_last_ok);self.assertEqual(p.sync_count,0)
+
+class DeviceAuthTests(unittest.TestCase):
+    def setUp(self):
+        self.now=100
+        self.responses=[]
+        self.calls=[]
+        self.client="Iv23liExample12345"
+        self.device=DeviceLogin(self.client,self.transport,lambda:self.now,lambda:1000)
+    def transport(self,url,fields):
+        self.calls.append((url,dict(fields)))
+        return self.responses.pop(0)
+    def code(self,**kw):
+        return dict({"user_code":"ABCD-1234","device_code":"x"*40,"verification_uri":VERIFY_URL,"expires_in":900,"interval":5},**kw)
+    def token(self):
+        return {"access_token":"ghu_"+"x"*36,"expires_in":28800,"refresh_token":"ghr_"+"y"*36,"refresh_token_expires_in":15897600}
+    def test_device_poll_and_secret_isolation(self):
+        self.responses=[self.code(),{"error":"authorization_pending"},{"error":"slow_down","interval":10},self.token()]
+        status=self.device.start()
+        self.assertEqual(status["user_code"],"ABCD-1234")
+        self.assertNotIn("x"*40,json.dumps(status))
+        self.assertIsNone(self.device.poll());self.assertEqual(len(self.calls),1)
+        self.now=105;self.assertIsNone(self.device.poll())
+        self.now=110;self.assertIsNone(self.device.poll())
+        self.now=119;self.assertIsNone(self.device.poll())
+        self.now=120;cfg=self.device.poll()
+        self.assertEqual(cfg["repo"],TARGET_REPO)
+        self.assertEqual(cfg["client_id"],self.client)
+        self.assertEqual(cfg["expires_at"],29800)
+        self.assertIsNone(self.device.secret)
+        self.assertNotIn(cfg["token"],json.dumps(self.device.status()))
+        self.assertNotIn(cfg["refresh_token"],json.dumps(self.device.status()))
+        self.assertEqual(self.calls[-1][1]["grant_type"],"urn:ietf:params:oauth:grant-type:device_code")
+        self.assertEqual(self.calls[-1][1]["repository_id"],str(TARGET_REPO_ID))
+    def test_wrong_url_and_missing_registration_fail_closed(self):
+        self.responses=[self.code(verification_uri="https://example.com")]
+        self.assertEqual(self.device.start()["state"],"start_failed")
+        self.assertIsNone(self.device.secret)
+        unset=DeviceLogin("",self.transport)
+        self.assertEqual(unset.start()["state"],"app_not_configured")
+    def test_cancel_deny_expire(self):
+        self.responses=[self.code(),{"error":"access_denied"},self.code(expires_in=10),self.code()]
+        self.device.start();self.now=105;self.device.poll()
+        self.assertEqual(self.device.state,"denied")
+        self.device.start();self.now=115;self.device.poll()
+        self.assertEqual(self.device.state,"expired")
+        self.device.start();self.device.cancel()
+        self.assertIsNone(self.device.secret)
+        self.assertIsNone(self.device.poll())
+    def test_refresh_rotates_credentials_and_preserves_scope(self):
+        cfg={"repo":TARGET_REPO,"token":"ghu_"+"z"*36,"auth":"device","client_id":self.client,"expires_at":100,"refresh_token":"ghr_"+"a"*36,"refresh_expires_at":5000}
+        self.responses=[self.token()]
+        with patch("device_auth.CLIENT_ID",self.client):
+            refreshed=refresh_config(cfg,self.transport,now=100)
+            self.assertEqual(refreshed["token"],self.token()["access_token"])
+            self.assertEqual(refreshed["refresh_token"],self.token()["refresh_token"])
+            self.assertEqual(self.calls[-1][1]["grant_type"],"refresh_token")
+            self.assertEqual(self.calls[-1][0],TOKEN_URL)
+            self.assertEqual(refresh_config(refreshed,self.transport,now=101),refreshed)
+            with self.assertRaises(ValueError):refresh_config(dict(cfg,repo="owner/other"),self.transport,now=100)
+            with self.assertRaises(ValueError):refresh_config(dict(cfg,refresh_expires_at=99),self.transport,now=100)
+    def test_non_app_token_rejected(self):
+        self.responses=[self.code(),{"access_token":"gho_"+"x"*36}]
+        self.device.start();self.now=105
+        self.assertIsNone(self.device.poll());self.assertEqual(self.device.state,"auth_failed")
 
 if __name__=='__main__':unittest.main()
