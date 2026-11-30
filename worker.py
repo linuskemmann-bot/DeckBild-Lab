@@ -1,0 +1,97 @@
+"""Isolated Gamescope client. No graphics injection, no changes to game or Steam settings."""
+import json, math, sys, time, os, subprocess, tempfile, signal
+from pathlib import Path
+from gamescope_metrics import GamescopeMetricsReader
+from hardware import Hardware
+from graphics import GraphicsReader
+from render_bridge import read_packet
+
+def emit(**data):
+    print(json.dumps(data,allow_nan=False,separators=(',',':')),flush=True)
+
+def main():
+    reader=None; app=0; check=0.; samples=[]; deadline=time.monotonic()+2; last_error=0.
+    hw=Hardware();next_hw=0.;next_refresh=0.;next_graphics=0.;next_capture=time.monotonic()+120
+    pref=Path(sys.argv[1]);bridge=Path(sys.argv[2]);capture_proc=None;capture_dir=None;capture_app=0;capture_deadline=0.
+    def cleanup_capture():
+        nonlocal capture_proc,capture_dir
+        if capture_proc:
+            if capture_proc.poll() is None:
+                try:os.killpg(capture_proc.pid,signal.SIGKILL)
+                except ProcessLookupError:pass
+            capture_proc.communicate();capture_proc=None
+        if capture_dir:capture_dir.cleanup();capture_dir=None
+    try:
+        while True:
+            now=time.monotonic()
+            if now>=check:
+                check=now+3
+                try: focused=int(GamescopeMetricsReader.get_focused_app_id() or 0)
+                except Exception: focused=0
+                # Steam UI and non-game sentinel IDs are not sessions.
+                if focused in (0,769) or focused<0 or focused>0xffffffff:focused=0
+                if focused!=app:
+                    if samples and app: emit(kind='sample',app=app,ms=samples)
+                    samples=[]
+                    cleanup_capture()
+                    if reader: reader.close();reader=None
+                    app=focused
+                    emit(kind='focus',app=app)
+                if app and reader is None:
+                    try:
+                        reader=GraphicsReader();reader.start(app)
+                    except Exception:
+                        if reader: reader.close()
+                        reader=None;emit(kind='error',code='gamescope_unavailable')
+            if app and now>=next_hw:
+                next_hw=now+5
+                if now>=next_refresh:hw.refresh();next_refresh=now+60
+                emit(kind='hardware',app=app,metrics=hw.sample())
+            if now>=next_graphics:
+                next_graphics=now+5
+                try: capture_enabled=json.loads(pref.read_text()) is True
+                except (OSError,ValueError):capture_enabled=False
+                if not capture_enabled:cleanup_capture()
+                if app:
+                    packet=read_packet(bridge,app)
+                    emit(kind='graphics',app=app,display=reader.display_info if reader else {},bridge=packet)
+                    if capture_enabled and capture_proc is None and now>=next_capture:
+                        next_capture=now+120
+                        runtime=Path('/run/user')/str(os.getuid())
+                        try:
+                            if runtime.stat().st_uid!=os.getuid() or runtime.stat().st_mode&0o077:raise OSError()
+                            capture_dir=tempfile.TemporaryDirectory(prefix='deckbild-lab-',dir=runtime)
+                            capture_app=app;capture_deadline=now+18
+                            capture_proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name('graphics.py')),str(app),capture_dir.name],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True)
+                        except OSError:
+                            cleanup_capture();emit(kind='graphics_error',app=app,code='capture_runtime_unavailable')
+            if capture_proc:
+                if capture_proc.poll() is not None:
+                    try:
+                        result=json.loads(capture_proc.stdout.read(4096))
+                        if capture_app==app:
+                            if result.get('ok'):emit(kind='image_stats',app=app,stats=result['stats'])
+                            else:emit(kind='graphics_error',app=app,code=result.get('error'))
+                    except (ValueError,TypeError,KeyError):pass
+                    cleanup_capture()
+                elif now>capture_deadline:
+                    cleanup_capture();emit(kind='graphics_error',app=app,code='capture_timeout')
+            if reader:
+                try:
+                    for _,_,ms in reader.poll(.15):
+                        if math.isfinite(ms) and 0<ms<=10000 and len(samples)<4096:samples.append(round(ms,4))
+                except Exception:
+                    reader.close();reader=None
+                    if now-last_error>3:emit(kind='error',code='gamescope_disconnected');last_error=now
+            else:time.sleep(.2)
+            if time.monotonic()>=deadline:
+                if app and samples:emit(kind='sample',app=app,ms=samples)
+                if not samples:emit(kind='heartbeat',app=app)
+                samples=[];deadline=time.monotonic()+2
+    finally:
+        cleanup_capture()
+        if reader:reader.close()
+if __name__=='__main__':
+    def stop(signum,frame):raise SystemExit(0)
+    signal.signal(signal.SIGTERM,stop)
+    main()
