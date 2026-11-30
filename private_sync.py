@@ -2,7 +2,7 @@
 Only completed, sanitized session summaries are uploaded. No background network
 until explicitly configured locally. Repository must remain private.
 """
-import base64,json,os,re,urllib.error,urllib.request,urllib.parse,ssl
+import base64,hashlib,json,os,re,urllib.error,urllib.request,urllib.parse,ssl
 from pathlib import Path
 REPO=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$')
 SESSION=re.compile(r'^[0-9a-f]{32}$')
@@ -47,6 +47,31 @@ class GitHubSync:
             if not isinstance(value,dict) or not isinstance(value.get('repo'),str) or not REPO.fullmatch(value.get('repo','')) or not isinstance(value.get('token'),str) or not 16<=len(value['token'])<=512:return None
             return value
         except (OSError,ValueError,TypeError):return None
+    def _receipt_path(self):
+        return self.path.with_name('upload-receipts.json')
+    @staticmethod
+    def _digest(report):
+        return hashlib.sha256(json.dumps(report,sort_keys=True,allow_nan=False,separators=(',',':')).encode()).hexdigest()
+    def confirmed_ids(self,reports):
+        """Locally remembered confirmations for unchanged, retained reports in this repo."""
+        cfg=self.config()
+        if not cfg:return set()
+        path=self._receipt_path()
+        try:
+            if path.is_symlink() or path.stat().st_mode&0o077 or path.stat().st_size>32768:return set()
+            state=json.loads(path.read_text())
+            if state.get('repo')!=cfg['repo'].lower() or not isinstance(state.get('reports'),dict):return set()
+            return {r['session_id'] for r in pending_reports(reports,set()) if state['reports'].get(r['session_id'])==self._digest(r)}
+        except (OSError,ValueError,TypeError,AttributeError):return set()
+    def save_confirmed(self,reports,confirmed):
+        cfg=self.config()
+        if not cfg:return
+        records={r['session_id']:self._digest(r) for r in pending_reports(reports,set()) if r['session_id'] in confirmed}
+        path=self._receipt_path();tmp=path.with_suffix('.tmp')
+        fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as f:
+            json.dump({'repo':cfg['repo'].lower(),'reports':records},f);f.flush();os.fsync(f.fileno())
+        os.replace(tmp,path)
     def request(self,cfg,method,suffix='',data=None):
         if not REPO.fullmatch(cfg['repo']):raise ValueError('invalid repository')
         url='https://api.github.com/repos/'+cfg['repo']+suffix
