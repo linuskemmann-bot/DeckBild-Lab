@@ -20,6 +20,7 @@ const syncNow=callable<[],Status>("sync_now");
 const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
 const adapterLaunch=callable<[],string>("adapter_launch_option");
+const planLaunch=callable<[current:string,action:string],{state:string;options:string|null}>("plan_adapter_launch");
 type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean}[]};
 const inspectGame=callable<[],AdapterScan>("inspect_adapter_game");
 const manageGame=callable<[mode:string,action:string,confirmed:boolean],string>("manage_adapter_game");
@@ -43,6 +44,10 @@ function Content() {
   const [repo,setRepo]=useState("linuskemmann-bot/DeckBild-Lab-Data");
   const [token,setToken]=useState("");
   const [launch,setLaunch]=useState("");
+  const [currentLaunch,setCurrentLaunch]=useState("");
+  const [launchReviewed,setLaunchReviewed]=useState(false);
+  const [launchPlanState,setLaunchPlanState]=useState("");
+  const makeLaunchPlan=(kind:string)=>void action(async()=>{const r=await planLaunch(currentLaunch,kind);setLaunchPlanState(r.state);setLaunch(r.options??"");});
   const [scan,setScan]=useState<AdapterScan|null>(null);
   const [installConfirm,setInstallConfirm]=useState(false);
   const [installResult,setInstallResult]=useState("");
@@ -54,7 +59,7 @@ function Content() {
     void refresh();const timer=setInterval(()=>void refresh(),2000);
     return ()=>{mounted=false;clearInterval(timer);};
   },[]);
-  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setReport("");setManual(false);setInstallConfirm(false);setInstallResult("");setPage(p);};
+  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setCurrentLaunch("");setLaunchReviewed(false);setLaunchPlanState("");setReport("");setManual(false);setInstallConfirm(false);setInstallResult("");setPage(p);};
   const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();}catch{setError("Aktion fehlgeschlagen. Bitte erneut versuchen.");}finally{setBusy(false);}};
   const toggle=(v:boolean)=>void action(async()=>setS(await setRecording(v)));
   const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
@@ -149,8 +154,15 @@ function Content() {
         {metric("Farbraum",a?.color_encoding??"–")}
         {metric("Texturgruppen",g?.catalog_count??0)}
         {metric("Tiefenkandidat",a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
-        {btn("Startoption kopieren",copyLaunch,busy||!s)}
-        {launch&&info(launch)}
+        {info("Startoptionen: Vorhandene Steam-Startoptionen vollständig einfügen. Nur wenn dort nichts steht, Feld leer lassen. Lab erstellt einen Vorschlag; Steam wird nicht verändert.")}
+        <PanelSectionRow><TextField label="Aktuelle Startoptionen" value={currentLaunch} disabled={busy} onChange={e=>{setCurrentLaunch(e.target.value);setLaunchReviewed(false);setLaunchPlanState("");setLaunch("");}}/></PanelSectionRow>
+        <PanelSectionRow><ToggleField label="Vollständige Startoptionen übernommen" checked={launchReviewed} disabled={busy} onChange={v=>{setLaunchReviewed(v);setLaunchPlanState("");setLaunch("");}}/></PanelSectionRow>
+        {btn("Startoption ergänzen",()=>makeLaunchPlan("add"),busy||!s||!launchReviewed)}
+        {btn("Lab-Startoption entfernen",()=>makeLaunchPlan("remove"),busy||!s||!launchReviewed)}
+        {launchPlanState==="unsupported"&&info("Komplexe Startoption – bitte manuell prüfen. Nichts verändert.")}
+        {launchPlanState==="conflict"&&info("Widersprüchliche Lab-Startoption – bitte manuell prüfen.")}
+        {launchPlanState==="unchanged"&&info("Keine Änderung erforderlich.")}
+        {launchPlanState==="ready"&&<>{info(launch||"(Leere Startoption)")}{btn("Vorschlag kopieren",()=>void action(async()=>{if(!await copy(launch))setError("Kopieren fehlgeschlagen.");}),busy)}</>}
         {info("Das Add-on wird mit Lab ausgeliefert. Ein kompatibles ReShade mit Add-on-Unterstützung ist weiterhin erforderlich. Nur explizite Installation oder Entfernung.")}
         {info("Startoption nur bei eingerichtetem Add-on verwenden. Bestehende Optionen beibehalten, %command% nicht doppeln.")}
       </PanelSection>
