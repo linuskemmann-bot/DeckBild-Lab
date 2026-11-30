@@ -1,17 +1,17 @@
 """DeckBild Lab backend, intentionally unprivileged and independent."""
-import asyncio,json,os,sys
+import asyncio,json,os,sys,time
 from pathlib import Path
 import decky
 # Decky loads main.py dynamically; resolve only our sibling modules.
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
-from private_sync import GitHubSync
+from private_sync import GitHubSync,error_code,pending_reports
 class Plugin:
     async def _main(self):
         self.store=Store(Path(decky.DECKY_RUNTIME_DIR)/'reports')
         self.process=None;self.task=None;self.lock=asyncio.Lock();self.enabled=False
         self.sync=GitHubSync(Path(decky.DECKY_SETTINGS_DIR)/'private-upload.json')
-        self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False
+        self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         self.synced=set();self.sync_task=asyncio.create_task(self._sync_loop())
         self.pref=Path(decky.DECKY_SETTINGS_DIR)/'recording-enabled.json'
         self.capture_pref=Path(decky.DECKY_SETTINGS_DIR)/'image-analysis.json'
@@ -23,25 +23,39 @@ class Plugin:
         while not self.closing:
             await asyncio.sleep(30)
             if self.closing:break
-            async with self.sync_lock:
-                if not self.sync.config():continue
-                try:
-                    reports=json.loads(self.store.export(limit=100))['reports']
-                    for report in reports:
-                        if report.get('status')=='recording' or not (report.get('sample_count') or report.get('hardware') or report.get('graphics')) or report.get('session_id') in self.synced:continue
-                        if await asyncio.to_thread(self.sync.upload,report):
-                            self.synced.add(report['session_id']);self.sync_count+=1;self.sync_error=None
-                        break
-                except Exception:self.sync_error='sync_failed'
+            await self._sync_once()
+    async def _sync_once(self,check=False):
+        async with self.sync_lock:
+            if self.closing or not self.sync.config():return
+            try:
+                reports=pending_reports(json.loads(self.store.export(limit=100))['reports'],self.synced)
+                self.sync_pending=len(reports)
+                if reports:
+                    report=reports[0]
+                    if not await asyncio.to_thread(self.sync.upload,report):raise ValueError('upload not confirmed')
+                    self.synced.add(report['session_id']);self.sync_count+=1
+                    self.sync_pending-=1
+                elif check:
+                    await asyncio.to_thread(self.sync.verify_private,self.sync.config())
+                else:return
+                self.sync_last_ok=int(time.time());self.sync_verified=True;self.sync_error=None
+            except Exception as e:
+                self.sync_error=error_code(e);self.sync_verified=False
+    async def sync_now(self):
+        # Explicit one-report retry, or read-only verification if no eligible report.
+        await self._sync_once(check=True)
+        return await self.status()
     async def configure_upload(self,repo:str,token:str):
         async with self.sync_lock:
             try:await asyncio.to_thread(self.sync.configure,repo,token)
-            except Exception:return {'ok':False,'error':'Private repo or authorization could not be verified'}
-            self.synced.clear();self.sync_error=None
-            return {'ok':True}
+            except Exception as e:return {'ok':False,'error':error_code(e)}
+            self.synced.clear();self.sync_error=None;self.sync_count=0
+            self.sync_last_ok=int(time.time());self.sync_verified=True;self.sync_pending=None
+        return {'ok':True}
     async def disable_upload(self):
         async with self.sync_lock:
             self.sync.disable();self.synced.clear();self.sync_error=None
+            self.sync_count=0;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         return True
     async def _collect(self):
         try:
@@ -96,7 +110,7 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
     async def status(self):
-        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'bridge_path':str(self.bridge)}
+        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'bridge_path':str(self.bridge)}
     def capture_enabled(self):
         try:return json.loads(self.capture_pref.read_text()) is True
         except (OSError,ValueError):return False
