@@ -189,6 +189,36 @@ class Plugin:
             await p.wait()
             return 'filesystem_conflict'
         except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
+    async def optiscaler_adapter(self,action:str,confirmed:bool=False):
+        if action not in ('check','connect','disconnect'):return 'unsupported'
+        if action!='check' and confirmed is not True:return 'confirmation_required'
+        if action!='check' and self.store.active and self.store.active.get('app_id')==292030:
+            return 'game_running'
+        import pwd
+        user=getattr(decky,'DECKY_USER',None)
+        if not user or user=='root':return 'wrong_user'
+        p=None
+        try:
+            pw=pwd.getpwnam(user)
+            if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):return 'wrong_user'
+            kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
+            async with self.lock:
+                p=await asyncio.create_subprocess_exec(
+                    '/usr/bin/python3','-E','-s',str(Path(__file__).resolve().with_name('optiscaler_setup.py')),
+                    action,str(self.bridge),'confirmed' if confirmed else 'check',
+                    env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},
+                    stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
+                out,_=await asyncio.wait_for(p.communicate(),30)
+                if p.returncode!=0:return 'filesystem_conflict'
+                result=json.loads(out)
+                return result if isinstance(result,str) else 'filesystem_conflict'
+        except asyncio.TimeoutError:
+            if p is not None:
+                try:p.kill()
+                except ProcessLookupError:pass
+                await p.wait()
+            return 'filesystem_conflict'
+        except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
     async def plan_adapter_launch(self,current:str,action:str):
         return plan_launch(current,str(self.bridge),action)
     async def adapter_launch_option(self):
