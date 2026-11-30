@@ -1,8 +1,23 @@
 # DeckBild Lab
 
-Eigenständiges experimentelles Decky-Plugin zur freiwilligen lokalen Grafik- und Performance-Diagnose. Installierbare ZIP-Dateien werden ausschließlich als GitHub-Releases bereitgestellt. Kein aktiver Realism-Spieleffekt. Messdaten gehören nicht in dieses öffentliche Repository.
+Eigenständiges experimentelles Decky-Plugin zur freiwilligen lokalen Grafik- und Performance-Diagnose. Kein aktiver Realism-Spieleffekt, kein Ersatz für DeckBild. Messdaten gehören nicht in dieses öffentliche Repository.
 
-# DeckBild Lab 0.3.0 — separate research plugin
+## Aktuelle Version und Installation
+
+**0.4.1** – Build, 15 automatisierte Backend-Tests und Paketprüfung erfolgreich ([GitHub Actions](https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/46421988659)). Nutzer bestätigt am 30.11.2026 die Aktualisierung über Direct Updater und die Anzeige „Aktuell“. Sensoren, Bildanalyse, Spieladapter und private Übertragung im tatsächlichen Spiel sind noch nicht vollständig abgenommen.
+
+- [Aktuelles Release mit installierbarer ZIP und SHA256SUMS](https://github.com/linuskemmann-bot/DeckBild-Lab/releases/latest). Nicht das automatisch erzeugte Source-Code-Archiv installieren.
+- Direct Updater: `linuskemmann-bot/DeckBild-Lab`. Gaming Mode → DeckBild Lab → Automatisch erfassen. Bildanalyse unter Grafik optional aktivieren.
+- GitHub → Repository verbinden: ausschließlich ein eigenes privates, initialisiertes Datenrepository, Fine-grained Token mit Contents Read/Write und Metadata Read. Token nur lokal im Plugin; nicht in Chat, Issues, Commits oder diesem Repository. Berichte werden in Zehn-Minuten-Abschnitten und nach Sitzungsende übertragen, sofern eingerichtet. Erster realer Upload noch nicht bestätigt.
+- [DeckBild](https://github.com/linuskemmann-bot/DeckBild) bleibt das separate Upscaling-/Frame-Generation-Plugin; [Realism-Forschung](https://github.com/linuskemmann-bot/DeckBild/tree/experimental/realism-lite/experiments/realism-lite) bleibt experimentell. [Optionaler ReShade-Metadatenadapter](adapter/README.md) benötigt gesonderte kompatible Installation; keine tatsächlichen G-Buffer-Inhalte erfasst.
+
+## Entwicklung und Freigabe
+
+Python 3.11 für CI, Node 22, pnpm 10 mit eingechecktem Lockfile. Lokale Backend-Tests: `python -m unittest -v test_lab`; UI: `pnpm install --frozen-lockfile`, `pnpm exec tsc --noEmit`, `pnpm build`. [Release-Workflow](.github/workflows/release.yml) prüft Tests, Build, Manifest und ZIP vor Veröffentlichung; neue Version in package.json erhöhen. Bereits veröffentlichte Releases werden nicht überschrieben. Drittanbieternachweise: [THIRD-PARTY-LICENSE.txt](THIRD-PARTY-LICENSE.txt). Eigenständiger Lizenztext für den eigenen Plugin-Code noch zu klären (package.json nennt BSD-3-Clause). Kein neuer Spieltest aus einem erfolgreichen CI-Lauf ableiten.
+
+## Technische Dokumentation und Entwicklungshistorie
+
+### Baseline collector (historical description)
 Experimental, independent Decky plugin. No change to DeckBild, game files, launch options, Gamescope settings or SteamOS. Does not use _root or graphics injection. First milestone is baseline telemetry only: Realism effect remains unavailable until verified game resource acquisition and safe rendering integration. It does NOT run the four-stage shader in the game yet.
 
 Install once through Decky's developer ZIP install (format: DeckBild Lab/ plugin root). Open DeckBild Lab in Gaming Mode and turn on recording once (explicitly persists across plugin/Deck restarts); close the menu and play. Focus detection checks every three seconds, may split sessions when focus changes, does not assume title identity. Gamescope app-performance-stats protocol v6 supplies presentation samples, not verified native game FPS, not guaranteed every frame; no verified native/FG separation or HDR detection yet. Separate subprocess isolates ctypes faults and has a watchdog/restart. Samples are reduced to bounded summaries; local storage max 100 files; UI exports latest 20; no screenshots, process environments, Steam account identifiers or inputs. Turning off recording finalizes current session; unload stops worker. A crash or sleep may leave partial recording checkpoint.
@@ -21,7 +36,7 @@ Local render adapter interface: write atomically to the plugin's DECKY_RUNTIME_D
 ```json
 {"schema":1,"app_id":292030,"unix":1700000000,"frame_id":1,"api":"d3d12","render_width":1280,"render_height":800,"color_encoding":"srgb","frame_kind":"native","hdr_active":false,"pre_ui":true,"buffers":{"color":true,"depth":true,"motion":false},"depth_valid_fraction":0.95,"gpu_render_ms":12.3}
 ```
-Example only; timestamp and values must come from an actual adapter. Future adapters may send output size, upscale/framegen/realism GPU time, motion/depth/normal statistics, metallic/roughness/exposure/reactive data and known buffer availability. Receiver does not obtain those buffers, does not trust semantic claims for shader activation, and no actual game-side producer is included. No raw image or arbitrary path accepted. No remote commands. Adapter claims explicitly labelled local_adapter_unverified. Independent graphics capture and adapter access are not yet tested on Steam Deck; CI exercises calculations, capability parsing, input validation, storage and mocked private transfer. Core recorder and stable DeckBild remain separate.
+Example only; timestamp and values must come from an actual adapter. Future adapters may send output size, upscale/framegen/realism GPU time, motion/depth/normal statistics, metallic/roughness/exposure/reactive data and known buffer availability. Receiver does not obtain those buffers, does not trust semantic claims for shader activation, and the optional ReShade producer only reports metadata (see adapter/README.md). No raw image or arbitrary path accepted. No remote commands. Adapter claims explicitly labelled local_adapter_unverified. Independent graphics capture and adapter access are not yet tested on Steam Deck; CI exercises calculations, capability parsing, input validation, storage and mocked private transfer. Core recorder and stable DeckBild remain separate.
 
 ## 0.4.1 UI revision
 Compact Decky-native page navigation with separate overview, performance, graphics, sync and connection screens, shorter full-width button captions, compact key/value rows, persistent action errors, native TextField input (masked token) and suggested private repository prefilled. No changes to data collection, sync scope, shader, game settings or stable DeckBild. Existing plugin settings retained by update; actual controller keyboard and layout must be confirmed on-device. Create the private repository before connecting, initialize README, use a short-lived fine-grained token restricted to that repository with Contents read/write; Metadata read is normally granted automatically. Token only in the local plugin, never in chat.
