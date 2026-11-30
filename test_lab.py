@@ -235,6 +235,44 @@ class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
             await p.disable_upload()
             self.assertFalse(p.sync_verified);self.assertIsNone(p.sync_last_ok);self.assertEqual(p.sync_count,0)
 
+    async def test_background_sync_and_persisted_receipts(self):
+        with tempfile.TemporaryDirectory() as t:
+            with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):
+                backend=importlib.import_module('main')
+            p=backend.Plugin()
+            p.sync=FakeSync(Path(t)/'cfg.json');p.sync_lock=asyncio.Lock()
+            p.store=Store(Path(t)/'reports');p.closing=False
+            p.synced=set();p.sync_pending=None;p.sync_count=0;p.sync_error=None;p.sync_verified=False;p.sync_last_ok=None
+            self.assertTrue((await p.configure_upload('owner/repo','token-123456789012345'))['ok'])
+            p.store.focus(42);p.store.ingest({'kind':'sample','app':42,'ms':[20,30]});p.store.finish('stopped')
+            p.SYNC_INTERVAL=0.01
+            task=asyncio.create_task(p._sync_loop())
+            try:
+                # No status RPC or frontend invocation while the worker runs.
+                async def wait_for_upload():
+                    while p.sync_count!=1:await asyncio.sleep(0.01)
+                await asyncio.wait_for(wait_for_upload(),2)
+            finally:
+                p.closing=True;await asyncio.wait_for(task,2)
+            self.assertEqual(p.sync_pending,0)
+            self.assertEqual(p.sync_total,1)
+            self.assertEqual(p.sync_other,0)
+            self.assertEqual(sum(m=='PUT' for m,_ in p.sync.calls),1)
+            restarted=backend.Plugin()
+            restarted.sync=FakeSync(Path(t)/'cfg.json');restarted.sync_lock=asyncio.Lock()
+            restarted.store=Store(Path(t)/'reports');restarted.closing=False
+            restarted.synced=set();restarted.sync_pending=None;restarted.sync_count=0;restarted.sync_error=None;restarted.sync_verified=False;restarted.sync_last_ok=None
+            await restarted._sync_once()
+            self.assertEqual(restarted.sync_count,1)
+            self.assertEqual(restarted.sync_pending,0)
+            self.assertFalse(any(m=='PUT' for m,_ in restarted.sync.calls))
+            records=json.loads(restarted.store.export())['reports']
+            self.assertEqual(restarted.sync.confirmed_ids(records),{records[0]['session_id']})
+            changed=[dict(records[0],sample_count=99)]
+            self.assertEqual(restarted.sync.confirmed_ids(changed),set())
+            restarted.sync.configure('owner/other','token-123456789012345')
+            self.assertEqual(restarted.sync.confirmed_ids(records),set())
+
 class DeviceAuthTests(unittest.TestCase):
     def setUp(self):
         self.now=100
