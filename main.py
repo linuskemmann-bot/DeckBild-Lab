@@ -143,6 +143,19 @@ class Plugin:
                     self.task=None
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
+    async def start_measurement(self):
+        # One explicit Lab action. No DLL replacement, no launch-option changes.
+        # Missing or unavailable adapter never prevents standalone measurements.
+        await self.set_image_analysis(True)
+        await self.set_recording(True)
+        state='unavailable'
+        try:
+            state=await self.optiscaler_adapter('check',False)
+            if state=='ready':
+                state=await self.optiscaler_adapter('connect',True)
+        except Exception:
+            state='unavailable'
+        return dict(await self.status(),adapter_setup=state)
     async def status(self):
         return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
     def capture_enabled(self):
