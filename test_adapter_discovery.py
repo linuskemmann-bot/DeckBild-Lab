@@ -1,4 +1,4 @@
-import tempfile,unittest
+import tempfile,unittest,json,hashlib
 from pathlib import Path
 from adapter_discovery import inspect_witcher
 
@@ -19,6 +19,16 @@ class AdapterDiscoveryTests(unittest.TestCase):
             (target/'ReShade.ini').touch()
             result=inspect_witcher(home);self.assertEqual(result['targets'][0]['state'],'reshade_candidate')
             self.assertNotIn(str(home),str(result))
+    def test_managed_addon(self):
+        with tempfile.TemporaryDirectory() as t:
+            home=Path(t);target=self.library(home/'.local/share/Steam')
+            binary=target/'DeckBildLabMetadata.addon64'
+            binary.write_bytes(b'ours')
+            self.assertFalse(inspect_witcher(home)['targets'][0]['addon_managed'])
+            (target/'.deckbild-lab-addon.json').write_text(json.dumps({'schema':1,'name':binary.name,'sha256':hashlib.sha256(b'ours').hexdigest()}))
+            self.assertTrue(inspect_witcher(home)['targets'][0]['addon_managed'])
+            binary.write_bytes(b'changed')
+            self.assertFalse(inspect_witcher(home)['targets'][0]['addon_managed'])
     def test_ambiguity_and_missing(self):
         with tempfile.TemporaryDirectory() as t:
             home=Path(t);self.assertEqual(inspect_witcher(home)['state'],'not_found')

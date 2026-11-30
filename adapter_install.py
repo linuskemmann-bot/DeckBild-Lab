@@ -8,6 +8,7 @@ from adapter_package import package_status
 
 NAME='DeckBildLabMetadata.addon64'
 RECEIPT='.deckbild-lab-addon.json'
+BRIDGE='DeckBildLabMetadata.bridge'
 LIMIT=16*1024*1024
 
 def _read_at(dfd,name,limit):
@@ -46,17 +47,29 @@ def game_running():
         except (OSError,UnicodeError):continue
     return False
 
-def _operate(dfd, action, binary):
+def _bridge_bytes(bridge):
+    if not isinstance(bridge,str) or not bridge.startswith('/') or not bridge.endswith('/render-bridge.json'):
+        raise ValueError('invalid bridge')
+    if any(ord(c)<32 or c in '\\:*?"<>|' for c in bridge) or any(p in ('.','..') for p in bridge.split('/')):
+        raise ValueError('invalid bridge')
+    if len(bridge.encode('utf-16-le'))//2>=900:raise ValueError('invalid bridge')
+    data=bridge.encode('utf-8')
+    if len(data)>4096:raise ValueError('invalid bridge')
+    return data
+
+def _operate(dfd, action, binary, bridge=None):
     if action=='remove':
         if not _exists(dfd,RECEIPT):return 'not_managed'
         receipt=json.loads(_read_at(dfd,RECEIPT,4096))
         if receipt.get('schema')!=1 or receipt.get('name')!=NAME:return 'not_managed'
-        if _exists(dfd,NAME):
-            if _digest(_read_at(dfd,NAME,LIMIT))!=receipt.get('sha256'):return 'changed_file'
-            os.unlink(NAME,dir_fd=dfd)
+        if _exists(dfd,NAME) and _digest(_read_at(dfd,NAME,LIMIT))!=receipt.get('sha256'):return 'changed_file'
+        has_bridge='bridge_sha256' in receipt
+        if has_bridge and _exists(dfd,BRIDGE) and _digest(_read_at(dfd,BRIDGE,4096))!=receipt['bridge_sha256']:return 'changed_file'
+        if _exists(dfd,NAME):os.unlink(NAME,dir_fd=dfd)
+        if has_bridge and _exists(dfd,BRIDGE):os.unlink(BRIDGE,dir_fd=dfd)
         os.unlink(RECEIPT,dir_fd=dfd)
-        return 'removed'
-    if _exists(dfd,NAME) or _exists(dfd,RECEIPT):return 'existing_file'
+        return 'removed_auto' if has_bridge else 'removed'
+    if _exists(dfd,NAME) or _exists(dfd,RECEIPT) or _exists(dfd,BRIDGE):return 'existing_file'
     config=configparser.ConfigParser(interpolation=None,strict=True)
     config.read_string(_read_at(dfd,'ReShade.ini',1024*1024).decode('utf-8-sig'))
     sections=[s for s in config.sections() if s.lower()=='addon']
@@ -64,16 +77,21 @@ def _operate(dfd, action, binary):
     path=config.get(sections[0],'AddonPath',fallback='.') if sections else '.'
     if path.strip() not in ('','.','./','.\\'):return 'custom_path'
     if not binary:return 'package_unavailable'
-    receipt=json.dumps({'schema':1,'name':NAME,'sha256':_digest(binary)}).encode()
+    data=_bridge_bytes(bridge) if bridge is not None else None
+    receipt={'schema':1,'name':NAME,'sha256':_digest(binary)}
+    if data is not None:receipt['bridge_sha256']=_digest(data)
+    receipt=json.dumps(receipt).encode()
     # Receipt first: interrupted installation can be explicitly cleaned up.
     _create(dfd,RECEIPT,receipt)
-    try:_create(dfd,NAME,binary)
+    try:
+        if data is not None:_create(dfd,BRIDGE,data)
+        _create(dfd,NAME,binary)
     except Exception:
         # Keep receipt for explicit recovery; never overwrite another file.
         raise
-    return 'installed'
+    return 'installed_auto' if data is not None else 'installed'
 
-def manage(home,root,mode,action,confirmed):
+def manage(home,root,mode,action,confirmed,bridge=None):
     if os.geteuid()==0:return 'wrong_user'
     if confirmed is not True or mode not in ('DX11','DX12') or action not in ('install','remove'):return 'confirmation_required'
     try:
@@ -94,10 +112,10 @@ def manage(home,root,mode,action,confirmed):
         try:
             if os.fstat(dfd).st_uid!=os.geteuid():return 'wrong_user'
             if game_running():return 'game_running'
-            return _operate(dfd,action,binary)
+            return _operate(dfd,action,binary,bridge)
         finally:os.close(dfd)
     except (OSError,ValueError,TypeError,AttributeError,configparser.Error):return 'filesystem_conflict'
 
 if __name__=='__main__':
-    if len(sys.argv)!=4:print(json.dumps('confirmation_required'))
-    else:print(json.dumps(manage(Path.home(),Path(__file__).resolve().parent,sys.argv[1],sys.argv[2],sys.argv[3]=='confirmed')))
+    if len(sys.argv)!=5:print(json.dumps('confirmation_required'))
+    else:print(json.dumps(manage(Path.home(),Path(__file__).resolve().parent,sys.argv[1],sys.argv[2],sys.argv[3]=='confirmed',sys.argv[4])))

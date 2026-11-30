@@ -179,7 +179,7 @@ class Plugin:
             if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):return 'wrong_user'
             kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
             async with self.lock:
-                p=await asyncio.create_subprocess_exec('/usr/bin/python3','-E','-s',str(Path(__file__).resolve().with_name('adapter_install.py')),mode,action,'confirmed',env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
+                p=await asyncio.create_subprocess_exec('/usr/bin/python3','-E','-s',str(Path(__file__).resolve().with_name('adapter_install.py')),mode,action,'confirmed',str(self.bridge),env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
                 out,_=await asyncio.wait_for(p.communicate(),30)
                 if p.returncode!=0:return 'filesystem_conflict'
                 result=json.loads(out)

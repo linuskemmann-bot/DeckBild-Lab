@@ -2,7 +2,7 @@
 No launch-option parsing, game writes, executable loading or network access.
 """
 from pathlib import Path
-import re, stat
+import re, stat, json, hashlib
 
 APP_ID=292030
 MAX_VDF=2*1024*1024
@@ -31,6 +31,24 @@ def _libraries(home):
             if p not in seen:
                 seen.add(p)
                 yield p/'steamapps'
+
+def managed_addon(folder):
+    # Read only; the installer rechecks the digest before removal.
+    try:
+        receipt=folder/'.deckbild-lab-addon.json';binary=folder/'DeckBildLabMetadata.addon64'
+        if receipt.is_symlink() or binary.is_symlink() or not receipt.is_file() or receipt.stat().st_size>4096:return False
+        r=json.loads(receipt.read_text())
+        if not isinstance(r,dict) or r.get('schema')!=1 or r.get('name')!=binary.name:return False
+        sidecar=folder/'DeckBildLabMetadata.bridge'
+        if 'bridge_sha256' in r and (sidecar.exists() or sidecar.is_symlink()):
+            if sidecar.is_symlink() or not sidecar.is_file() or sidecar.stat().st_size>4096:return False
+            with sidecar.open('rb') as f: data=f.read(4097)
+            if len(data)>4096 or hashlib.sha256(data).hexdigest()!=r['bridge_sha256']:return False
+        if not binary.exists():return True
+        if not binary.is_file() or binary.stat().st_size>16*1024*1024:return False
+        with binary.open('rb') as f: data=f.read(16*1024*1024+1)
+        return len(data)<=16*1024*1024 and hashlib.sha256(data).hexdigest()==r.get('sha256')
+    except (OSError,ValueError,TypeError):return False
 
 def inspect_witcher(home, include_paths=False):
     result={'app_id':APP_ID,'state':'not_found','targets':[]}
@@ -63,7 +81,14 @@ def inspect_witcher(home, include_paths=False):
         addon=(folder/'DeckBildLabMetadata.addon64').is_file()
         # A proxy can be another mod. An INI alone is not proof of ReShade loading.
         state='reshade_candidate' if ini and proxies else 'proxy_present' if proxies else 'reshade_config_only' if ini else 'no_reshade_evidence'
-        target={'mode':mode,'state':state,'proxies':proxies,'addon_present':addon}
+        target={'mode':mode,'state':state,'proxies':proxies,'addon_present':addon,'addon_managed':managed_addon(folder)}
+        sidecar=folder/'DeckBildLabMetadata.bridge'
+        target['bridge_configured']=False
+        if addon and target['addon_managed'] and sidecar.is_file() and not sidecar.is_symlink():
+            try:
+                r=json.loads(_read(folder/'.deckbild-lab-addon.json'))
+                target['bridge_configured']=isinstance(r,dict) and 'bridge_sha256' in r
+            except (ValueError,TypeError):pass
         if include_paths:target['folder']=str(folder)
         result['targets'].append(target)
     if not result['targets']:result['state']='exe_not_found'

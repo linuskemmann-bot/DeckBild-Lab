@@ -31,9 +31,26 @@ static void on_resource(device*,const resource_desc& d,const subresource_data*,r
  for(auto& b:catalog)if(!b.count){b={d.texture.width,d.texture.height,static_cast<uint32_t>(d.texture.format),usage,1};return;}
  ++catalog_dropped;
 }
-static bool setup(){
- wchar_t path[900]={};DWORD n=GetEnvironmentVariableW(L"DECKBILD_LAB_BRIDGE",path,900);
- if(n<2||n>=900||path[0]!=L'/')return false;
+static bool bridge_path(HMODULE module,wchar_t (&path)[900]){
+ // A managed installation carries its local bridge destination next to the add-on.
+ // Legacy manual installs may still use the explicit environment assignment.
+ wchar_t file[1024]={};DWORD len=GetModuleFileNameW(module,file,1024);
+ if(!len||len>=1024)return false;
+ wchar_t* slash=wcsrchr(file,L'\\');if(!slash)return false;
+ if(wcscpy_s(slash+1,1024-(slash+1-file),L"DeckBildLabMetadata.bridge")!=0)return false;
+ HANDLE f=CreateFileW(file,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(f==INVALID_HANDLE_VALUE){
+  DWORD error=GetLastError();if(error!=ERROR_FILE_NOT_FOUND&&error!=ERROR_PATH_NOT_FOUND)return false;
+  DWORD n=GetEnvironmentVariableW(L"DECKBILD_LAB_BRIDGE",path,900);return n>=2&&n<900;
+ }
+ char bytes[4097];DWORD n=0;BOOL ok=ReadFile(f,bytes,sizeof(bytes),&n,nullptr);CloseHandle(f);
+ if(!ok||n<2||n>4096||memchr(bytes,0,n))return false;
+ int chars=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes,(int)n,path,899);
+ if(chars<2)return false;path[chars]=0;return true;
+}
+static bool setup(HMODULE module){
+ wchar_t path[900]={};if(!bridge_path(module,path)||path[0]!=L'/')return false;
+ for(const wchar_t* p=path;*p;++p)if(*p<32||*p==L'\\'||*p==L':'||*p==L'*'||*p==L'?'||*p==L'"'||*p==L'<'||*p==L'>'||*p==L'|')return false;
  // Only a user-configured absolute Wine Z: path with the expected basename.
  const wchar_t* name=wcsrchr(path,L'/');if(!name||wcscmp(name,L"/render-bridge.json")!=0||wcsstr(path,L"/../")||wcsstr(path,L"/./"))return false;
  if(swprintf_s(target,L"Z:%ls",path)<0)return false;
@@ -80,7 +97,7 @@ extern "C" __declspec(dllexport) const char* NAME="DeckBild Lab Metadata";
 extern "C" __declspec(dllexport) const char* DESCRIPTION="Optional local metadata only; no image processing.";
 BOOL APIENTRY DllMain(HMODULE module,DWORD reason,LPVOID){
  if(reason==DLL_PROCESS_ATTACH){
-  if(!setup())return FALSE;
+  if(!setup(module))return FALSE;
   if(!reshade::register_addon(module))return FALSE;
   reshade::register_event<reshade::addon_event::init_resource>(on_resource);
   reshade::register_event<reshade::addon_event::present>(on_present);
