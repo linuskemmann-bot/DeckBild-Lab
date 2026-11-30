@@ -4,7 +4,7 @@ App must be installed only on the dedicated private telemetry repository.
 import json,re,time,urllib.request,urllib.parse
 from private_sync import NoRedirect
 # Public identifier, not a credential. Set only after owner registers the app.
-CLIENT_ID = ""
+CLIENT_ID = "Iv23liVolqn6CG3Arns0"
 TARGET_REPO = "linuskemmann-bot/DeckBild-Lab-Data"
 TARGET_REPO_ID = 1477843069
 VERIFY_URL = "https://github.com/login/device"
