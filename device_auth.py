@@ -1,7 +1,7 @@
 """GitHub App device authorization. Never expose device/access/refresh tokens to UI.
 App must be installed only on the dedicated private telemetry repository.
 """
-import json,re,time,urllib.request,urllib.parse
+import json,re,time,urllib.request,urllib.parse,urllib.error,ssl
 from private_sync import NoRedirect
 # Public identifier, not a credential. Set only after owner registers the app.
 CLIENT_ID = "Iv23liVolqn6CG3Arns0"
@@ -50,10 +50,17 @@ class DeviceLogin:
             self.state="app_not_configured";return self.status()
         try:
             d=self.transport(CODE_URL,{"client_id":self.client_id})
+            err=d.get("error")
+            if err:
+                self.state={"device_flow_disabled":"disabled","incorrect_client_credentials":"client_invalid","invalid_client":"client_invalid","rate_limit_exceeded":"rate_limit"}.get(err,"github_rejected");return self.status()
             code=d.get("user_code");secret=d.get("device_code");life=d.get("expires_in");interval=d.get("interval")
             if not isinstance(code,str) or not re.fullmatch(r"[A-Z0-9]{4}-[A-Z0-9]{4}",code) or not isinstance(secret,str) or not 20<=len(secret)<=512 or d.get("verification_uri")!=VERIFY_URL or type(life) is not int or not 1<=life<=1800 or type(interval) is not int or not 1<=interval<=120:
                 raise ValueError("invalid device response")
             now=self.clock();self.code=code;self.secret=secret;self.end=now+life;self.interval=max(5,interval);self.next=now+self.interval;self.state="waiting"
+        except urllib.error.HTTPError as e:self.state={400:"github_rejected",401:"client_invalid",403:"github_forbidden",404:"client_invalid",429:"rate_limit"}.get(e.code,"github_http")
+        except urllib.error.URLError as e:self.state="tls_error" if isinstance(e.reason,ssl.SSLError) else "network_error"
+        except (TimeoutError,ConnectionError):self.state="network_error"
+        except (ValueError,TypeError):self.state="invalid_response"
         except Exception:self.state="start_failed"
         return self.status()
     def poll(self):
