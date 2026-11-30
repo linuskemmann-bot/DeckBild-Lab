@@ -251,7 +251,7 @@ class DeviceAuthTests(unittest.TestCase):
         self.assertEqual(self.calls[-1][1]["repository_id"],str(TARGET_REPO_ID))
     def test_wrong_url_and_missing_registration_fail_closed(self):
         self.responses=[self.code(verification_uri="https://example.com")]
-        self.assertEqual(self.device.start()["state"],"start_failed")
+        self.assertEqual(self.device.start()["state"],"invalid_response")
         self.assertIsNone(self.device.secret)
         unset=DeviceLogin("",self.transport)
         self.assertEqual(unset.start()["state"],"app_not_configured")
