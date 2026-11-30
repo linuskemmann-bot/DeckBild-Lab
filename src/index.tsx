@@ -19,7 +19,6 @@ const cancelDevice=callable<[],DeviceLogin>("cancel_device_login");
 const syncNow=callable<[],Status>("sync_now");
 const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
-const adapterLaunch=callable<[],string>("adapter_launch_option");
 const planLaunch=callable<[current:string,action:string],{state:string;options:string|null}>("plan_adapter_launch");
 type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean}[]};
 const inspectGame=callable<[],AdapterScan>("inspect_adapter_game");
@@ -65,7 +64,6 @@ function Content() {
   const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
   const copy=async(value:string)=>{try{await navigator.clipboard.writeText(value);toaster.toast({title:"DeckBild Lab",body:"Kopiert"});return true;}catch{return false;}};
   const exportNow=()=>void action(async()=>{const v=await exportReports();if(!await copy(v))setReport(v);});
-  const copyLaunch=()=>void action(async()=>{const v=await adapterLaunch();if(!await copy(v))setLaunch(v);});
   const connect=()=>void action(async()=>{
     const result=await configureUpload(repo.trim(),token.trim());setToken("");
     if(result.ok){setS(await status());navigate("sync");toaster.toast({title:"DeckBild Lab",body:"Privates Repository verbunden"});}
@@ -164,7 +162,7 @@ function Content() {
         {launchPlanState==="unchanged"&&info("Keine Änderung erforderlich.")}
         {launchPlanState==="ready"&&<>{info(launch||"(Leere Startoption)")}{btn("Vorschlag kopieren",()=>void action(async()=>{if(!await copy(launch))setError("Kopieren fehlgeschlagen.");}),busy)}</>}
         {info("Das Add-on wird mit Lab ausgeliefert. Ein kompatibles ReShade mit Add-on-Unterstützung ist weiterhin erforderlich. Nur explizite Installation oder Entfernung.")}
-        {info("Startoption nur bei eingerichtetem Add-on verwenden. Bestehende Optionen beibehalten, %command% nicht doppeln.")}
+        {info("Vorschlag in Steam unter Eigenschaften → Startoptionen einfügen. Startoption erst bei eingerichtetem Add-on verwenden.")}
       </PanelSection>
     </>}
     {page==="sync"&&<PanelSection title="GitHub">
