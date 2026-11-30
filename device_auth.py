@@ -2,7 +2,7 @@
 App must be installed only on the dedicated private telemetry repository.
 """
 import json,re,time,urllib.request,urllib.parse,urllib.error,ssl
-from private_sync import NoRedirect
+from private_sync import github_opener
 # Public identifier, not a credential. Set only after owner registers the app.
 CLIENT_ID = "Iv23liVolqn6CG3Arns0"
 TARGET_REPO = "linuskemmann-bot/DeckBild-Lab-Data"
@@ -15,7 +15,7 @@ def post(url,fields):
     if url not in (CODE_URL,TOKEN_URL):raise ValueError("invalid auth endpoint")
     req=urllib.request.Request(url,data=urllib.parse.urlencode(fields).encode(),method="POST",
         headers={"Accept":"application/json","Content-Type":"application/x-www-form-urlencoded","User-Agent":"DeckBild-Lab"})
-    with urllib.request.build_opener(NoRedirect()).open(req,timeout=10) as response:
+    with github_opener().open(req,timeout=10) as response:
         raw=response.read(32769)
         if len(raw)>32768:raise ValueError("invalid auth response")
         data=json.loads(raw)
