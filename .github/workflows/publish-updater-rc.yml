@@ -1,0 +1,43 @@
+name: Publish Lab updater RC 0.4.10
+on:
+  push:
+    branches: [experimental/optiscaler-integration]
+    paths: ['.github/workflows/publish-updater-rc.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify and reversion the tested Lab ZIP
+        run: |
+          curl -fL --retry 2 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.58-telemetry-test/DeckBild-Lab-0.4.9-telemetry-test.zip
+          echo '670b8d3f41ce2ec0eef9b1777aeec97e506140f7aee6c6f8cff1e0e3b7858f0c  /tmp/lab.zip' | sha256sum -c
+          python3 - <<'PY'
+          import json, zipfile
+          with zipfile.ZipFile('/tmp/lab.zip') as src, zipfile.ZipFile('/tmp/DeckBild-Lab-0.4.10.zip','w',zipfile.ZIP_DEFLATED) as dst:
+              assert src.testzip() is None
+              count=0
+              for info in src.infolist():
+                  data=src.read(info)
+                  if info.filename.endswith('/package.json') and info.filename.count('/')==1:
+                      p=json.loads(data)
+                      assert p['version']=='0.4.9'
+                      p['version']='0.4.10'
+                      data=(json.dumps(p,indent=2)+'\n').encode()
+                      count+=1
+                  dst.writestr(info,data)
+              assert count==1
+          with zipfile.ZipFile('/tmp/DeckBild-Lab-0.4.10.zip') as z: assert z.testzip() is None
+          PY
+          cd /tmp
+          sha256sum DeckBild-Lab-0.4.10.zip > SHA256SUMS
+      - name: Publish updater-visible RC in Lab repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: linuskemmann-bot/DeckBild-Lab
+        run: |
+          if gh release view v0.4.10 >/dev/null 2>&1; then exit 0; fi
+          gh release create v0.4.10 /tmp/DeckBild-Lab-0.4.10.zip /tmp/SHA256SUMS --target bb45c568fdc82f19b3b3ce5a8e6156ff7745e81e --latest --title "DeckBild Lab 0.4.10 RC – OptiScaler-Test" --notes "Updater-sichtbarer experimenteller RC. Gleicher geprüfter Testbuild, Versionsnummer erhöht. Direkte OptiScaler-Verbindung freiwillig; Steam-Deck-Praxistest offen. Normale Aufzeichnung und private Synchronisation bleiben erhalten. Kein aktiver Realism-Effekt."
