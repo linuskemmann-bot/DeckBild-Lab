@@ -32,7 +32,7 @@ def _libraries(home):
                 seen.add(p)
                 yield p/'steamapps'
 
-def inspect_witcher(home):
+def inspect_witcher(home, include_paths=False):
     result={'app_id':APP_ID,'state':'not_found','targets':[]}
     if not home or not Path(home).is_absolute():
         result['state']='home_unavailable';return result
@@ -55,11 +55,16 @@ def inspect_witcher(home):
     for mode,subdir in [('DX12','x64_dx12'),('DX11','x64')]:
         folder=found[0]/'bin'/subdir
         if not (folder/'witcher3.exe').is_file():continue
+        try:
+            if folder.resolve()!=folder or (folder/'witcher3.exe').is_symlink():continue
+        except (OSError,RuntimeError):continue
         proxies=[n for n in ('dxgi.dll','d3d11.dll','d3d12.dll','dinput8.dll','version.dll','winmm.dll') if (folder/n).exists() or (folder/n).is_symlink()]
         ini=(folder/'ReShade.ini').is_file()
         addon=(folder/'DeckBildLabMetadata.addon64').is_file()
         # A proxy can be another mod. An INI alone is not proof of ReShade loading.
         state='reshade_candidate' if ini and proxies else 'proxy_present' if proxies else 'reshade_config_only' if ini else 'no_reshade_evidence'
-        result['targets'].append({'mode':mode,'state':state,'proxies':proxies,'addon_present':addon})
+        target={'mode':mode,'state':state,'proxies':proxies,'addon_present':addon}
+        if include_paths:target['folder']=str(folder)
+        result['targets'].append(target)
     if not result['targets']:result['state']='exe_not_found'
     return result
