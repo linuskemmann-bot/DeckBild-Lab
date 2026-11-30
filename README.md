@@ -55,3 +55,5 @@ Der vorbereitete Gerätecode-Login benötigt einmalig eine private GitHub App, d
 
 ## 0.4.8 – Adapter-Paketierung (Entwicklungsstand)
 Der Release-Workflow baut das x64-ReShade-Add-on aus dem festgelegten SDK-Commit und prüft das DLL-Format und die Lizenz im ZIP. Grafik → Renderadapter zeigt Paketstatus getrennt von empfangenen Spieldaten. Keine automatische Installation, keine Änderungen an Steam-Startoptionen oder DLLs, kein aktiver Realism-Effekt. Kompatibles ReShade und tatsächlicher Ladetest auf dem Steam Deck bleiben Voraussetzungen. Details: [Adapter](adapter/README.md).
+
+Die Schaltfläche „The Witcher 3 prüfen“ sucht Steam-App 292030 in Standard- und registrierten Steam-Bibliotheken, unterscheidet DX11-/DX12-Programmordner und meldet ReShade-Konfigurations- und Proxy-DLL-Hinweise sowie ein vorhandenes Lab-Add-on. Keine Installationspfade in Telemetrie, keine Änderungen. Hinweise belegen weder aktive API noch ReShade-Add-on-Kompatibilität; andere Spiele folgen erst nach sicherer Abnahme.
