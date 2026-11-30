@@ -9,7 +9,7 @@ function DeviceQR(){return <svg role="img" aria-label="GitHub Geräteanmeldung Q
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
 type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
-type Status = {device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
@@ -88,7 +88,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.7")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.8")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -122,7 +122,8 @@ function Content() {
         {metric("Unterstützte Hz",g?.display?.supported_refresh_hz?.join(", ")||"–")}
       </PanelSection>
       <PanelSection title="Renderadapter">
-        {metric("Status",a?"Daten erhalten":"Nicht verbunden")}
+        {metric("Paket",s?.adapter_package==="bundled"?"Enthalten (x64)":s?.adapter_package==="missing"?"Fehlt":s?.adapter_package?"Ungültig / unvollständig":"–")}
+        {metric("Spielverbindung",a?"Daten erhalten":"Nicht verbunden")}
         {metric("Proben",g?.bridge_samples??0)}
         {metric("API",a?.api??"–")}
         {metric("Ausgabe",a?.output_width&&a?.output_height?`${a.output_width} × ${a.output_height}`:"–")}
@@ -131,7 +132,8 @@ function Content() {
         {metric("Tiefenkandidat",a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
         {btn("Startoption kopieren",copyLaunch,busy||!s)}
         {launch&&info(launch)}
-        {info("Separater Spieladapter nötig. Kein automatischer Eingriff.")}
+        {info("Das Add-on wird mit Lab ausgeliefert. Zum Laden ist weiterhin ein kompatibles ReShade mit Add-on-Unterstützung nötig. Keine automatische Änderung am Spiel.")}
+        {info("Startoption nur bei eingerichtetem Add-on verwenden. Bestehende Optionen beibehalten, %command% nicht doppeln.")}
       </PanelSection>
     </>}
     {page==="sync"&&<PanelSection title="GitHub">
