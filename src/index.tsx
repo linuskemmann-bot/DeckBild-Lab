@@ -20,6 +20,9 @@ const syncNow=callable<[],Status>("sync_now");
 const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
 const adapterLaunch=callable<[],string>("adapter_launch_option");
+type AdapterScan={app_id:number;state:string;targets:{mode:string;state:string;proxies:string[];addon_present:boolean}[]};
+const inspectGame=callable<[],AdapterScan>("inspect_adapter_game");
+const scanLabel=(state:string)=>({not_found:"Nicht gefunden",home_unavailable:"Steam-Benutzer nicht erkannt",ambiguous:"Mehrere Installationen",exe_not_found:"Spiel-EXE fehlt",found:"Gefunden",reshade_candidate:"ReShade-Hinweise",proxy_present:"Grafik-DLL vorhanden",reshade_config_only:"Nur ReShade-Konfiguration",no_reshade_evidence:"Kein ReShade-Hinweis"}[state]??"Unbekannt");
 const markIssue=callable<[kind:string],boolean>("mark_issue");
 type Page = "home" | "performance" | "graphics" | "sync" | "connect";
 const note={fontSize:12,lineHeight:"1.45",opacity:.78,overflowWrap:"anywhere" as const,minWidth:0};
@@ -38,6 +41,7 @@ function Content() {
   const [repo,setRepo]=useState("linuskemmann-bot/DeckBild-Lab-Data");
   const [token,setToken]=useState("");
   const [launch,setLaunch]=useState("");
+  const [scan,setScan]=useState<AdapterScan|null>(null);
   const [report,setReport]=useState("");
   useEffect(()=>{
     let mounted=true,running=false;
@@ -122,6 +126,10 @@ function Content() {
         {metric("Unterstützte Hz",g?.display?.supported_refresh_hz?.join(", ")||"–")}
       </PanelSection>
       <PanelSection title="Renderadapter">
+        {btn("The Witcher 3 prüfen",()=>void action(async()=>setScan(await inspectGame())),busy||!s)}
+        {scan&&metric("Spielinstallation",scanLabel(scan.state))}
+        {scan?.targets.map(t=><PanelSectionRow key={t.mode}><div style={note}><strong>{t.mode}: {scanLabel(t.state)}</strong><div>DLL: {t.proxies.join(", ")||"Keine erkannt"}</div><div>Lab-Add-on im Spielordner: {t.addon_present?"Vorhanden":"Nicht gefunden"}</div></div></PanelSectionRow>)}
+        {scan&&info("Dateihinweise sind kein Nachweis für Add-on-API, aktive Grafik-API oder ReShade-Kompatibilität. Prüfung ändert nichts am Spiel.")}
         {metric("Paket",s?.adapter_package==="bundled"?"Enthalten (x64)":s?.adapter_package==="missing"?"Fehlt":s?.adapter_package?"Ungültig / unvollständig":"–")}
         {metric("Spielverbindung",a?"Daten erhalten":"Nicht verbunden")}
         {metric("Proben",g?.bridge_samples??0)}
