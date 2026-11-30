@@ -71,6 +71,7 @@ class Plugin:
                     await asyncio.to_thread(self.sync.verify_private,cfg)
                     self.sync.save_config(cfg)
                     self.synced.clear();self.sync_error=None;self.sync_count=0;self.sync_last_ok=int(time.time());self.sync_verified=True;self.sync_pending=None
+                    self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
                     self.device.state='connected'
                 except Exception:
                     self.device.state='repo_failed'
@@ -93,6 +94,7 @@ class Plugin:
             except Exception as e:return {'ok':False,'error':error_code(e)}
             self.synced.clear();self.sync_error=None;self.sync_count=0
             self.sync_last_ok=int(time.time());self.sync_verified=True;self.sync_pending=None
+            self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
         return {'ok':True}
     async def disable_upload(self):
         async with self.sync_lock:
