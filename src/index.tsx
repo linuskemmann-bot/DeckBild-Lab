@@ -4,11 +4,12 @@ import { useState, useEffect } from "react";
 import { FaFlask } from "react-icons/fa";
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
-type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
 const configureUpload=callable<[repo:string,token:string],{ok:boolean;error?:string}>("configure_upload");
+const syncNow=callable<[],Status>("sync_now");
 const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
 const adapterLaunch=callable<[],string>("adapter_launch_option");
@@ -20,7 +21,7 @@ function Metric({label,value}:{label:string;value:string|number}) {
 }
 const fmt=(v:number|null|undefined,unit="",digits=0)=>typeof v==="number"&&Number.isFinite(v)?v.toFixed(digits)+unit:"–";
 const yes=(v:boolean|undefined)=>v===undefined?"–":v?"Ja":"Nein";
-const errorText=(e:string|null|undefined)=>({gamescope_unavailable:"Gamescope-Messung nicht verfügbar",gamescope_disconnected:"Gamescope getrennt",worker_timeout:"Messdienst antwortet nicht",worker_restart:"Messdienst startet neu",collector_error:"Messdienstfehler",invalid_worker_data:"Ungültige Messdaten",sync_failed:"Upload fehlgeschlagen",decoder_unavailable:"Bilddecoder fehlt",capture_unavailable:"Bildaufnahme nicht verfügbar",capture_timeout:"Bildaufnahme abgelaufen",focus_changed:"Spielfokus gewechselt",capture_runtime_unavailable:"Temporärer Speicher fehlt",invalid_capture:"Ungültige Aufnahme",unsupported_capture:"Bildformat nicht unterstützt",invalid_dimensions:"Ungültige Bildgröße"}[e??""]??(e?"Diagnosefehler":""));
+const errorText=(e:string|null|undefined)=>({gamescope_unavailable:"Gamescope-Messung nicht verfügbar",gamescope_disconnected:"Gamescope getrennt",worker_timeout:"Messdienst antwortet nicht",worker_restart:"Messdienst startet neu",collector_error:"Messdienstfehler",invalid_worker_data:"Ungültige Messdaten",sync_failed:"Upload fehlgeschlagen",sync_auth:"Token abgelaufen oder ungültig",sync_permission_or_limit:"GitHub verweigert Zugriff oder begrenzt Anfragen",sync_repo_access:"Repository nicht erreichbar oder Token ohne Zugriff",sync_not_private:"Repository muss privat sein",sync_conflict:"Berichtskonflikt – keine Daten überschrieben",sync_rejected:"GitHub lehnt den Bericht ab",sync_rate_limit:"GitHub-Anfragelimit erreicht",sync_http:"GitHub-Anfrage fehlgeschlagen",sync_network:"Netzwerkverbindung fehlgeschlagen",sync_report_size:"Bericht überschreitet Größenlimit",sync_config:"Repository oder Token ungültig",decoder_unavailable:"Bilddecoder fehlt",capture_unavailable:"Bildaufnahme nicht verfügbar",capture_timeout:"Bildaufnahme abgelaufen",focus_changed:"Spielfokus gewechselt",capture_runtime_unavailable:"Temporärer Speicher fehlt",invalid_capture:"Ungültige Aufnahme",unsupported_capture:"Bildformat nicht unterstützt",invalid_dimensions:"Ungültige Bildgröße"}[e??""]??(e?"Diagnosefehler":""));
 function Content() {
   const [s,setS]=useState<Status|null>(null);
   const [page,setPage]=useState<Page>("home");
@@ -47,7 +48,7 @@ function Content() {
   const connect=()=>void action(async()=>{
     const result=await configureUpload(repo.trim(),token.trim());setToken("");
     if(result.ok){setS(await status());navigate("sync");toaster.toast({title:"DeckBild Lab",body:"Privates Repository verbunden"});}
-    else setError("Verbindung fehlgeschlagen. Repository, Token und Berechtigungen prüfen.");
+    else setError(errorText(result.error)||"Verbindung fehlgeschlagen.");
   });
   const disconnect=()=>void action(async()=>{await disableUpload();setS(await status());});
   const marker=(kind:string)=>void action(async()=>{const ok=await markIssue(kind);toaster.toast({title:"DeckBild Lab",body:ok?"Markierung gespeichert":"Keine aktive Sitzung oder Limit erreicht"});});
@@ -78,7 +79,7 @@ function Content() {
         {btn("Ruckler",()=>marker("stutter"),busy||!t)}
         {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
       </PanelSection>
-      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.1")}</PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.2")}</PanelSection>
     </>}
     {page==="performance"&&<PanelSection title="Performance">
       {metric("Steam-App",t?.app_id??"–")}
@@ -125,8 +126,13 @@ function Content() {
       </PanelSection>
     </>}
     {page==="sync"&&<PanelSection title="GitHub">
-      {metric("Übertragung",connected?"Aktiv":"Aus")}
-      {metric("Bestätigte Uploads",s?.sync_count??0)}
+      {metric("Übertragung",connected?"Eingerichtet":"Aus")}
+      {metric("Letzte Prüfung",!connected?"–":s?.sync_error?"Fehler":s?.sync_verified?"Bestätigt":"Noch nicht geprüft")}
+      {metric("Berichte offen",s?.sync_pending??"–")}
+      {metric("Bestätigte Berichte seit Start",s?.sync_count??0)}
+      {metric("Letzter Erfolg",s?.sync_last_ok?new Date(s.sync_last_ok*1000).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):"–")}
+      {connected&&btn("Jetzt prüfen / übertragen",()=>void action(async()=>setS(await syncNow())),busy)}
+      {connected&&info("Prüft die private Verbindung oder überträgt den nächsten fertigen Bericht. Erst ein bestätigter Bericht belegt Schreibzugriff.")}
       {s?.sync_error&&info(errorText(s.sync_error))}
       {info("Nur private Repositories. Technische Berichte, App-ID und Zeit werden übertragen.")}
       {connected?btn("Verbindung trennen",disconnect,busy):btn("Repository verbinden",()=>navigate("connect"),busy||!s)}
