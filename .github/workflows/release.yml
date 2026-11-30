@@ -1,14 +1,14 @@
 name: Build and publish DeckBild Lab
 on:
   push:
-    branches: [main, feature/github-device-login]
+    branches: [main, feature/github-device-login, experimental/optiscaler-integration]
   pull_request:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: lab-release
+  group: lab-release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   adapter:
@@ -61,8 +61,8 @@ jobs:
           PY
       - name: Test collector, graphics and private synchronization
         run: |
-          python -m py_compile main.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py
-          python -m unittest -v test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan
+          python -m py_compile main.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py optiscaler_setup.py
+          python -m unittest -v test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -85,7 +85,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p 'build/DeckBild Lab/dist'
-          cp main.py launch_plan.py adapter_package.py adapter_discovery.py adapter_install.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
+          cp main.py launch_plan.py adapter_package.py adapter_discovery.py adapter_install.py optiscaler_setup.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
           cp -r adapter 'build/DeckBild Lab/'
           python -c "from adapter_package import package_status; assert package_status('build/DeckBild Lab') == 'bundled'"
           cp dist/index.js 'build/DeckBild Lab/dist/'
@@ -99,7 +99,7 @@ jobs:
           with zipfile.ZipFile('DeckBild-Lab-'+v+'.zip') as z:
               assert z.testzip() is None
               root='DeckBild Lab/'
-              for f in ('main.py','launch_plan.py','adapter_package.py','adapter_discovery.py','adapter_install.py','adapter/DeckBildLabMetadata.addon64','adapter/ReShade-LICENSE.md','worker.py','hardware.py','graphics.py','render_bridge.py','private_sync.py','device_auth.py','telemetry.py','gamescope_metrics.py','dist/index.js','THIRD-PARTY-LICENSE.txt'):assert root+f in z.namelist(),f
+              for f in ('main.py','launch_plan.py','adapter_package.py','adapter_discovery.py','adapter_install.py','optiscaler_setup.py','adapter/DeckBildLabMetadata.addon64','adapter/ReShade-LICENSE.md','worker.py','hardware.py','graphics.py','render_bridge.py','private_sync.py','device_auth.py','telemetry.py','gamescope_metrics.py','dist/index.js','THIRD-PARTY-LICENSE.txt'):assert root+f in z.namelist(),f
               assert json.loads(z.read(root+'plugin.json'))['name']=='DeckBild Lab'
               p=json.loads(z.read(root+'package.json'))
               assert p['version']==v and p['repository']['url']=='https://github.com/linuskemmann-bot/DeckBild-Lab'
