@@ -83,7 +83,12 @@ def inspect_witcher(home, include_paths=False):
         state='reshade_candidate' if ini and proxies else 'proxy_present' if proxies else 'reshade_config_only' if ini else 'no_reshade_evidence'
         target={'mode':mode,'state':state,'proxies':proxies,'addon_present':addon,'addon_managed':managed_addon(folder)}
         sidecar=folder/'DeckBildLabMetadata.bridge'
-        target['bridge_configured']=target['addon_managed'] and sidecar.is_file() and not sidecar.is_symlink()
+        target['bridge_configured']=False
+        if addon and target['addon_managed'] and sidecar.is_file() and not sidecar.is_symlink():
+            try:
+                r=json.loads(_read(folder/'.deckbild-lab-addon.json'))
+                target['bridge_configured']=isinstance(r,dict) and 'bridge_sha256' in r
+            except (ValueError,TypeError):pass
         if include_paths:target['folder']=str(folder)
         result['targets'].append(target)
     if not result['targets']:result['state']='exe_not_found'
