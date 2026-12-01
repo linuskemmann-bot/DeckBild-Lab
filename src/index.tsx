@@ -49,7 +49,7 @@ function Content() {
   const makeLaunchPlan=(kind:string)=>void action(async()=>{const r=await planLaunch(currentLaunch,kind);setLaunchPlanState(r.state);setLaunch(r.options??"");});
   const [scan,setScan]=useState<AdapterScan|null>(null);
   const [opti,setOpti]=useState("checking");
-  const refreshAdapter=async()=>{setScan(await inspectGame());setOpti(await optiAdapter("check",false));};
+  const refreshAdapter=async()=>{setOpti("checking");setScan(await inspectGame());setOpti(await optiAdapter("check",false));};
   const changeOpti=(kind:string)=>void action(async()=>{const result=await optiAdapter(kind,true);setInstallResult(({connected:"Fertig. Starte The Witcher 3. Lab erkennt neue Daten automatisch.",disconnected:"OptiScaler-Verbindung entfernt. Grafikprofil unverändert.",already_configured:"Bereits eingerichtet.",bridge_changed:"Verbindungspfad geändert. Entferne zuerst die bisherige Verbindung.",other_adapter_present:"Ein ReShade-Adapter ist vorhanden. Entferne ihn zuerst, um zwei Datenquellen zu vermeiden."} as Record<string,string>)[result]??installLabel(result));await refreshAdapter();});
   const [removeConfirm,setRemoveConfirm]=useState(false);
   const [launchOpen,setLaunchOpen]=useState(false);
@@ -213,13 +213,18 @@ function Content() {
         {scan&&scan.state!=="found"&&info("Spiel konnte nicht eindeutig gefunden werden: "+scanLabel(scan.state)+".")}
         {scan?.state==="found"&&!target&&info("Keine passende Spielversion gefunden.")}
         {live&&info("Aktiv. Erweiterte Grafikdaten kommen an. Du kannst weiterspielen.")}
+        {opti==="checking"&&info("OptiScaler-Kompatibilität wird geprüft …")}
+        {opti==="inactive_connection"&&info("Es werden keine erweiterten OptiScaler-Daten empfangen. FPS und Frametime bleiben unabhängig davon messbar.")}
         {optiReady&&<>
           {info(opti==="ready"?"Kompatibler DeckBild-OptiScaler erkannt. Keine weiteren Grafikmodifikationen notwendig.":opti==="already_configured"?"OptiScaler verbunden. Starte das Spiel und aktiviere die Aufzeichnung.":opti==="inactive_connection"?"Die Testbibliothek wurde entfernt oder gewechselt. Die alte Verbindung kann entfernt werden.":"Der bisherige Verbindungspfad stimmt nicht mehr. Verbindung einmal entfernen und neu einrichten.")}
           {opti==="ready"&&running&&info("Spiel vollständig beenden, um die Grafikdatenerfassung einzurichten.")}
-          {opti==="ready"&&btn("Grafikdaten aktivieren",()=>changeOpti("connect"),busy||running)}
-          {opti!=="ready"&&btn("OptiScaler-Verbindung entfernen",()=>changeOpti("disconnect"),busy||running)}
+          {opti==="ready"&&btn("Grafikdaten aktivieren",()=>changeOpti("connect"),busy)}
+          {opti!=="ready"&&<>
+            {info("Spiel vor dem Entfernen vollständig schließen. Die tatsächliche Prozessprüfung erfolgt beim Klick; alte Messdaten blockieren die Aktion nicht.")}
+            {btn("OptiScaler-Verbindung entfernen",()=>changeOpti("disconnect"),busy)}
+          </>}
         </>}
-        {opti==="compatible_build_missing"&&target?.state==="proxy_present"&&!live&&info("DeckBild oder eine andere Grafikmodifikation erkannt. Der installierte OptiScaler unterstützt die direkte Lab-Messung noch nicht. Das Grafikprofil bleibt unverändert.")}
+        {opti==="compatible_build_missing"&&!live&&info(target?.state==="proxy_present"?"Die installierte Grafikbibliothek besitzt keine freigegebene Lab-Messschnittstelle. Realism allein liefert keine erweiterten Lab-Daten. Das Grafikprofil bleibt unverändert.":"Kein freigegebener OptiScaler-Messadapter installiert. Spielstandard kann weiterhin ohne Grafikmodifikation gemessen werden.")}
         {opti==="other_adapter_present"&&info("Zuerst den bestehenden Lab-ReShade-Adapter entfernen, wenn du den direkten OptiScaler-Weg verwenden möchtest.")}
         {target&&!live&&!optiReady&&<>
           {target.addon_present&&info(target.bridge_configured?"Adapter eingerichtet. Starte das Spiel; Lab prüft die Verbindung automatisch.":"Adapter vorhanden. Bei dieser älteren Installation wird noch eine Startoption benötigt.")}

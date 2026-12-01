@@ -242,8 +242,8 @@ class Plugin:
     async def optiscaler_adapter(self,action:str,confirmed:bool=False):
         if action not in ('check','connect','disconnect'):return 'unsupported'
         if action!='check' and confirmed is not True:return 'confirmation_required'
-        if action!='check' and self.store.active and self.store.active.get('app_id')==292030:
-            return 'game_running'
+        # The non-root helper checks the actual Witcher process before every write.
+        # A stale Gamescope recording must not indefinitely prevent cleanup.
         import pwd
         user=getattr(decky,'DECKY_USER',None)
         if not user or user=='root':return 'wrong_user'

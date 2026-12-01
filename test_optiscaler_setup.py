@@ -35,6 +35,14 @@ class OptiScalerSetupTests(unittest.TestCase):
         self.assertEqual(_operate(self.fd,'check',approved=self.approved),'inactive_connection')
         self.assertEqual(_operate(self.fd,'disconnect'),'disconnected')
         self.assertEqual((self.root/'dxgi.dll').read_bytes(),b'updated unrelated build')
+    def test_stale_connection_missing_binary_and_sidecar(self):
+        self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'connected')
+        (self.root/'dxgi.dll').unlink()
+        (self.root/NAME).unlink()
+        self.assertEqual(_operate(self.fd,'check',approved=self.approved),'inactive_connection')
+        self.assertEqual(_operate(self.fd,'disconnect'),'disconnected')
+        self.assertFalse((self.root/RECEIPT).exists())
+        self.assertEqual(_operate(self.fd,'check',approved=self.approved),'compatible_build_missing')
     def test_runtime_directory_changed(self):
         self.assertEqual(_operate(self.fd,'connect',self.bridge,self.approved),'connected')
         self.assertEqual(_operate(self.fd,'check','/home/deck/new/render-bridge.json',self.approved),'bridge_changed')

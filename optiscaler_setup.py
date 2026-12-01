@@ -13,7 +13,8 @@ NAME='DeckBildOptiScaler.bridge'
 RECEIPT='.deckbild-optiscaler-bridge.json'
 DLL_NAMES=('OptiScaler.dll','dxgi.dll','d3d12.dll','d3d11.dll','winmm.dll','version.dll','nvngx.dll')
 MAX_DLL=128*1024*1024
-# Exact CI candidate, not an installation approval.
+# Exact instrumented telemetry candidate. Realism .4 has no DeckBildProbe
+# producer; its hash must NOT be added simply because its DLL is newer.
 CANDIDATE_SHA='36df7e05aabd809335ed276b7bd68083a9144d1c25dddc5e68c300393cadcf2c'
 HEX=re.compile(r'[a-f0-9]{64}')
 
