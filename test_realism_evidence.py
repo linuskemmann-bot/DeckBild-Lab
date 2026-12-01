@@ -29,6 +29,16 @@ class TestRealismEvidence(unittest.TestCase):
             self.assertEqual(log.poll(p,now=17)["state"],"stale")
             self.assertEqual(valid_evidence({"state":"blocked","reason":"private/path","historical":"private/path"}),{"state":"blocked"})
             self.assertEqual(valid_evidence({"state":[]}),{"state":"unknown"})
+    def test_upstream_function_prefix(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"DeckBildRealism.log"
+            p.write_text("[20:00:00.123456] [I] DllMain DeckBild Realism native probe: DXGI-only stage=2\n")
+            log=NativeLog();self.assertEqual(log.poll(p,now=0),{"state":"waiting","historical":"startup"})
+            with p.open("a") as f:f.write("[20:00:01.123456] [I] WrappedIDXGISwapChain4::Present::<lambda_1>::operator () DeckBild Realism native: "+TIMING+"\n")
+            self.assertEqual(log.poll(p,now=1)["state"],"gpu_confirmed")
+            self.assertEqual(log.poll(p,now=17)["state"],"stale")
+            with p.open("a") as f:f.write("20:00:02.123456\tI\toperator() DeckBild Realism native: "+TIMING+"\n")
+            self.assertEqual(log.poll(p,now=18)["state"],"gpu_confirmed")
     def test_sanitized_and_no_stale_success(self):
         self.assertEqual(valid_evidence({"state":"gpu_confirmed","samples":1,"min_ms":2,"mean_ms":1,"max_ms":3})["state"],"unknown")
         with tempfile.TemporaryDirectory() as d:

@@ -89,15 +89,43 @@ jobs:
           git rev-parse HEAD > 'review/DeckBild Lab/COMMIT.txt'
           python -c "from adapter_package import package_status; assert package_status('review/DeckBild Lab') == 'bundled'"
           cd review
-          zip -qr DeckBild-Lab-0.4.16.zip 'DeckBild Lab'
-          unzip -t DeckBild-Lab-0.4.16.zip
-          unzip -Z1 DeckBild-Lab-0.4.16.zip | grep -Fx 'DeckBild Lab/realism-benchmark/chain-bench'
-          unzip -Z1 DeckBild-Lab-0.4.16.zip | grep -Fx 'DeckBild Lab/hardware_benchmark_child.py'
-          sha256sum DeckBild-Lab-0.4.16.zip > SHA256SUMS
+          zip -qr DeckBild-Lab-0.4.17.zip 'DeckBild Lab'
+          unzip -t DeckBild-Lab-0.4.17.zip
+          unzip -Z1 DeckBild-Lab-0.4.17.zip | grep -Fx 'DeckBild Lab/realism-benchmark/chain-bench'
+          unzip -Z1 DeckBild-Lab-0.4.17.zip | grep -Fx 'DeckBild Lab/hardware_benchmark_child.py'
+          sha256sum DeckBild-Lab-0.4.17.zip > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: Lab-Realism-Hardware-Full-Review
           path: |
-            review/DeckBild-Lab-0.4.16.zip
+            review/DeckBild-Lab-0.4.17.zip
             review/SHA256SUMS
           if-no-files-found: error
+  publish:
+    needs: review
+    if: github.ref == 'refs/heads/experimental/realism-hardware-compare'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-Realism-Hardware-Full-Review
+          path: release
+      - run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import zipfile,json
+          with zipfile.ZipFile("DeckBild-Lab-0.4.17.zip") as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild Lab/package.json"))["version"]=="0.4.17"
+          PY
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.16
+          if gh release view v0.4.17 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.4.17 ./* --target "$GITHUB_SHA" --latest --title 'DeckBild Lab 0.4.17 – Realism Log-Kompatibilitaet' --notes 'Korrigiert Erkennung von OptiScaler-Funktionspraefixen in Realism-Meldungen. Historische Meldungen bleiben von Live-GPU-Nachweis getrennt. Keine Rohlogs, keine Grafikaenderung. Mit 0.3.69 kompatibel.'
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.17" and .prerelease==false'

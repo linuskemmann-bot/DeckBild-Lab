@@ -6,13 +6,13 @@ import math,os,re,stat,time
 from pathlib import Path
 from adapter_discovery import inspect_witcher
 
-PREFIX=re.compile(r"^(?:\[\d{2}:\d{2}:\d{2}\.\d+\] \[I\] |\d{2}:\d{2}:\d{2}\.\d+\tI\t)DeckBild Realism native: (.*)$")
+PREFIX=re.compile(r"^(?:\[\d{2}:\d{2}:\d{2}\.\d+\] \[I\] |\d{2}:\d{2}:\d{2}\.\d+\tI\t)(?:[A-Za-z_][A-Za-z0-9_:<>() .-]{0,159} )?DeckBild Realism native: (.*)$")
 TIMING=re.compile(r"native_gpu_timing samples=([1-9][0-9]{0,8}) mean_ms=([0-9]+\.[0-9]+) min_ms=([0-9]+\.[0-9]+) max_ms=([0-9]+\.[0-9]+) correction_only=1")
 SUBMITTED=re.compile(r"native_preview=submitted(?: model=(?:confirmed_auto|axial_sdr))? color_only=1")
 STATES={"unknown","waiting","submitted","gpu_confirmed","stopped","stale","blocked"}
 REASONS={"authorization","effect_not_authorized","queue_changed","owner_mismatch","present_flags","guard_stopped","warmup","queue_interface","output_stopped","color_not_observed","color_unsupported","swapchain_interface","swapchain_description","backbuffer_unsupported","device_mismatch","model_unavailable","timing_unavailable","submission_failed","allocation_failed","present1_unsupported","not_attempted"}
 HISTORICAL={"startup","swapchain","color","submitted","completed","stopped","blocked"}
-PROBE=re.compile(r"^(?:\[\d{2}:\d{2}:\d{2}\.\d+\] \[I\] |\d{2}:\d{2}:\d{2}\.\d+\tI\t)DeckBild Realism native probe: DXGI-only stage=2$")
+PROBE=re.compile(r"^(?:\[\d{2}:\d{2}:\d{2}\.\d+\] \[I\] |\d{2}:\d{2}:\d{2}\.\d+\tI\t)(?:[A-Za-z_][A-Za-z0-9_:<>() .-]{0,159} )?DeckBild Realism native probe: DXGI-only stage=2$")
 def historical_marker(line):
     try:line=line.decode("utf-8").rstrip("\r")
     except UnicodeError:return None

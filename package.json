@@ -1,6 +1,6 @@
 {
   "name": "deckbild-lab",
-  "version": "0.4.16",
+  "version": "0.4.17",
   "description": "Isolated DeckBild research telemetry",
   "type": "module",
   "scripts": {
