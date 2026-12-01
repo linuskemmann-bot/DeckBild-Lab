@@ -1,0 +1,42 @@
+name: Publish verified Lab 0.4.15 regular release
+on:
+  push:
+    branches: [release/lab-0.4.15]
+    paths: ['.github/workflows/publish-lab-0.4.15.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/lab-0.4.15'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Restore exact verified Lab package
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/46729555365" | jq -e '.head_sha=="15f579bb7e34c2bde06d379d4b286ca21167bb22" and .conclusion=="success"'
+          gh api "repos/$GH_REPO/actions/artifacts/15530874011/zip" > verified.zip
+          echo '62ad09d396a15b837bc2d1055bec5a272aa96b9fc8bc6dd459c378c67dfa9bb6  verified.zip' | sha256sum -c
+          mkdir release
+          unzip -q verified.zip -d release
+          cd release
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import zipfile,json
+          with zipfile.ZipFile("DeckBild-Lab-0.4.15.zip") as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild Lab/package.json"))["version"]=="0.4.15"
+              assert b'DeckBildRealism.log' in z.read("DeckBild Lab/realism_evidence.py")
+          PY
+      - name: Publish regular release for the existing updater
+        run: |
+          set -euo pipefail
+          if gh release view v0.4.15 >/dev/null 2>&1; then echo 'Refusing overwrite'; exit 1; fi
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.14
+          gh release create v0.4.15 release/* --target 15f579bb7e34c2bde06d379d4b286ca21167bb22 --latest --title 'DeckBild Lab 0.4.15 – Realism Live-Diagnose' --notes 'Reguläres Update. Realism-GPU-Aktivität und Zeitmessung aus dediziertem Host-Nachweis, benötigt den passenden DeckBild-Host ab 0.3.69. Fehlende oder alte Signale werden nicht als aktiv gewertet. Keine Rohlog-Übertragung. Automatischer privater Bericht und Hardwaretest bleiben erhalten. Keine Änderung der Spielgrafik durch dieses Lab-Update.'
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.15" and .prerelease==false'
