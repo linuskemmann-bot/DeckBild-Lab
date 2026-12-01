@@ -1,5 +1,5 @@
 """Fixed non-root benchmark entry point; no external paths from frontend."""
-import json,os,subprocess,sys,tempfile
+import hashlib,json,os,re,shutil,subprocess,sys,tempfile
 from pathlib import Path
 
 def active_steam_app():
@@ -18,6 +18,32 @@ def active_steam_app():
         except OSError:continue
     return False
 
+EXPECTED_COMMIT="1b708f0cffef7e6580a94d28232eff1c48fffae2"
+FILES={"chain-bench","hardware-compare.py","HARDWARE-COMPARE.md","COMMIT.txt","model-v054.bin","model-v054-mixed.bin",
+       *(n+".spv" for n in ("local-infer","local-infer-tiled","local-infer-mixed","local-infer-dot4","downsample","temporal-image","hybrid-composite","hybrid-composite-tiled"))}
+
+def stage_bundle(source,dest):
+    manifest=source/"SHA256SUMS"
+    if not manifest.is_file() or manifest.is_symlink():raise ValueError("invalid manifest")
+    raw=manifest.read_bytes()
+    if len(raw)>8192:raise ValueError("oversized manifest")
+    entries={}
+    for line in raw.decode("ascii").splitlines():
+        digest,name=line.split("  ",1)
+        if name not in FILES or name in entries or not re.fullmatch(r"[a-f0-9]{64}",digest):raise ValueError("unexpected manifest entry")
+        entries[name]=digest
+    if set(entries)!=FILES:raise ValueError("incomplete manifest")
+    dest.mkdir(mode=0o700)
+    for name,digest in entries.items():
+        p=source/name
+        if not p.is_file() or p.is_symlink() or p.stat().st_size>16*1024*1024:raise ValueError("invalid bundle file")
+        data=p.read_bytes()
+        if hashlib.sha256(data).hexdigest()!=digest:raise ValueError("hash mismatch")
+        (dest/name).write_bytes(data)
+    if (dest/"COMMIT.txt").read_text().strip()!=EXPECTED_COMMIT:raise ValueError("unexpected source commit")
+    (dest/"SHA256SUMS").write_bytes(raw)
+    (dest/"chain-bench").chmod(0o700)
+
 def main():
     if os.geteuid()==0 or len(sys.argv)!=2:raise ValueError("non-root only")
     if active_steam_app():raise ValueError("close running Steam games")
@@ -28,7 +54,12 @@ def main():
     if parent.resolve()!=parent or parent.stat().st_uid!=os.geteuid():raise ValueError("unsafe report directory")
     folder=Path(tempfile.mkdtemp(prefix="run-",dir=parent))
     result=folder/"results"
-    subprocess.run(["/usr/bin/python3","-I","-u",str(bundle/"hardware-compare.py"),"--output",str(result)],check=True)
+    staged=folder/"payload"
+    try:
+        stage_bundle(bundle,staged)
+        subprocess.run(["/usr/bin/python3","-I","-u",str(staged/"hardware-compare.py"),"--output",str(result)],check=True)
+    finally:
+        if staged.exists():shutil.rmtree(staged)
     path=result/"report.json"
     if path.stat().st_size>100000:raise ValueError("oversized result")
     report=json.loads(path.read_text())

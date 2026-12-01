@@ -31,25 +31,32 @@ class HardwareBenchmark:
         if p is None:return
         # The child starts a private session and its benchmark children inherit it.
         # Kill the group even if the Python supervisor exited first.
-        if p.returncode is None:
-            try:os.killpg(p.pid,signal.SIGTERM)
-            except ProcessLookupError:pass
-            try:await asyncio.wait_for(p.wait(),3)
-            except asyncio.TimeoutError:
-                try:os.killpg(p.pid,signal.SIGKILL)
-                except ProcessLookupError:pass
-                await p.wait()
+        try:os.killpg(p.pid,signal.SIGTERM)
+        except ProcessLookupError:return
+        try:await asyncio.wait_for(p.wait(),3)
+        except asyncio.TimeoutError:pass
+        # The leader can exit while descendants remain in its private group.
+        try:os.killpg(p.pid,signal.SIGKILL)
+        except ProcessLookupError:pass
+        await p.wait()
     async def run(self):
         try:
             if not self.user or self.user=="root":raise ValueError("wrong user")
             pw=pwd.getpwnam(self.user)
             if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):raise ValueError("wrong user")
-            kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
-            self.process=await asyncio.create_subprocess_exec(
+            groups=os.getgrouplist(pw.pw_name,pw.pw_gid)
+            if pw.pw_gid==0 or 0 in groups:raise ValueError("unexpected root group")
+            kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=groups) if os.geteuid()==0 else {}
+            spawning=asyncio.create_task(asyncio.create_subprocess_exec(
                 "/usr/bin/python3","-I","-u",str(Path(__file__).resolve().with_name("hardware_benchmark_child.py")),
                 str(self.root),env={"HOME":pw.pw_dir,"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"},
                 stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,
-                limit=131072,start_new_session=True,**kwargs)
+                limit=131072,start_new_session=True,**kwargs))
+            try:self.process=await asyncio.shield(spawning)
+            except asyncio.CancelledError:
+                # A cancel during spawn must not orphan the newly created child.
+                self.process=await spawning
+                raise
             await asyncio.wait_for(self.read_result(),900)
             self.state="complete" if self.report is not None else "failed"
         except asyncio.CancelledError:
