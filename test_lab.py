@@ -132,6 +132,20 @@ class Tests(unittest.TestCase):
             path=Path(t)/'packet.json';path.write_text(json.dumps(dict(p,unix=time.time())))
             self.assertIsNotNone(read_packet(path,42))
             symlink=Path(t)/'link';symlink.symlink_to(path);self.assertIsNone(read_packet(symlink,42))
+    def test_pressure_gate_and_malformed_bridge(self):
+        from worker import capture_allowed
+        self.assertFalse(capture_allowed({}))
+        self.assertFalse(capture_allowed({'ram_total_mib':15000,'ram_used_mib':14000}))
+        self.assertFalse(capture_allowed({'ram_total_mib':15000,'ram_used_mib':10000,'memory_pressure_avg10':10}))
+        self.assertTrue(capture_allowed({'ram_total_mib':15000,'ram_used_mib':10000,'memory_pressure_avg10':0}))
+        with tempfile.TemporaryDirectory() as d:
+            s=Store(d);s.focus(292030)
+            s.ingest({'kind':'graphics','app':292030,'bridge':{'unexpected':'invalid'},'realism':{'state':'stopped','reason':'low_memory'}})
+            s.ingest({'kind':'graphics','app':292030,'bridge':{'frame_id':-1}})
+            self.assertEqual(s.graphics_status()['bridge_samples'],0)
+            self.assertEqual(s.report()['graphics']['realism_evidence']['reason_counts'],{'low_memory':1})
+            s.ingest({'kind':'graphics_error','app':292030,'code':'capture_memory_pressure'})
+            self.assertEqual(s.graphics_status()['error'],'capture_memory_pressure')
     def test_graphics_report_storage_and_reset(self):
         with tempfile.TemporaryDirectory() as t:
             s=Store(t);s.focus(42)
@@ -221,15 +235,33 @@ class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
         ]:
             p=backend.Plugin()
             p.set_image_analysis=AsyncMock()
-            p.set_recording=AsyncMock()
+            p.set_recording=AsyncMock(return_value={'recording':True})
             p.status=AsyncMock(return_value={'recording':True})
             p.optiscaler_adapter=AsyncMock(side_effect=states)
             result=await p.start_measurement()
             self.assertEqual(result,{'recording':True,'adapter_setup':expected})
-            p.set_image_analysis.assert_awaited_once_with(True)
+            p.set_image_analysis.assert_not_awaited()
             p.set_recording.assert_awaited_once_with(True)
             self.assertEqual([x.args for x in p.optiscaler_adapter.await_args_list],calls)
 
+    async def test_benchmark_and_recording_interlock(self):
+        from unittest.mock import AsyncMock,Mock
+        with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):
+            backend=importlib.import_module('main')
+        p=backend.Plugin();p.lock=asyncio.Lock();p.enabled=True;p.store=Mock(active=None)
+        p.realism_benchmark=Mock()
+        p._helper=AsyncMock(return_value='idle')
+        self.assertEqual(await p.start_realism_benchmark(True),'close_games')
+        p._helper.assert_not_awaited()
+        p.enabled=False;p._helper.return_value='busy_or_unknown'
+        self.assertEqual(await p.start_realism_benchmark(True),'close_games')
+        p.realism_benchmark.start.assert_not_called()
+        p._helper.return_value='idle';p.realism_benchmark.start.return_value='started'
+        self.assertEqual(await p.start_realism_benchmark(True),'started')
+        p.realism_benchmark.status.return_value={'state':'running'}
+        p.status=AsyncMock(return_value={'recording':False})
+        self.assertFalse((await p.set_recording(True))['recording'])
+        self.assertEqual((await p.start_measurement())['adapter_setup'],'benchmark_running')
     async def test_manual_check_and_upload(self):
         with tempfile.TemporaryDirectory() as t:
             with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):

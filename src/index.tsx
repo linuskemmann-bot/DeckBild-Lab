@@ -37,7 +37,7 @@ function Metric({label,value}:{label:string;value:string|number}) {
 }
 const fmt=(v:number|null|undefined,unit="",digits=0)=>typeof v==="number"&&Number.isFinite(v)?v.toFixed(digits)+unit:"–";
 const yes=(v:boolean|undefined)=>v===undefined?"–":v?"Ja":"Nein";
-const errorText=(e:string|null|undefined)=>({gamescope_unavailable:"Gamescope-Messung nicht verfügbar",gamescope_disconnected:"Gamescope getrennt",worker_timeout:"Messdienst antwortet nicht",worker_restart:"Messdienst startet neu",collector_error:"Messdienstfehler",invalid_worker_data:"Ungültige Messdaten",sync_failed:"Upload fehlgeschlagen",sync_auth:"Token abgelaufen oder ungültig",sync_permission_or_limit:"GitHub verweigert Zugriff oder begrenzt Anfragen",sync_repo_access:"Repository nicht erreichbar oder Token ohne Zugriff",sync_not_private:"Repository muss privat sein",sync_conflict:"Berichtskonflikt – keine Daten überschrieben",sync_rejected:"GitHub lehnt den Bericht ab",sync_rate_limit:"GitHub-Anfragelimit erreicht",sync_http:"GitHub-Anfrage fehlgeschlagen",sync_network:"Netzwerkverbindung fehlgeschlagen",sync_report_size:"Bericht überschreitet Größenlimit",sync_config:"Repository oder Token ungültig",decoder_unavailable:"Bilddecoder fehlt",capture_unavailable:"Bildaufnahme nicht verfügbar",capture_timeout:"Bildaufnahme abgelaufen",focus_changed:"Spielfokus gewechselt",capture_runtime_unavailable:"Temporärer Speicher fehlt",invalid_capture:"Ungültige Aufnahme",unsupported_capture:"Bildformat nicht unterstützt",invalid_dimensions:"Ungültige Bildgröße"}[e??""]??(e?"Diagnosefehler":""));
+const errorText=(e:string|null|undefined)=>({gamescope_unavailable:"Gamescope-Messung nicht verfügbar",gamescope_disconnected:"Gamescope getrennt",worker_timeout:"Messdienst antwortet nicht",worker_restart:"Messdienst startet neu",collector_error:"Messdienstfehler",invalid_worker_data:"Ungültige Messdaten",sync_failed:"Upload fehlgeschlagen",sync_auth:"Token abgelaufen oder ungültig",sync_permission_or_limit:"GitHub verweigert Zugriff oder begrenzt Anfragen",sync_repo_access:"Repository nicht erreichbar oder Token ohne Zugriff",sync_not_private:"Repository muss privat sein",sync_conflict:"Berichtskonflikt – keine Daten überschrieben",sync_rejected:"GitHub lehnt den Bericht ab",sync_rate_limit:"GitHub-Anfragelimit erreicht",sync_http:"GitHub-Anfrage fehlgeschlagen",sync_network:"Netzwerkverbindung fehlgeschlagen",sync_report_size:"Bericht überschreitet Größenlimit",sync_config:"Repository oder Token ungültig",decoder_unavailable:"Bilddecoder fehlt",capture_unavailable:"Bildaufnahme nicht verfügbar",capture_timeout:"Bildaufnahme abgelaufen",capture_memory_pressure:"Bildanalyse bei Speicherdruck ausgesetzt",focus_changed:"Spielfokus gewechselt",capture_runtime_unavailable:"Temporärer Speicher fehlt",invalid_capture:"Ungültige Aufnahme",unsupported_capture:"Bildformat nicht unterstützt",invalid_dimensions:"Ungültige Bildgröße"}[e??""]??(e?"Diagnosefehler":""));
 function Content() {
   const [s,setS]=useState<Status|null>(null);
   const [page,setPage]=useState<Page>("home");
@@ -73,7 +73,7 @@ function Content() {
     if(!v){setS(await setRecording(false));setSetupNote("");return;}
     const next=await startMeasurement();
     setS(next);
-    setSetupNote(["connected","already_configured"].includes(next.adapter_setup)
+    setSetupNote(next.adapter_setup==="benchmark_running"?"Bitte Hardwaretest zuerst beenden.":["connected","already_configured"].includes(next.adapter_setup)
       ?"Grafikadapter bereit. Live-Daten werden erst im Spiel bestätigt."
       :next.adapter_setup==="game_running"
       ?"Messung läuft. Neue Grafikadapter-Verbindung erst bei geschlossenem Spiel möglich."
@@ -155,7 +155,7 @@ function Content() {
         {metric("GitHub-Upload",({idle:"Noch kein Bericht",waiting_connection:"Warte auf private Verbindung",pending:"Ausstehend",retry:"Erneuter Versuch",uploaded:"Bestätigt"} as Record<string,string>)[s?.realism_benchmark?.upload_state??"idle"]??"Unbekannt")}
         {metric("Übertragene Tests",s?.realism_benchmark?.uploaded??0)}
         {!s?.realism_benchmark?.ready&&info("Verifiziertes Testpaket fehlt.")}
-        {s?.realism_benchmark?.state==="running"?btn("Hardwaretest abbrechen",()=>void action(async()=>{await stopRealismBenchmark();setS(await status());}),busy):btn("Hardwaretest starten · Spiele geschlossen",()=>void action(async()=>{const r=await startRealismBenchmark(true);if(r!=="started")setError(r==="close_games"?"Bitte alle Spiele schließen.":"Hardwaretest nicht verfügbar.");setS(await status());}),busy||!s?.realism_benchmark?.ready||!!s?.session)}
+        {s?.realism_benchmark?.state==="running"?btn("Hardwaretest abbrechen",()=>void action(async()=>{await stopRealismBenchmark();setS(await status());}),busy):btn("Hardwaretest starten · Spiele geschlossen",()=>void action(async()=>{const r=await startRealismBenchmark(true);if(r!=="started")setError(r==="close_games"?"Bitte alle Spiele schließen und die laufende Messung stoppen.":"Hardwaretest nicht verfügbar.");setS(await status());}),busy||!s?.realism_benchmark?.ready||!!s?.session||!!s?.recording)}
         {s?.realism_benchmark?.report_available&&btn("Hardwarebericht kopieren",()=>void action(async()=>{const v=await exportRealismBenchmark();if(!await copy(v))setReport(v);}),busy)}
         {report&&<PanelSectionRow><div style={{...note,maxHeight:120,overflowY:"auto",userSelect:"text"}}>{report}</div></PanelSectionRow>}
       </PanelSection>
@@ -195,6 +195,7 @@ function Content() {
     </PanelSection>}
     {page==="graphics"&&<>
       <PanelSection title="Bildanalyse">
+        {info("Optional · nur bei ausreichender Speicherreserve; normale Messung benötigt keine Bildaufnahme.")}
         <PanelSectionRow><ToggleField label="Bildanalyse" checked={s?.image_analysis??false} disabled={busy||!s} onChange={toggleImage}/></PanelSectionRow>
         {info("Alle 2 Min. Bildstatistik. Keine Bilddateien im Bericht. Kann kurz Leistung kosten.")}
         {metric("Bildproben",g?.image_samples??0)}

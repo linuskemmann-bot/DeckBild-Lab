@@ -147,7 +147,9 @@ class Plugin:
         self.live_written=now
         active=self.store.active
         recent=list(self.store.recent)
-        if not active or not recent:return
+        if not active or not recent:
+            self.live_snapshot.unlink(missing_ok=True)
+            return
         g=self.store.graphics_status()
         packet=g['latest_adapter'] if g['adapter_state']=='live' else None
         # Mean frametime per consecutive sample block; not a wall-clock time axis.
@@ -168,6 +170,7 @@ class Plugin:
     async def set_recording(self,enabled:bool,persist=True):
         if not isinstance(enabled,bool):raise ValueError('boolean required')
         async with self.lock:
+            if enabled and self.realism_benchmark.status()['state']=='running':return await self.status()
             if persist:
                 self.pref.parent.mkdir(parents=True,exist_ok=True)
                 tmp=self.pref.with_suffix('.tmp');fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
@@ -183,12 +186,13 @@ class Plugin:
                     except asyncio.CancelledError:pass
                     self.task=None
                 await self._terminate();self.store.finish('stopped')
+                self.live_snapshot.unlink(missing_ok=True)
         return await self.status()
     async def start_measurement(self):
         # One explicit Lab action. No DLL replacement, no launch-option changes.
         # Missing or unavailable adapter never prevents standalone measurements.
-        await self.set_image_analysis(True)
-        await self.set_recording(True)
+        result=await self.set_recording(True)
+        if not result.get('recording'):return dict(result,adapter_setup='benchmark_running')
         state='unavailable'
         try:
             state=await self.optiscaler_adapter('check',False)
@@ -198,7 +202,16 @@ class Plugin:
             state='unavailable'
         return dict(await self.status(),adapter_setup=state)
     async def start_realism_benchmark(self,confirmed:bool):
-        return self.realism_benchmark.start(confirmed,bool(self.store.active))
+        # Serialize against measurement start; an active recording is never
+        # an idle benchmark environment, even if no game is focused.
+        async with self.lock:
+            if confirmed is not True or self.enabled or self.store.active:return 'close_games'
+            # Require positive Gamescope idle evidence, not a missing/stale session.
+            try:
+                result=await self._helper(Path(__file__).with_name('worker.py'),'--idle-check',timeout=6)
+                if result!='idle':return 'close_games'
+            except (OSError,ValueError,TypeError):return 'close_games'
+            return self.realism_benchmark.start(True,False)
     async def stop_realism_benchmark(self):
         return await self.realism_benchmark.stop()
     async def export_realism_benchmark(self):
@@ -216,6 +229,17 @@ class Plugin:
         with os.fdopen(fd,'w') as f:json.dump(enabled,f)
         os.replace(tmp,self.capture_pref)
         return await self.status()
+    async def _helper(self,path,*args,timeout=30,**kwargs):
+        p=None
+        try:
+            p=await start_worker('/usr/bin/python3','-E','-s',str(path),*args,
+                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
+            out,_=await asyncio.wait_for(p.communicate(),timeout)
+            if p.returncode!=0 or len(out)>8192:return 'filesystem_conflict'
+            result=json.loads(out)
+            return result if isinstance(result,str) else 'filesystem_conflict'
+        except (asyncio.TimeoutError,OSError,ValueError,TypeError):return 'filesystem_conflict'
+        finally:await stop_worker(p)
     async def inspect_adapter_game(self):
         # Never infer the Steam home from the privileged service account.
         home=getattr(decky,'DECKY_USER_HOME',None)
@@ -239,15 +263,8 @@ class Plugin:
             if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):return 'wrong_user'
             kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
             async with self.lock:
-                p=await asyncio.create_subprocess_exec('/usr/bin/python3','-E','-s',str(Path(__file__).resolve().with_name('adapter_install.py')),mode,action,'confirmed',str(self.bridge),env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
-                out,_=await asyncio.wait_for(p.communicate(),30)
-                if p.returncode!=0:return 'filesystem_conflict'
-                result=json.loads(out)
-                return result if isinstance(result,str) else 'filesystem_conflict'
-        except asyncio.TimeoutError:
-            p.kill()
-            await p.wait()
-            return 'filesystem_conflict'
+                return await self._helper(Path(__file__).resolve().with_name('adapter_install.py'),mode,action,'confirmed',str(self.bridge),
+                    env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},**kwargs)
         except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
     async def optiscaler_adapter(self,action:str,confirmed:bool=False):
         if action not in ('check','connect','disconnect'):return 'unsupported'
@@ -263,21 +280,8 @@ class Plugin:
             if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):return 'wrong_user'
             kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
             async with self.lock:
-                p=await asyncio.create_subprocess_exec(
-                    '/usr/bin/python3','-E','-s',str(Path(__file__).resolve().with_name('optiscaler_setup.py')),
-                    action,str(self.bridge),'confirmed' if confirmed else 'check',
-                    env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},
-                    stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,**kwargs)
-                out,_=await asyncio.wait_for(p.communicate(),30)
-                if p.returncode!=0:return 'filesystem_conflict'
-                result=json.loads(out)
-                return result if isinstance(result,str) else 'filesystem_conflict'
-        except asyncio.TimeoutError:
-            if p is not None:
-                try:p.kill()
-                except ProcessLookupError:pass
-                await p.wait()
-            return 'filesystem_conflict'
+                return await self._helper(Path(__file__).resolve().with_name('optiscaler_setup.py'),action,str(self.bridge),'confirmed' if confirmed else 'check',
+                    env={'HOME':pw.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'},**kwargs)
         except (OSError,ValueError,KeyError,TypeError):return 'filesystem_conflict'
     async def plan_adapter_launch(self,current:str,action:str):
         return plan_launch(current,str(self.bridge),action)

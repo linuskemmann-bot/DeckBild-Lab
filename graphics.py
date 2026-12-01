@@ -1,7 +1,7 @@
 """Graphics diagnostics: separate read-only display metadata and opt-in image statistics.
 No raw image persisted/uploaded. No game injection. Missing capabilities stay unknown.
 """
-import ctypes, json, math, os, re, select, shutil, struct, subprocess, sys, tempfile, time
+import ctypes, json, math, os, re, select, shutil, struct, subprocess, sys, tempfile, time, signal
 from pathlib import Path
 from gamescope_metrics import GamescopeMetricsReader
 class WlArray(ctypes.Structure):
@@ -61,11 +61,21 @@ def capture(app,root):
         w,h=struct.unpack('>II',header[16:24])
         if not 1<=w<=4096 or not 1<=h<=4096:raise RuntimeError('invalid_dimensions')
         # One bounded frame, local PNG only, no network or other file inputs.
-        proc=subprocess.run([ffmpeg,'-nostdin','-v','error','-threads','1','-protocol_whitelist','file,pipe','-f','png_pipe','-i',str(path),'-frames:v','1','-vf','scale=64:64:flags=area','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=5,check=True)
-        return image_stats(proc.stdout,w,h)
+        proc=subprocess.Popen([ffmpeg,'-nostdin','-v','error','-threads','1','-protocol_whitelist','file,pipe','-f','png_pipe','-i',str(path),'-frames:v','1','-vf','scale=64:64:flags=area','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        try:
+            raw,_=proc.communicate(timeout=5)
+            if proc.returncode!=0:raise RuntimeError('capture_unavailable')
+            return image_stats(raw,w,h)
+        finally:
+            if proc.poll() is None:proc.kill()
+            proc.communicate()
+
 def main():
     try:out=capture(int(sys.argv[1]),Path(sys.argv[2]));print(json.dumps({'ok':True,'stats':out},allow_nan=False))
     except Exception as e:
         allowed={'decoder_unavailable','focus_changed','invalid_capture','unsupported_capture','invalid_dimensions'}
         print(json.dumps({'ok':False,'error':str(e) if str(e) in allowed else 'capture_unavailable'}))
-if __name__=='__main__':main()
+if __name__=='__main__':
+    def stop(signum,frame):raise SystemExit(0)
+    signal.signal(signal.SIGTERM,stop)
+    main()

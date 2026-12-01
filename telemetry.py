@@ -31,10 +31,12 @@ class Store:
                 self.realism=valid_evidence(data.get('realism'));self.realism_last=time.monotonic()
                 state=self.realism['state'];self.realism_counts[state]=self.realism_counts.get(state,0)+1
                 if state=='gpu_confirmed':self.realism_latest_gpu=dict(self.realism)
+                reason=self.realism.get('reason')
+                if reason:self.realism_reasons[reason]=self.realism_reasons.get(reason,0)+1
             display=data.get('display')
             if isinstance(display,dict) and display:self.display=display
             packet=data.get('bridge')
-            if isinstance(packet,dict) and (not self.bridge_samples or packet['frame_id']!=self.bridge_samples[-1]['data']['frame_id']):
+            if isinstance(packet,dict) and type(packet.get('frame_id')) is int and 0<=packet['frame_id']<=2**53-1 and (not self.bridge_samples or packet['frame_id']!=self.bridge_samples[-1]['data']['frame_id']):
                 packet=dict(packet)
                 if 'resource_catalog' in packet:
                     catalog=packet.pop('resource_catalog')
@@ -48,7 +50,7 @@ class Store:
                 self.images.append({'offset_s':int(time.monotonic()-self.started),'data':data['stats']});self.graphics_error=None;self.checkpoint()
             return
         if kind=='graphics_error':
-            self.graphics_error=data.get('code');return
+            self.graphics_error=data.get('code') if data.get('code') in ('decoder_unavailable','focus_changed','invalid_capture','unsupported_capture','invalid_dimensions','capture_unavailable','capture_timeout','capture_runtime_unavailable','capture_memory_pressure') else 'capture_unavailable';return
         if kind=='hardware':
             self.add_hardware(data.get('metrics'))
             if time.monotonic()-self.last>=15:self.checkpoint()
@@ -103,7 +105,7 @@ class Store:
         out['markers']=list(self.markers)
         out['graphics']={k:v for k,v in {'display':self.display,'image_samples':list(self.images),'adapter_samples':list(self.bridge_samples),'capture_error':self.graphics_error,'resource_catalog':self.resource_catalog,'resource_catalog_dropped':self.catalog_dropped}.items() if v}
         if self.realism_counts:
-            out['graphics']['realism_evidence']={'source':'native_host_log_unverified','poll_counts':dict(self.realism_counts),'latest':self.realism_status(),'latest_gpu_timing':self.realism_latest_gpu}
+            out['graphics']['realism_evidence']={'source':'native_host_log_unverified','poll_counts':dict(self.realism_counts),'reason_counts':dict(self.realism_reasons),'latest':self.realism_status(),'latest_gpu_timing':self.realism_latest_gpu}
         out['source']='gamescope_app_performance_stats';out['limits']='presentation samples; not proven native FPS or complete per-frame capture; Realism activity requires separate host evidence'
         return out
     def checkpoint(self):

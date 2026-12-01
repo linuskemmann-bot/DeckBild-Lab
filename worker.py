@@ -10,17 +10,25 @@ from realism_evidence import RealismEvidence
 def emit(**data):
     print(json.dumps(data,allow_nan=False,separators=(',',':')),flush=True)
 
+def capture_allowed(metrics):
+    total=metrics.get('ram_total_mib');used=metrics.get('ram_used_mib')
+    pressure=metrics.get('memory_pressure_avg10')
+    return total is not None and used is not None and 0<=used<=total and total-used>=2048 and (pressure is None or pressure<=5)
 def main():
     reader=None; app=0; check=0.; samples=[]; deadline=time.monotonic()+2; last_error=0.
     realism=RealismEvidence(Path.home())
-    hw=Hardware();next_hw=0.;next_refresh=0.;next_graphics=0.;next_capture=time.monotonic()+120
+    hw=Hardware();metrics={};next_hw=0.;next_refresh=0.;next_graphics=0.;next_capture=time.monotonic()+120
     pref=Path(sys.argv[1]);bridge=Path(sys.argv[2]);capture_proc=None;capture_dir=None;capture_app=0;capture_deadline=0.
     def cleanup_capture():
         nonlocal capture_proc,capture_dir
         if capture_proc:
             if capture_proc.poll() is None:
-                try:capture_proc.kill()
+                try:capture_proc.terminate()
                 except ProcessLookupError:pass
+                try:capture_proc.communicate(timeout=.75)
+                except subprocess.TimeoutExpired:
+                    try:capture_proc.kill()
+                    except ProcessLookupError:pass
             capture_proc.communicate();capture_proc=None
         if capture_dir:capture_dir.cleanup();capture_dir=None
     try:
@@ -34,7 +42,7 @@ def main():
                 if focused in (0,769) or focused<0 or focused>0xffffffff:focused=0
                 if focused!=app:
                     if samples and app: emit(kind='sample',app=app,ms=samples)
-                    samples=[]
+                    samples=[];metrics={};next_hw=0.
                     cleanup_capture()
                     if reader: reader.close();reader=None
                     app=focused
@@ -49,17 +57,20 @@ def main():
             if app and now>=next_hw:
                 next_hw=now+5
                 if now>=next_refresh:hw.refresh();next_refresh=now+60
-                emit(kind='hardware',app=app,metrics=hw.sample())
+                metrics=hw.sample();emit(kind='hardware',app=app,metrics=metrics)
             if now>=next_graphics:
                 next_graphics=now+5
                 try: capture_enabled=json.loads(pref.read_text()) is True
                 except (OSError,ValueError):capture_enabled=False
-                if not capture_enabled:cleanup_capture()
+                if not capture_enabled or not capture_allowed(metrics):cleanup_capture()
                 if app:
                     packet=read_packet(bridge,app)
                     emit(kind='graphics',app=app,display=reader.display_info if reader else {},bridge=packet,realism=realism.poll(app))
                     if capture_enabled and capture_proc is None and now>=next_capture:
                         next_capture=now+120
+                        if not capture_allowed(metrics):
+                            emit(kind='graphics_error',app=app,code='capture_memory_pressure')
+                            continue
                         runtime=Path('/run/user')/str(os.getuid())
                         try:
                             if runtime.stat().st_uid!=os.getuid() or runtime.stat().st_mode&0o077:raise OSError()
@@ -95,6 +106,10 @@ def main():
         cleanup_capture()
         if reader:reader.close()
 if __name__=='__main__':
+    if sys.argv[1:]==['--idle-check']:
+        try:idle=GamescopeMetricsReader.get_focused_app_id()==769
+        except Exception:idle=False
+        print(json.dumps('idle' if idle else 'busy_or_unknown'));sys.exit(0)
     def stop(signum,frame):raise SystemExit(0)
     signal.signal(signal.SIGTERM,stop)
     main()
