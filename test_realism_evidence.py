@@ -1,6 +1,7 @@
 import os,tempfile,time,unittest
 from pathlib import Path
-from realism_evidence import NativeLog,valid_evidence
+from realism_evidence import NativeLog,valid_evidence,RealismEvidence
+from unittest.mock import patch
 from telemetry import Store
 PREFIX="[20:00:00.123456] [I] DeckBild Realism native: "
 TIMING="native_gpu_timing samples=15 mean_ms=1.2000 min_ms=0.9000 max_ms=1.5000 correction_only=1"
@@ -26,6 +27,17 @@ class TestRealismEvidence(unittest.TestCase):
             s.ingest({"kind":"graphics","app":292030,"realism":{"state":"gpu_confirmed","samples":15,"min_ms":.9,"mean_ms":1.2,"max_ms":1.5,"log":"private"}})
             r=s.report()["graphics"]["realism_evidence"];self.assertEqual(r["latest"]["state"],"gpu_confirmed");self.assertNotIn("log",r["latest"])
             s.focus(0);self.assertEqual(s.realism_status()["state"],"unknown")
+    def test_dedicated_log_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d);(folder/"OptiScaler.log").write_text(PREFIX+TIMING+"\n")
+            with patch("realism_evidence.inspect_witcher",return_value={"targets":[{"mode":"DX12","folder":d}]}):
+                e=RealismEvidence(folder);self.assertEqual(e.poll(292030)["state"],"unknown")
+                self.assertEqual(e.path,folder/"DeckBildRealism.log")
+                (folder/"DeckBildRealism.log").write_text("")
+                self.assertEqual(e.poll(292030)["state"],"waiting")
+                with e.path.open("a") as f:f.write(PREFIX+TIMING+"\n")
+                self.assertEqual(e.poll(292030)["state"],"gpu_confirmed")
+                self.assertEqual(e.poll(0)["state"],"unknown")
     def test_absence_symlink_and_invalid(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"log";log=NativeLog()

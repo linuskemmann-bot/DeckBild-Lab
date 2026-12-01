@@ -77,7 +77,7 @@ class RealismEvidence:
         if now>=self.next_discovery:
             self.next_discovery=now+30
             targets=inspect_witcher(self.home,include_paths=True).get("targets",[])
-            paths=[Path(x["folder"])/"OptiScaler.log" for x in targets if x.get("mode")=="DX12"]
+            paths=[Path(x["folder"])/"DeckBildRealism.log" for x in targets if x.get("mode")=="DX12"]
             path=paths[0] if len(paths)==1 else None
             if path!=self.path:self.path=path;self.log=NativeLog()
         return self.log.poll(self.path) if self.path else {"state":"unknown"}
