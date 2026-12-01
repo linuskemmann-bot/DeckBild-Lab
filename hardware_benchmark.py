@@ -1,13 +1,13 @@
 """Experimental, explicit standalone Vulkan benchmark supervisor.
 Only the pinned CI-bundled payload is eligible; no download or game injection.
-Child runs as the Decky user, not root. Local results are never auto-uploaded.
+Child runs as the Decky user, not root. Completed reports are queued by the explicit opt-in integration.
 """
 import asyncio, json, os, pwd, re, signal, stat
 from pathlib import Path
 
 class HardwareBenchmark:
-    def __init__(self,root,user):
-        self.root=Path(root);self.user=user;self.task=None;self.process=None
+    def __init__(self,root,user,on_complete=None):
+        self.root=Path(root);self.user=user;self.on_complete=on_complete;self.task=None;self.process=None
         self.state="idle";self.progress="";self.report=None
     def ready(self):
         return all((self.root/n).is_file() and not (self.root/n).is_symlink() for n in ("hardware-compare.py","chain-bench","SHA256SUMS","COMMIT.txt"))
@@ -78,6 +78,7 @@ class HardwareBenchmark:
                 if candidate.get("complete") is not True or candidate.get("software_test") is not False:raise ValueError("not physical result")
                 report=candidate
         if await p.wait()!=0 or report is None:raise ValueError("benchmark failed")
+        if self.on_complete:self.on_complete(report)
         self.report=report
     def export(self):
         return json.dumps(self.report,indent=2,allow_nan=False) if self.report is not None else ""
