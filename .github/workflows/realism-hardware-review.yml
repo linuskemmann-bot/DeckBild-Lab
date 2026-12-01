@@ -1,0 +1,61 @@
+name: Experimental Realism hardware comparison integration
+on:
+  push:
+    branches: [experimental/realism-hardware-compare]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m py_compile main.py hardware_benchmark.py hardware_benchmark_child.py
+          python -m unittest -v test_hardware_benchmark
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+      - name: Fetch exact successful hardware comparison artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/46719130646 | jq -e '.head_sha=="1b708f0cffef7e6580a94d28232eff1c48fffae2" and .conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15525952460/zip > compare.zip
+          echo '818a53bd53da1e005c9ba3fd6f9fd91a82b7f2c2c356093e36ded4503ea591e0  compare.zip' | sha256sum -c
+          python - <<'PY'
+          import zipfile,pathlib,re
+          with zipfile.ZipFile('compare.zip') as z:
+              assert all(re.fullmatch(r'[A-Za-z0-9_.-]+',n) for n in z.namelist())
+              assert z.testzip() is None
+              z.extractall('realism-benchmark')
+          PY
+          cd realism-benchmark
+          sha256sum -c SHA256SUMS
+          test "$(cat COMMIT.txt)" = '1b708f0cffef7e6580a94d28232eff1c48fffae2'
+          chmod u+x chain-bench
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-Realism-Hardware-Review-NOT-INSTALLABLE
+          path: |
+            dist/index.js
+            main.py
+            hardware_benchmark.py
+            hardware_benchmark_child.py
+            realism-benchmark/
+          if-no-files-found: error

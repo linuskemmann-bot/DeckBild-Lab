@@ -1,0 +1,76 @@
+"""Experimental, explicit standalone Vulkan benchmark supervisor.
+Only the pinned CI-bundled payload is eligible; no download or game injection.
+Child runs as the Decky user, not root. Local results are never auto-uploaded.
+"""
+import asyncio, json, os, pwd, re, signal, stat
+from pathlib import Path
+
+class HardwareBenchmark:
+    def __init__(self,root,user):
+        self.root=Path(root);self.user=user;self.task=None;self.process=None
+        self.state="idle";self.progress="";self.report=None
+    def ready(self):
+        return all((self.root/n).is_file() and not (self.root/n).is_symlink() for n in ("hardware-compare.py","chain-bench","SHA256SUMS","COMMIT.txt"))
+    def status(self):
+        return {"state":self.state,"ready":self.ready(),"progress":self.progress,"report_available":self.report is not None}
+    def start(self,confirmed,active):
+        if confirmed is not True or active:return "close_games"
+        if self.task and not self.task.done():return "already_running"
+        if not self.ready():return "package_missing"
+        self.report=None;self.state="running";self.progress="";self.task=asyncio.create_task(self.run())
+        return "started"
+    async def stop(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+            try:await self.task
+            except asyncio.CancelledError:pass
+        if self.state=="running":self.state="cancelled"
+        return self.status()
+    async def terminate(self):
+        p=self.process;self.process=None
+        if p is None:return
+        # The child starts a private session and its benchmark children inherit it.
+        # Kill the group even if the Python supervisor exited first.
+        if p.returncode is None:
+            try:os.killpg(p.pid,signal.SIGTERM)
+            except ProcessLookupError:pass
+            try:await asyncio.wait_for(p.wait(),3)
+            except asyncio.TimeoutError:
+                try:os.killpg(p.pid,signal.SIGKILL)
+                except ProcessLookupError:pass
+                await p.wait()
+    async def run(self):
+        try:
+            if not self.user or self.user=="root":raise ValueError("wrong user")
+            pw=pwd.getpwnam(self.user)
+            if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):raise ValueError("wrong user")
+            kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
+            self.process=await asyncio.create_subprocess_exec(
+                "/usr/bin/python3","-I","-u",str(Path(__file__).resolve().with_name("hardware_benchmark_child.py")),
+                str(self.root),env={"HOME":pw.pw_dir,"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"},
+                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,
+                limit=131072,start_new_session=True,**kwargs)
+            await asyncio.wait_for(self.read_result(),900)
+            self.state="complete" if self.report is not None else "failed"
+        except asyncio.CancelledError:
+            self.state="cancelled";raise
+        except Exception:
+            self.state="failed";self.progress="Messung fehlgeschlagen oder Zeitlimit erreicht."
+        finally:await self.terminate()
+    async def read_result(self):
+        p=self.process;report=None
+        while True:
+            line=await p.stdout.readline()
+            if not line:break
+            if len(line)>120000:raise ValueError("oversized result")
+            s=line.decode("utf-8").strip()
+            if re.fullmatch(r"factor=[24] mode=[a-z0-9_]+ pass=[0-9]+",s):self.progress=s
+            elif s.startswith("report_json="):
+                if report is not None:raise ValueError("duplicate report")
+                candidate=json.loads(s[len("report_json="):])
+                if candidate.get("complete") is not True or candidate.get("software_test") is not False:raise ValueError("not physical result")
+                report=candidate
+        if await p.wait()!=0 or report is None:raise ValueError("benchmark failed")
+        self.report=report
+    def export(self):
+        return json.dumps(self.report,indent=2,allow_nan=False) if self.report is not None else ""

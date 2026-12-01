@@ -9,8 +9,11 @@ function DeviceQR(){return <svg role="img" aria-label="GitHub Geräteanmeldung Q
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
 type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
-type Status = {adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_total?:number|null; sync_other?:number|null; sync_worker_active?:boolean; sync_last_attempt?:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;render_width?:number;render_height?:number;upscale_width?:number;upscale_height?:number;buffers?:Record<string,boolean>;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = {realism_benchmark?:{state:string;ready:boolean;progress:string;report_available:boolean};adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_total?:number|null; sync_other?:number|null; sync_worker_active?:boolean; sync_last_attempt?:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;render_width?:number;render_height?:number;upscale_width?:number;upscale_height?:number;buffers?:Record<string,boolean>;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
+const startRealismBenchmark=callable<[confirmed:boolean],string>("start_realism_benchmark");
+const stopRealismBenchmark=callable<[],unknown>("stop_realism_benchmark");
+const exportRealismBenchmark=callable<[],string>("export_realism_benchmark");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const startMeasurement = callable<[],Status & {adapter_setup:string}>("start_measurement");
 const exportReports = callable<[],string>("export_reports");
@@ -137,6 +140,15 @@ function Content() {
         {metric("GPU-Leistung",fmt(h?.gpu_power_w," W",1))}
         {metric("Akkuleistung",fmt(h?.battery_power_w," W",1))}
         {metric("VRAM / RAM",fmt(h?.vram_used_mib," MiB")+" / "+fmt(h?.ram_used_mib," MiB"))}
+      </PanelSection>
+      <PanelSection title="Realism · Hardwaretest (experimentell)">
+        {info("Alle Spiele vorher schließen. Synthetischer GPU-Test, kein Spieleingriff. Bericht bleibt lokal.")}
+        {metric("Status",({idle:"Bereit",running:"Läuft",complete:"Abgeschlossen",failed:"Fehlgeschlagen",cancelled:"Abgebrochen"} as Record<string,string>)[s?.realism_benchmark?.state??"idle"]??"Unbekannt")}
+        {s?.realism_benchmark?.progress&&info(s.realism_benchmark.progress)}
+        {!s?.realism_benchmark?.ready&&info("Verifiziertes Testpaket fehlt.")}
+        {s?.realism_benchmark?.state==="running"?btn("Hardwaretest abbrechen",()=>void action(async()=>{await stopRealismBenchmark();setS(await status());}),busy):btn("Hardwaretest starten · Spiele geschlossen",()=>void action(async()=>{const r=await startRealismBenchmark(true);if(r!=="started")setError(r==="close_games"?"Bitte alle Spiele schließen.":"Hardwaretest nicht verfügbar.");setS(await status());}),busy||!s?.realism_benchmark?.ready||!!s?.session)}
+        {s?.realism_benchmark?.report_available&&btn("Hardwarebericht kopieren",()=>void action(async()=>{const v=await exportRealismBenchmark();if(!await copy(v))setReport(v);}),busy)}
+        {report&&<PanelSectionRow><div style={{...note,maxHeight:120,overflowY:"auto",userSelect:"text"}}>{report}</div></PanelSectionRow>}
       </PanelSection>
       <PanelSection title="Übertragung">
         {metric("GitHub",connected?(s?.sync_error?"Fehler":s?.sync_verified?"Verbunden · bestätigt":"Verbunden"):"Nur lokal")}

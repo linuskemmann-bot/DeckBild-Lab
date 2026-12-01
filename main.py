@@ -5,6 +5,7 @@ import decky
 # Decky loads main.py dynamically; resolve only our sibling modules.
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
+from hardware_benchmark import HardwareBenchmark
 from adapter_package import package_status
 from launch_plan import plan_launch
 from adapter_discovery import inspect_witcher
@@ -15,6 +16,7 @@ class Plugin:
     async def _main(self):
         self.store=Store(Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'reports')
         self.process=None;self.task=None;self.lock=asyncio.Lock();self.enabled=False
+        self.realism_benchmark=HardwareBenchmark(Path(__file__).resolve().parent/'realism-benchmark',getattr(decky,'DECKY_USER',None))
         self.sync=GitHubSync(Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'private-upload.json')
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
@@ -193,8 +195,14 @@ class Plugin:
         except Exception:
             state='unavailable'
         return dict(await self.status(),adapter_setup=state)
+    async def start_realism_benchmark(self,confirmed:bool):
+        return self.realism_benchmark.start(confirmed,bool(self.store.active))
+    async def stop_realism_benchmark(self):
+        return await self.realism_benchmark.stop()
+    async def export_realism_benchmark(self):
+        return self.realism_benchmark.export()
     async def status(self):
-        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_total':getattr(self,'sync_total',None),'sync_other':getattr(self,'sync_other',None),'sync_worker_active':bool(getattr(self,'sync_task',None) and not self.sync_task.done()),'sync_last_attempt':getattr(self,'sync_last_attempt',None),'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
+        return {'realism_benchmark':self.realism_benchmark.status(),'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_total':getattr(self,'sync_total',None),'sync_other':getattr(self,'sync_other',None),'sync_worker_active':bool(getattr(self,'sync_task',None) and not self.sync_task.done()),'sync_last_attempt':getattr(self,'sync_last_attempt',None),'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
     def capture_enabled(self):
         try:return json.loads(self.capture_pref.read_text()) is True
         except (OSError,ValueError):return False
@@ -279,6 +287,7 @@ class Plugin:
     async def export_reports(self):
         self.store.checkpoint();return self.store.export()
     async def _unload(self):
+        if hasattr(self,'realism_benchmark'):await self.realism_benchmark.stop()
         if hasattr(self,'lock'):await self.set_recording(False,persist=False)
         if hasattr(self,'sync_lock'):
             self.closing=True
