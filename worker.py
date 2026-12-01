@@ -19,7 +19,7 @@ def main():
         nonlocal capture_proc,capture_dir
         if capture_proc:
             if capture_proc.poll() is None:
-                try:os.killpg(capture_proc.pid,signal.SIGKILL)
+                try:capture_proc.kill()
                 except ProcessLookupError:pass
             capture_proc.communicate();capture_proc=None
         if capture_dir:capture_dir.cleanup();capture_dir=None
@@ -65,7 +65,7 @@ def main():
                             if runtime.stat().st_uid!=os.getuid() or runtime.stat().st_mode&0o077:raise OSError()
                             capture_dir=tempfile.TemporaryDirectory(prefix='deckbild-lab-',dir=runtime)
                             capture_app=app;capture_deadline=now+18
-                            capture_proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name('graphics.py')),str(app),capture_dir.name],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True)
+                            capture_proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name('graphics.py')),str(app),capture_dir.name],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
                         except OSError:
                             cleanup_capture();emit(kind='graphics_error',app=app,code='capture_runtime_unavailable')
             if capture_proc:

@@ -5,6 +5,7 @@ import decky
 # Decky loads main.py dynamically; resolve only our sibling modules.
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
+from worker_lifecycle import start_worker,stop_worker
 from hardware_benchmark import HardwareBenchmark
 from benchmark_upload import BenchmarkOutbox
 from adapter_package import package_status
@@ -117,7 +118,7 @@ class Plugin:
     async def _collect(self):
         try:
             while self.enabled:
-                self.process=await asyncio.create_subprocess_exec('/usr/bin/python3','-u',str(Path(__file__).with_name('worker.py')),str(self.capture_pref),str(self.bridge),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=131072)
+                self.process=await start_worker('/usr/bin/python3','-u',str(Path(__file__).with_name('worker.py')),str(self.capture_pref),str(self.bridge),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=131072)
                 try:
                     while self.enabled:
                         try:line=await asyncio.wait_for(self.process.stdout.readline(),timeout=20)
@@ -162,14 +163,8 @@ class Plugin:
             pass
     async def _terminate(self):
         p=self.process;self.process=None
-        if p and p.returncode is None:
-            try:p.terminate()
-            except ProcessLookupError:pass
-            try:await asyncio.wait_for(p.wait(),2)
-            except asyncio.TimeoutError:
-                try:p.kill()
-                except ProcessLookupError:pass
-                await p.wait()
+        await stop_worker(p)
+
     async def set_recording(self,enabled:bool,persist=True):
         if not isinstance(enabled,bool):raise ValueError('boolean required')
         async with self.lock:

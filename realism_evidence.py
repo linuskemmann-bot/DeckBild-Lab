@@ -10,7 +10,7 @@ PREFIX=re.compile(r"^(?:\[\d{2}:\d{2}:\d{2}\.\d+\] \[I\] |\d{2}:\d{2}:\d{2}\.\d+
 TIMING=re.compile(r"native_gpu_timing samples=([1-9][0-9]{0,8}) mean_ms=([0-9]+\.[0-9]+) min_ms=([0-9]+\.[0-9]+) max_ms=([0-9]+\.[0-9]+) correction_only=1")
 SUBMITTED=re.compile(r"native_preview=submitted(?: model=(?:confirmed_auto|axial_sdr))? color_only=1")
 STATES={"unknown","waiting","submitted","gpu_confirmed","stopped","stale","blocked"}
-REASONS={"authorization","effect_not_authorized","queue_changed","owner_mismatch","present_flags","guard_stopped","warmup","queue_interface","output_stopped","color_not_observed","color_unsupported","swapchain_interface","swapchain_description","backbuffer_unsupported","device_mismatch","model_unavailable","timing_unavailable","submission_failed","allocation_failed","present1_unsupported","not_attempted"}
+REASONS={"low_memory","gpu_busy","authorization","effect_not_authorized","queue_changed","owner_mismatch","present_flags","guard_stopped","warmup","queue_interface","output_stopped","color_not_observed","color_unsupported","swapchain_interface","swapchain_description","backbuffer_unsupported","device_mismatch","model_unavailable","timing_unavailable","submission_failed","allocation_failed","present1_unsupported","not_attempted"}
 HISTORICAL={"startup","swapchain","color","submitted","completed","stopped","blocked"}
 PROBE=re.compile(r"^(?:\[\d{2}:\d{2}:\d{2}\.\d+\] \[I\] |\d{2}:\d{2}:\d{2}\.\d+\tI\t)(?:[A-Za-z_][A-Za-z0-9_:<>() .-]{0,159} )?DeckBild Realism native probe: DXGI-only stage=2$")
 def historical_marker(line):
@@ -22,7 +22,7 @@ def historical_marker(line):
     msg=m[1]
     if TIMING.fullmatch(msg):return "completed"
     if SUBMITTED.fullmatch(msg):return "submitted"
-    if msg in ("native_preview=stopped","native_preview=stopped reason=gpu_budget"):return "stopped"
+    if msg in ("native_preview=stopped","native_preview=stopped reason=gpu_budget","native_preview=stopped reason=low_memory"):return "stopped"
     if msg=="native_swapchain wrapped=1":return "swapchain"
     if re.fullmatch(r"native_color observed=1 value=[0-9]{1,10}",msg):return "color"
     if msg.startswith("native_status reason=") and msg.split("=",1)[1] in REASONS:return "blocked"
@@ -35,7 +35,7 @@ def valid_evidence(value):
         n=value.get("samples");nums=[value.get(k) for k in ("min_ms","mean_ms","max_ms")]
         if type(n) is not int or not 1<=n<=100000000 or any(type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=10000 for v in nums) or nums!=sorted(nums) or nums[1]<=0:return {"state":"unknown"}
         out.update(samples=n,min_ms=nums[0],mean_ms=nums[1],max_ms=nums[2])
-    if state=="stopped" and value.get("reason")=="gpu_budget":out["reason"]="gpu_budget"
+    if state=="stopped" and value.get("reason") in ("gpu_budget","low_memory"):out["reason"]=value["reason"]
     if state=="blocked" and isinstance(value.get("reason"),str) and value["reason"] in REASONS:out["reason"]=value["reason"]
     if isinstance(value.get("historical"),str) and value["historical"] in HISTORICAL:out["historical"]=value["historical"]
     return out
@@ -50,9 +50,10 @@ class NativeLog:
         except UnicodeError:return
         if not m:return
         msg=m[1]
-        if msg in ("native_preview=stopped","native_preview=stopped reason=gpu_budget"):
+        if msg in ("native_preview=stopped","native_preview=stopped reason=gpu_budget","native_preview=stopped reason=low_memory"):
             self.value={"state":"stopped"}
             if msg.endswith("gpu_budget"):self.value["reason"]="gpu_budget"
+            if msg.endswith("low_memory"):self.value["reason"]="low_memory"
             self.last=now;return
         if self.value["state"]=="stopped":return
         if msg.startswith("native_status reason=") and msg.split("=",1)[1] in REASONS:
