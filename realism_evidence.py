@@ -59,7 +59,7 @@ class NativeLog:
         except UnicodeError:return
         if not m:
             try:
-                if PROBE.fullmatch(line.decode("utf-8").rstrip("\\r")):self.value={"state":"waiting","route":"native"};self.last=None
+                if PROBE.fullmatch(line.decode("utf-8").rstrip("\r")):self.value={"state":"waiting","route":"native"};self.last=None
             except UnicodeError:pass
             return
         route,msg=m.groups()

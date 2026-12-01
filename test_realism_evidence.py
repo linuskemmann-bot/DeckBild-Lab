@@ -58,6 +58,16 @@ class TestRealismEvidence(unittest.TestCase):
             self.assertEqual(log.poll(p,now=6)["state"],"waiting")
             append(TIMING.replace("native_","managed_"))
             self.assertEqual(log.poll(p,now=7)["state"],"gpu_confirmed")
+    def test_native_crlf_startup_clears_previous_stop(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"DeckBildRealism.log";p.write_bytes(b"")
+            log=NativeLog();log.poll(p,now=0)
+            with p.open("ab") as f:f.write((PREFIX+"native_preview=stopped reason=low_memory\r\n").encode())
+            self.assertEqual(log.poll(p,now=1)["state"],"stopped")
+            with p.open("ab") as f:f.write(b"[20:00:00.123456] [I] DeckBild Realism native probe: DXGI-only stage=2\r\n")
+            self.assertEqual(log.poll(p,now=2)["state"],"waiting")
+            with p.open("ab") as f:f.write((PREFIX+TIMING+"\r\n").encode())
+            self.assertEqual(log.poll(p,now=3)["state"],"gpu_confirmed")
     def test_sanitized_and_no_stale_success(self):
         self.assertEqual(valid_evidence({"state":"gpu_confirmed","samples":1,"min_ms":2,"mean_ms":1,"max_ms":3})["state"],"unknown")
         with tempfile.TemporaryDirectory() as d:
