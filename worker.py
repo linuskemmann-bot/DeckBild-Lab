@@ -5,12 +5,14 @@ from gamescope_metrics import GamescopeMetricsReader
 from hardware import Hardware
 from graphics import GraphicsReader
 from render_bridge import read_packet
+from realism_evidence import RealismEvidence
 
 def emit(**data):
     print(json.dumps(data,allow_nan=False,separators=(',',':')),flush=True)
 
 def main():
     reader=None; app=0; check=0.; samples=[]; deadline=time.monotonic()+2; last_error=0.
+    realism=RealismEvidence(Path.home())
     hw=Hardware();next_hw=0.;next_refresh=0.;next_graphics=0.;next_capture=time.monotonic()+120
     pref=Path(sys.argv[1]);bridge=Path(sys.argv[2]);capture_proc=None;capture_dir=None;capture_app=0;capture_deadline=0.
     def cleanup_capture():
@@ -36,6 +38,7 @@ def main():
                     cleanup_capture()
                     if reader: reader.close();reader=None
                     app=focused
+                    realism=RealismEvidence(Path.home())
                     emit(kind='focus',app=app)
                 if app and reader is None:
                     try:
@@ -54,7 +57,7 @@ def main():
                 if not capture_enabled:cleanup_capture()
                 if app:
                     packet=read_packet(bridge,app)
-                    emit(kind='graphics',app=app,display=reader.display_info if reader else {},bridge=packet)
+                    emit(kind='graphics',app=app,display=reader.display_info if reader else {},bridge=packet,realism=realism.poll(app))
                     if capture_enabled and capture_proc is None and now>=next_capture:
                         next_capture=now+120
                         runtime=Path('/run/user')/str(os.getuid())

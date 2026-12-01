@@ -3,19 +3,20 @@ import json,math,time,uuid,os
 from pathlib import Path
 from collections import deque
 from hardware import safe_metrics
+from realism_evidence import valid_evidence
 LIMIT=100
 class Store:
     def __init__(self,path):
         self.path=Path(path);self.path.mkdir(mode=0o700,parents=True,exist_ok=True)
-        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None
+        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None
     def focus(self,app):
         if not isinstance(app,int) or isinstance(app,bool) or not 0<=app<=0xffffffff: return
         if app==769:app=0
         if self.active and self.active['app_id']==app:return
         self.finish('focus_changed')
         if app:
-            self.active={'schema':3,'session_id':uuid.uuid4().hex,'app_id':app,'mode':'baseline_no_effect','start_unix':int(time.time()),'sample_count':0,'sum_ms':0.,'max_ms':0.,'over_33ms':0,'over_50ms':0,'histogram_ms':[0]*1001,'status':'recording'}
-            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None
+            self.active={'schema':3,'session_id':uuid.uuid4().hex,'app_id':app,'mode':'effect_unverified','start_unix':int(time.time()),'sample_count':0,'sum_ms':0.,'max_ms':0.,'over_33ms':0,'over_50ms':0,'histogram_ms':[0]*1001,'status':'recording'}
+            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None
     def ingest(self,data):
         if not isinstance(data,dict):return
         kind=data.get('kind')
@@ -26,6 +27,10 @@ class Store:
         if time.monotonic()-self.started>=600:
             app=self.active['app_id'];self.finish('interval_complete');self.focus(app)
         if kind=='graphics':
+            if self.active['app_id']==292030:
+                self.realism=valid_evidence(data.get('realism'));self.realism_last=time.monotonic()
+                state=self.realism['state'];self.realism_counts[state]=self.realism_counts.get(state,0)+1
+                if state=='gpu_confirmed':self.realism_latest_gpu=dict(self.realism)
             display=data.get('display')
             if isinstance(display,dict) and display:self.display=display
             packet=data.get('bridge')
@@ -75,6 +80,9 @@ class Store:
             self.markers.append({'offset_s':int(time.monotonic()-self.started),'kind':kind})
             self.checkpoint();return True
         return False
+    def realism_status(self):
+        if self.realism_last is None or time.monotonic()-self.realism_last>15:return {'state':'unknown'}
+        return dict(self.realism)
     def graphics_status(self):
         age=max(0,int(time.monotonic()-self.bridge_last)) if self.bridge_last is not None else None
         state='live' if age is not None and age<20 else 'stale' if age is not None else 'waiting' if self.active else 'idle'
@@ -94,7 +102,9 @@ class Store:
         out['windows']=[{'offset_s':w['offset_s'],'n':w['n'],'mean_ms':round(w['sum_ms']/w['n'],3) if w['n'] else None,'over50':w['over50'],'hardware':{k:round(v[1]/v[0],3) for k,v in w['hw'].items()}} for w in [*self.windows,*([self.window] if self.window else [])]]
         out['markers']=list(self.markers)
         out['graphics']={k:v for k,v in {'display':self.display,'image_samples':list(self.images),'adapter_samples':list(self.bridge_samples),'capture_error':self.graphics_error,'resource_catalog':self.resource_catalog,'resource_catalog_dropped':self.catalog_dropped}.items() if v}
-        out['source']='gamescope_app_performance_stats';out['limits']='presentation samples; not proven native FPS or complete per-frame capture; no shader active'
+        if self.realism_counts:
+            out['graphics']['realism_evidence']={'source':'native_host_log_unverified','poll_counts':dict(self.realism_counts),'latest':self.realism_status(),'latest_gpu_timing':self.realism_latest_gpu}
+        out['source']='gamescope_app_performance_stats';out['limits']='presentation samples; not proven native FPS or complete per-frame capture; Realism activity requires separate host evidence'
         return out
     def checkpoint(self):
         report=self.report()
@@ -108,7 +118,7 @@ class Store:
     def finish(self,reason):
         if self.active:
             self.active['status']=reason;self.checkpoint();self.saved+=1;self.active=None
-        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None
+        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None
     def export(self,limit=20):
         records=[]
         for file in sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)[:max(1,min(100,limit))]:

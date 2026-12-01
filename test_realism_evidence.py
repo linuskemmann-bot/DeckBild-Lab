@@ -1,0 +1,33 @@
+import os,tempfile,time,unittest
+from pathlib import Path
+from realism_evidence import NativeLog,valid_evidence
+from telemetry import Store
+PREFIX="[20:00:00.123456] [I] DeckBild Realism native: "
+TIMING="native_gpu_timing samples=15 mean_ms=1.2000 min_ms=0.9000 max_ms=1.5000 correction_only=1"
+class TestRealismEvidence(unittest.TestCase):
+    def test_only_new_completed_and_stopped(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"OptiScaler.log";p.write_text(PREFIX+TIMING+"\n")
+            log=NativeLog();self.assertEqual(log.poll(p,now=0)["state"],"waiting")
+            def append(s):
+                with p.open("a") as f:f.write(PREFIX+s+"\n")
+            append("native_preview=submitted model=confirmed_auto color_only=1")
+            self.assertEqual(log.poll(p,now=1)["state"],"submitted")
+            append(TIMING);self.assertEqual(log.poll(p,now=2)["mean_ms"],1.2)
+            self.assertEqual(log.poll(p,now=18)["state"],"stale")
+            append("native_preview=stopped reason=gpu_budget");self.assertEqual(log.poll(p,now=19),{"state":"stopped","reason":"gpu_budget"})
+            append(TIMING);self.assertEqual(log.poll(p,now=20)["state"],"stopped")
+            p.rename(Path(d)/"old");p.write_text(PREFIX+TIMING+"\n")
+            self.assertEqual(log.poll(p,now=21)["state"],"waiting")
+    def test_sanitized_and_no_stale_success(self):
+        self.assertEqual(valid_evidence({"state":"gpu_confirmed","samples":1,"min_ms":2,"mean_ms":1,"max_ms":3})["state"],"unknown")
+        with tempfile.TemporaryDirectory() as d:
+            s=Store(Path(d));s.focus(292030)
+            s.ingest({"kind":"graphics","app":292030,"realism":{"state":"gpu_confirmed","samples":15,"min_ms":.9,"mean_ms":1.2,"max_ms":1.5,"log":"private"}})
+            r=s.report()["graphics"]["realism_evidence"];self.assertEqual(r["latest"]["state"],"gpu_confirmed");self.assertNotIn("log",r["latest"])
+            s.focus(0);self.assertEqual(s.realism_status()["state"],"unknown")
+    def test_absence_symlink_and_invalid(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"log";log=NativeLog()
+            self.assertEqual(log.poll(p)["state"],"unknown")
+            p.symlink_to("/etc/passwd");self.assertEqual(log.poll(p)["state"],"unknown")

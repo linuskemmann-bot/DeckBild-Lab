@@ -46,7 +46,7 @@ jobs:
           python-version: '3.11'
       - run: |
           python -m py_compile main.py hardware_benchmark.py hardware_benchmark_child.py
-          python -m unittest -v test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup
+          python -m unittest -v test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -83,43 +83,21 @@ jobs:
       - name: Assemble complete opt-in test ZIP
         run: |
           mkdir -p 'review/DeckBild Lab/dist'
-          cp main.py launch_plan.py adapter_package.py adapter_discovery.py adapter_install.py optiscaler_setup.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py hardware_benchmark.py hardware_benchmark_child.py benchmark_upload.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'review/DeckBild Lab/'
+          cp main.py launch_plan.py adapter_package.py adapter_discovery.py adapter_install.py optiscaler_setup.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py hardware_benchmark.py hardware_benchmark_child.py benchmark_upload.py realism_evidence.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'review/DeckBild Lab/'
           cp -r adapter realism-benchmark 'review/DeckBild Lab/'
           cp dist/index.js 'review/DeckBild Lab/dist/'
           git rev-parse HEAD > 'review/DeckBild Lab/COMMIT.txt'
           python -c "from adapter_package import package_status; assert package_status('review/DeckBild Lab') == 'bundled'"
           cd review
-          zip -qr DeckBild-Lab-0.4.14.zip 'DeckBild Lab'
-          unzip -t DeckBild-Lab-0.4.14.zip
-          unzip -Z1 DeckBild-Lab-0.4.14.zip | grep -Fx 'DeckBild Lab/realism-benchmark/chain-bench'
-          unzip -Z1 DeckBild-Lab-0.4.14.zip | grep -Fx 'DeckBild Lab/hardware_benchmark_child.py'
-          sha256sum DeckBild-Lab-0.4.14.zip > SHA256SUMS
+          zip -qr DeckBild-Lab-0.4.15.zip 'DeckBild Lab'
+          unzip -t DeckBild-Lab-0.4.15.zip
+          unzip -Z1 DeckBild-Lab-0.4.15.zip | grep -Fx 'DeckBild Lab/realism-benchmark/chain-bench'
+          unzip -Z1 DeckBild-Lab-0.4.15.zip | grep -Fx 'DeckBild Lab/hardware_benchmark_child.py'
+          sha256sum DeckBild-Lab-0.4.15.zip > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: Lab-Realism-Hardware-Full-Review
           path: |
-            review/DeckBild-Lab-0.4.14.zip
+            review/DeckBild-Lab-0.4.15.zip
             review/SHA256SUMS
           if-no-files-found: error
-  publish_test:
-    needs: review
-    if: github.ref == 'refs/heads/experimental/realism-hardware-compare'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Lab-Realism-Hardware-Full-Review
-          path: release
-      - name: Publish explicitly authorized non-latest prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          cd release
-          sha256sum -c SHA256SUMS
-          if gh release view v0.4.14 >/dev/null 2>&1; then
-            echo 'Existing release; refusing overwrite'; exit 1
-          fi
-          gh release create v0.4.14 DeckBild-Lab-0.4.14.zip SHA256SUMS --target "$GITHUB_SHA" --prerelease --latest=false --title 'DeckBild Lab 0.4.14 - opt-in Realism hardware test' --notes 'Experimental test update. Replaces Lab only. Close all games and start Realism Hardwaretest in Game Mode. Completed synthetic numeric reports upload automatically to the existing private DeckBild-Lab-Data connection; without connection they remain queued locally. No screenshots, raw logs or credentials. Stable v0.4.13 remains available. Physical Steam Deck compatibility not yet verified.'
