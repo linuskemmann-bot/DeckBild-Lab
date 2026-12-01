@@ -8,7 +8,7 @@ LIMIT=100
 class Store:
     def __init__(self,path):
         self.path=Path(path);self.path.mkdir(mode=0o700,parents=True,exist_ok=True)
-        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None
+        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None;self.realism_reasons={}
     def focus(self,app):
         if not isinstance(app,int) or isinstance(app,bool) or not 0<=app<=0xffffffff: return
         if app==769:app=0
@@ -16,7 +16,7 @@ class Store:
         self.finish('focus_changed')
         if app:
             self.active={'schema':3,'session_id':uuid.uuid4().hex,'app_id':app,'mode':'effect_unverified','start_unix':int(time.time()),'sample_count':0,'sum_ms':0.,'max_ms':0.,'over_33ms':0,'over_50ms':0,'histogram_ms':[0]*1001,'status':'recording'}
-            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None
+            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None;self.realism_reasons={}
     def ingest(self,data):
         if not isinstance(data,dict):return
         kind=data.get('kind')
@@ -118,7 +118,7 @@ class Store:
     def finish(self,reason):
         if self.active:
             self.active['status']=reason;self.checkpoint();self.saved+=1;self.active=None
-        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None
+        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0;self.bridge_last=None;self.realism={'state':'unknown'};self.realism_last=None;self.realism_counts={};self.realism_latest_gpu=None;self.realism_reasons={}
     def export(self,limit=20):
         records=[]
         for file in sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)[:max(1,min(100,limit))]:

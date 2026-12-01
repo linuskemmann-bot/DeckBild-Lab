@@ -16,10 +16,19 @@ class TestRealismEvidence(unittest.TestCase):
             self.assertEqual(log.poll(p,now=1)["state"],"submitted")
             append(TIMING);self.assertEqual(log.poll(p,now=2)["mean_ms"],1.2)
             self.assertEqual(log.poll(p,now=18)["state"],"stale")
-            append("native_preview=stopped reason=gpu_budget");self.assertEqual(log.poll(p,now=19),{"state":"stopped","reason":"gpu_budget"})
+            append("native_preview=stopped reason=gpu_budget");self.assertEqual(log.poll(p,now=19),{"state":"stopped","reason":"gpu_budget","historical":"completed"})
             append(TIMING);self.assertEqual(log.poll(p,now=20)["state"],"stopped")
             p.rename(Path(d)/"old");p.write_text(PREFIX+TIMING+"\n")
             self.assertEqual(log.poll(p,now=21)["state"],"waiting")
+    def test_historical_and_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"DeckBildRealism.log";p.write_text(PREFIX+"native_preview=stopped reason=gpu_budget\n")
+            log=NativeLog();self.assertEqual(log.poll(p,now=0),{"state":"waiting","historical":"stopped"})
+            with p.open("a") as f:f.write(PREFIX+"native_status reason=color_not_observed\n")
+            self.assertEqual(log.poll(p,now=1),{"state":"blocked","reason":"color_not_observed","historical":"stopped"})
+            self.assertEqual(log.poll(p,now=17)["state"],"stale")
+            self.assertEqual(valid_evidence({"state":"blocked","reason":"private/path","historical":"private/path"}),{"state":"blocked"})
+            self.assertEqual(valid_evidence({"state":[]}),{"state":"unknown"})
     def test_sanitized_and_no_stale_success(self):
         self.assertEqual(valid_evidence({"state":"gpu_confirmed","samples":1,"min_ms":2,"mean_ms":1,"max_ms":3})["state"],"unknown")
         with tempfile.TemporaryDirectory() as d:
