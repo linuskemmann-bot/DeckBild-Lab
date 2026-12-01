@@ -1,0 +1,32 @@
+name: Promote verified Lab 0.4.14 to regular release
+on:
+  push:
+    branches: [release/promote-lab-0.4.14]
+    paths: ['.github/workflows/promote-lab-0.4.14.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/release/promote-lab-0.4.14'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify existing release, promote without replacing assets, verify latest
+        run: |
+          set -euo pipefail
+          verify() {
+            gh api "repos/$GH_REPO/releases/tags/v0.4.14" | jq -e '
+              .id==465269560 and .tag_name=="v0.4.14" and .draft==false
+              and .target_commitish=="755d84b40c03ce5fc4314a10e6dc6663d8c0203c"
+              and (.assets | length==2)
+              and any(.assets[]; .name=="DeckBild-Lab-0.4.14.zip" and .size==646033 and .digest=="sha256:107a909541bb23e4d6b52e8e1a75d6594562b7a6a17f3dbce1fbca64ddd32d88")
+              and any(.assets[]; .name=="SHA256SUMS" and .digest=="sha256:2531485b835542fd4695624460fa7c985650c4760206b1ec7d03e83ffae342fc")'
+          }
+          verify
+          gh api --method PATCH "repos/$GH_REPO/releases/465269560" -F prerelease=false -f make_latest=true | jq -e '.tag_name=="v0.4.14" and .prerelease==false'
+          verify
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.14" and .prerelease==false and .draft==false'
