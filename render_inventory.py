@@ -153,14 +153,14 @@ class Profiler:
             for k,v in row["memory_kib"].items():mem[k]=max(mem.get(k,0),v)
         drm={"status":"observed","clients":len(clients),"engine_keys":sorted(engines),"memory_max_kib":mem,"interval_ms":None,"engine_busy_ms":{}}
         prev=self.previous
-        if prev and prev[0]==identity and set(prev[2])==set(clients) and 0<now-prev[1]<=3600*10**9:
+        if prev and prev[0]==identity and 0<now-prev[1]<=3600*10**9:
             sums={};coverage={}
             for key in engines:
                 # A client without a reported engine counter is not a zero.
                 # Preserve the count of eligible contributors, and never
                 # bridge a reset/disappearance or a counter that became visible.
                 deltas=[]
-                for c in clients:
+                for c in clients.keys() & prev[2].keys():
                     before=prev[2][c]["engine_ns"].get(key)
                     after=clients[c]["engine_ns"].get(key)
                     if before is not None and after is not None and after>=before:
