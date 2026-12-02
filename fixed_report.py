@@ -159,7 +159,7 @@ def render_inputs(data):
     return result
 def gameplay(data):
     fields=("duration_s","segments","segments_total","performance_status","observation_status","observation")
-    keys(data,(*fields,"render_inputs") if "render_inputs" in data else fields)
+    keys(data,(*fields,*(k for k in ("render_inputs","native_render_evidence") if k in data)))
     integer(data["duration_s"],0,3600);integer(data["segments_total"],0,100)
     require(type(data["segments"]) is list and len(data["segments"])<=20 and len(data["segments"])<=data["segments_total"])
     for p in data["segments"]:check_performance(p)
@@ -168,6 +168,10 @@ def gameplay(data):
     else:require(data["observation_status"]=="missing")
     require((data["performance_status"]!="missing")==bool(any(p["sample_count"] for p in data["segments"])))
     if "render_inputs" in data:require(data["render_inputs"]==render_inputs(data))
+    if "native_render_evidence" in data:
+        from native_render_evidence import canonical as canonical_native
+        evidence=data["native_render_evidence"];require(type(evidence) is dict)
+        canonical_native(evidence,evidence.get("run_id"))
     return data
 def canonical(report):
     keys(report,("schema","run_id","started_unix","finished_unix","stages","runtime_approved","execution","summary"))
@@ -183,6 +187,9 @@ def canonical(report):
         require((row["status"]=="passed")== (row["reason"]=="ok"))
         data=row["data"]
         if data is not None:data=validators[name](data)
+        if name=="gameplay" and data is not None and "native_render_evidence" in data:
+            from native_render_evidence import canonical as canonical_native
+            canonical_native(data["native_render_evidence"],report["run_id"])
         if row["status"]=="passed":
             require(data is not None)
             if name=="fsr":require(data["status"]=="passed" and data.get("timing",{}).get("status")=="passed")
