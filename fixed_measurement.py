@@ -215,7 +215,7 @@ class FixedMeasurement:
                 return {"error":"save_failed"}
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.35","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
+                data={"lab_version":"0.4.36","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
@@ -324,6 +324,25 @@ class FixedMeasurement:
             return canonical(json.loads(out))
         except (OSError,ValueError,TypeError,KeyError,asyncio.TimeoutError):return empty()
         finally:await stop_worker(p)
+    async def material_inventory_receipt(self):
+        import pwd
+        from material_inventory import empty,canonical
+        p=None
+        try:
+            account=pwd.getpwnam(self.user) if self.user else pwd.getpwuid(os.geteuid())
+            if not account.pw_uid or os.geteuid() not in (0,account.pw_uid):return empty()
+            kwargs={}
+            if os.geteuid()==0:
+                kwargs=dict(user=account.pw_uid,group=account.pw_gid,extra_groups=[])
+            p=await start_worker("/usr/bin/python3","-E","-s",str(Path(__file__).resolve().with_name("material_inventory.py")),
+                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,
+                env={"HOME":account.pw_dir,"PATH":"/usr/bin:/bin","LANG":"C"},**kwargs)
+            out,_=await asyncio.wait_for(p.communicate(),18)
+            if p.returncode!=0 or len(out)>128*1024:return empty()
+            return canonical(json.loads(out))
+        except asyncio.TimeoutError:return empty("timeout")
+        except (OSError,ValueError,TypeError,KeyError):return empty()
+        finally:await stop_worker(p)
     async def native_route(self):
         import pwd
         from native_route import evidence
@@ -390,10 +409,18 @@ class FixedMeasurement:
         # Unique absent capture preference in the dedicated run directory.
         self.process=None
         worker=asyncio.create_task(self.collector())
+        material_task=None
         first=time.monotonic() if self.live_start else None;deadline=time.monotonic()+(1800 if self.live_start else 900);ended=False
         native_attempts=0;native_next=0
         try:
+            # Run the low-priority index reader alongside, never before, frame collection.
+            if self.report["stages"]["environment"].get("data",{}).get("requested_profile",{}).get("scale")=="stock":
+                material_task=asyncio.create_task(self.material_inventory_receipt())
             while time.monotonic()<deadline and not self.stop_requested:
+                if material_task is not None and material_task.done():
+                    result=await material_task;material_task=None
+                    row=self.report["stages"]["environment"];data={**row["data"],"material_inventory":result}
+                    self.slot("environment",row["status"],row["reason"],data)
                 if attached:
                     try:p=await self.bridge.request(run,"probe")
                     except (ValueError,OSError,asyncio.TimeoutError) as e:
@@ -414,6 +441,16 @@ class FixedMeasurement:
                 await asyncio.sleep(2)
         except (ValueError,OSError,asyncio.TimeoutError) as e:observation_error=observer_reason(e)
         finally:
+            if material_task is not None:
+                from material_inventory import empty
+                if material_task.done():result=await material_task
+                else:
+                    material_task.cancel()
+                    try:await material_task
+                    except asyncio.CancelledError:pass
+                    result=empty("timeout")
+                row=self.report["stages"]["environment"];data={**row["data"],"material_inventory":result}
+                self.slot("environment",row["status"],row["reason"],data)
             if first is not None:self.elapsed=max(self.elapsed,min(3600,int(time.monotonic()-first)))
             await self.drain_collector(worker)
             if self.stop_requested and not ended and self.report["stages"]["environment"].get("data",{}).get("requested_profile",{}).get("scale")=="stock":
