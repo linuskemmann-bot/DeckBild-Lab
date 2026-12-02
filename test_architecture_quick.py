@@ -1,6 +1,7 @@
 import hashlib,json,os,tempfile,unittest
 from pathlib import Path
-from hardware_benchmark_child import ARCH_MODELS,ARCH_ORDER,ARCH_FILES,ARCH_COMMIT,ARCH_STAGES,stage_architecture,canonical_architecture
+from hardware_benchmark_child import ARCH_MODELS,ARCH_ORDER,ARCH_FILES,ARCH_COMMIT,ARCH_STAGES,ARCH_HASHES,stage_architecture,canonical_architecture
+from unittest.mock import patch
 from benchmark_upload import canonical,encode
 from hardware_benchmark import HardwareBenchmark
 
@@ -10,7 +11,7 @@ def fixture():
         w,d,f,p=ARCH_MODELS[n]
         v={"width":w,"depth":d,"factor":f,"parameters":p,"full":[1280,800],"vendor_id":4098,"device_id":5173,"device_type":1,"hardware_mode":True,"enabled":True,"samples":20,"owned_buffer_image_allocation_bytes":12000000}
         for s in ARCH_STAGES:v[s]={"median_ms":.2,"p95_ms":.4}
-        rows.append({"model":n,"model_sha256":hashlib.sha256(n.encode()).hexdigest(),"metrics":v,"private_path":"/home/deck"})
+        rows.append({"model":n,"model_sha256":ARCH_HASHES[n],"metrics":v,"private_path":"/home/deck"})
     return {"schema":2,"commit":ARCH_COMMIT,"started_utc":"2026-12-02T09:00:00+00:00","kernel":"7.2.7-valve","software_test":False,"complete":True,"runs":rows,"token":"not-uploaded"}
 
 class TestQuick(unittest.TestCase):
@@ -46,6 +47,11 @@ class TestQuick(unittest.TestCase):
                 (src/n).write_bytes(data);rows.append(hashlib.sha256(data).hexdigest()+"  "+n)
             (src/"SHA256SUMS").write_text("\n".join(rows)+"\n")
             self.assertTrue(HardwareBenchmark(src,"deck").ready())
-            stage_architecture(src,root/"out");self.assertEqual((root/"out"/"factorial-bench").stat().st_mode&0o777,0o700)
-            (src/"w32_f2.f32").write_bytes(b"bad")
-            with self.assertRaises(ValueError):stage_architecture(src,root/"bad")
+            # Test fixture contains zero weights, not the frozen production hashes.
+            # Unpatched verification must reject the otherwise internally valid fixture.
+            with self.assertRaises(ValueError):stage_architecture(src,root/"unapproved")
+            fake={n:hashlib.sha256(bytes(v[3]*4)).hexdigest() for n,v in ARCH_MODELS.items()}
+            with patch.dict(ARCH_HASHES,fake,clear=True):
+                stage_architecture(src,root/"out");self.assertEqual((root/"out"/"factorial-bench").stat().st_mode&0o777,0o700)
+                (src/"w32_f2.f32").write_bytes(b"bad")
+                with self.assertRaises(ValueError):stage_architecture(src,root/"bad")

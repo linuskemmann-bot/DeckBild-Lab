@@ -48,6 +48,7 @@ def stage_bundle(source,dest):
 # Versioned, fixed shortlist. No paths or commands supplied by the UI.
 ARCH_COMMIT="711105a313d8aa64fdcb9d4de0ba45b2cf1b57e2"
 ARCH_MODELS={"previous388":(12,1,2,388),"w12_f2":(12,1,2,388),"w32_f2":(32,2,2,2084),"w32_f4":(32,2,4,2084)}
+ARCH_HASHES={"previous388":"639ca9b26261cfb9b8f6e24f9f4154f39490c93ef364b81ace1df2ac5088e5ca","w12_f2":"5719d697ae015d1ad82398e703594028165d2954b43a9361b2d91722190ba846","w32_f2":"d6d2bc8b5ca8a28f0eafbee9501eb86655b8bef7c4de6f39240377ba0466d0d9","w32_f4":"e920df2f5a2f5dd3e6dbff210561414b53988548057635c63637f9a39f3a411c"}
 ARCH_ORDER=tuple(ARCH_MODELS)+tuple(reversed(ARCH_MODELS))
 ARCH_STAGES=("downsample","inference","composite","total")
 ARCH_FILES={"factorial-bench","arch-infer-12-1.spv","arch-infer-32-2.spv","downsample-fixed.spv","arch-composite.spv","run-factorial-hardware.sh","FACTORIAL-HARDWARE.md","COMMIT.txt",*(n+s for n in ARCH_MODELS for s in (".json",".f32"))}
@@ -74,7 +75,7 @@ def stage_architecture(source,dest):
     for n,(w,d,f,p) in ARCH_MODELS.items():
         model=json.loads((dest/(n+".json")).read_text())
         data=(dest/(n+".f32")).read_bytes()
-        if (model.get("width"),model.get("depth"),model.get("factor"),model.get("parameters"))!=(w,d,f,p) or model.get("runtime_approved") is not False or len(data)!=p*4 or hashlib.sha256(data).hexdigest()!=model.get("sha256"):raise ValueError("invalid model metadata")
+        if (model.get("width"),model.get("depth"),model.get("factor"),model.get("parameters"))!=(w,d,f,p) or model.get("runtime_approved") is not False or len(data)!=p*4 or hashlib.sha256(data).hexdigest()!=model.get("sha256") or model.get("sha256")!=ARCH_HASHES[n]:raise ValueError("invalid model metadata")
     (dest/"SHA256SUMS").write_bytes(raw)
     (dest/"factorial-bench").chmod(0o700)
 
@@ -89,7 +90,7 @@ def canonical_architecture(report):
     clean=[];identity=None;hashes={}
     for r in runs:
         n=r["model"];w,d,f,p=ARCH_MODELS[n];v=r["metrics"];sha=r["model_sha256"]
-        if not isinstance(sha,str) or not re.fullmatch(r"[a-f0-9]{64}",sha) or (n in hashes and hashes[n]!=sha):raise ValueError("model hash")
+        if not isinstance(sha,str) or not re.fullmatch(r"[a-f0-9]{64}",sha) or sha!=ARCH_HASHES[n] or (n in hashes and hashes[n]!=sha):raise ValueError("model hash")
         hashes[n]=sha
         if v.get("vendor_id")!=4098 or v.get("device_type") not in (1,2) or v.get("hardware_mode") is not True or v.get("enabled") is not True or v.get("full")!=[1280,800] or v.get("samples")!=20 or (v.get("width"),v.get("depth"),v.get("factor"),v.get("parameters"))!=(w,d,f,p):raise ValueError("workload")
         dev=v["device_id"]
