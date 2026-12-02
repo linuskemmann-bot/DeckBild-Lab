@@ -11,7 +11,7 @@ from render_bridge import NUMBERS,ENUMS,BUFFERS
 SCHEMA="deckbild-fixed-measurement-v1"
 STAGES=("environment","hardware","fsr","gameplay")
 TERMINAL={"passed","partial","failed","blocked","cancelled"}
-REASONS={"ok","missing_sensors","missing_stage","not_started","interrupted","cancelled","game_running","idle_unknown","package_missing","benchmark_failed","incomplete_timing","bridge_unavailable","profile_prepare_failed","launch_not_confirmed","game_timeout","short_session","performance_missing","observation_missing","gameplay_incomplete","save_failed"}
+REASONS={"ok","missing_sensors","missing_stage","not_started","interrupted","cancelled","game_running","idle_unknown","package_missing","benchmark_failed","incomplete_timing","bridge_unavailable","profile_prepare_failed","launch_not_confirmed","game_timeout","short_session","performance_missing","observation_missing","gameplay_incomplete","save_failed","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","observer_not_loaded","observer_profile_changed","game_not_observed"}
 def require(ok):
     if not ok:raise ValueError("invalid fixed report")
 def num(x,lo,hi,nullable=False):
