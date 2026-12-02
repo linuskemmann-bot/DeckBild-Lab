@@ -104,7 +104,7 @@ jobs:
         run: |
           set -euo pipefail
           export PYTHONPATH="$PWD"
-          python3 -m unittest -v test_native_abi
+          python3 -m unittest -v test_native_abi test_native_loader_transaction
           python3 - <<'PY'
           from native_abi import inspect_file,EXPORTS,LOADER
           from pathlib import Path
