@@ -30,19 +30,24 @@ MAX_FDS=4096
 MAX_FDINFO=16384
 def require(ok):
     if not ok:raise ValueError("invalid render inventory")
+def bounded_entries(folder):
+    entries={}
+    for i,p in enumerate(folder.iterdir()):
+        if i>=4096:raise ValueError("directory limit")
+        entries.setdefault(p.name.lower(),[]).append(p)
+    return entries
 def fixed_name_map(folder):
     # Case-insensitive Windows names, no recursive traversal, no symlinks.
-    out={}
+    out={};entries=bounded_entries(folder);subdirs={}
     for rel in FILES:
         parts=rel.split("/")
-        parent=folder
+        parent_entries=entries
         if len(parts)==2:
-            try:matches=[p for p in parent.iterdir() if p.name.lower()==parts[0]]
-            except OSError:continue
+            key=parts[0];matches=entries.get(key,[])
             if len(matches)!=1 or matches[0].is_symlink() or not matches[0].is_dir():continue
-            parent=matches[0]
-        try:matches=[p for p in parent.iterdir() if p.name.lower()==parts[-1]]
-        except OSError:continue
+            if key not in subdirs:subdirs[key]=bounded_entries(matches[0])
+            parent_entries=subdirs[key]
+        matches=parent_entries.get(parts[-1],[])
         if len(matches)==1:
             p=matches[0]
             try:
@@ -54,7 +59,8 @@ def static_inventory(home):
     targets=[t for t in info.get("targets",[]) if t.get("mode")=="DX12"]
     result={"installation":"unknown","files":[],"imports":[]}
     if info.get("state")!="found" or len(targets)!=1:return result
-    paths=fixed_name_map(Path(targets[0]["folder"]))
+    try:paths=fixed_name_map(Path(targets[0]["folder"]))
+    except (OSError,ValueError):return result
     result["installation"]="dx12_found";result["files"]=sorted(paths)
     for name in sorted(PE_SOURCES&paths.keys()):
         try:
@@ -152,7 +158,7 @@ class Profiler:
             for key in engines:
                 if all(key in clients[c]["engine_ns"] and key in prev[2][c]["engine_ns"] and clients[c]["engine_ns"][key]>=prev[2][c]["engine_ns"][key] for c in clients):
                     sums[key]=round(sum(clients[c]["engine_ns"][key]-prev[2][c]["engine_ns"][key] for c in clients)/1e6,3)
-            if sums:
+            if sums and round((now-prev[1])/1e6,3)>0:
                 drm["interval_ms"]=round((now-prev[1])/1e6,3);drm["engine_busy_ms"]=sums
         self.previous=(identity,now,clients)
         result["drm"]=drm;return result
