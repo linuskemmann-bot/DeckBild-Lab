@@ -4,7 +4,7 @@ POTATO70 v3 and v5 index layout based on public WolvenKit-7/w3edit format
 documentation. Reject unknown layouts and disclose partial coverage. Only fixed
 archive labels, resource-type counts and naming hints leave the device.
 """
-import json,os,re,stat,struct,time,sys
+import json,os,re,stat,struct,time
 from pathlib import Path
 from adapter_discovery import inspect_witcher
 WORLDS=("bob","island_of_mist","kaer_morhen","novigrad","prolog_village","prolog_village_winter","skellige","the_spiral","world","wyzima_castle")
@@ -16,7 +16,7 @@ CACHE={"textures":"texture.cache","shader_dx12":"shaderdx12_0.cache","shader_cut
 FILES={"engine_ini":"bin/config/base/engine.ini","render_ini":"bin/config/base/rendering.ini","render_platform":"bin/config/platform/pc/rendering.ini","graphics_xml":"bin/config/r4game/user_config_matrix/pc/graphicsdx12.xml","render_xml":"bin/config/r4game/user_config_matrix/pc/rendering.xml","hud_xml":"bin/config/r4game/user_config_matrix/pc/hud.xml","camera_script":"content/content0/scripts/engine/CCameraComponent.ws","environment_script":"content/content0/scripts/engine/CEnvironmentDefinition.ws","environment_area_script":"content/content0/scripts/engine/CAreaEnvironmentComponent.ws","profiler_script":"content/content0/scripts/game/profiler.ws"}
 TYPES={"w2mi":"material_instance","w2mg":"material_graph","w2mesh":"mesh","xbm":"texture","w2cube":"cubemap","w2texarray":"texture_array","w2ent":"entity","w2rig":"rig","w2anims":"animation","w2anim":"animation","redcloth":"cloth","w2fur":"hair_fur","w2ter":"terrain","w2w":"world","w2l":"level","w2env":"environment","env":"environment","w2em":"environment","w2p":"particle","w2effect":"effect","w2light":"light","w2f":"foliage","redswf":"ui","gfx":"ui","dds":"texture","hlsl":"shader_source","fx":"shader_source","hlsli":"shader_source","buffer":"buffer"}
 HINTS={
-"albedo_diffuse":("albedo","diffuse","basecolor","base_color"),
+"albedo_diffuse":("albedo","diffuse","basecolor","base_color","basecolour","base_colour"),
 "normals":("normal","normals","normalmap","normal_map"),
 "roughness_gloss":("roughness","gloss","smoothness","rough"),
 "metal_specular":("metallic","metalness","specular","specularity","spec"),
@@ -34,17 +34,24 @@ HINTS={
 "fog_clouds":("fog","cloud","clouds","volumetric"),
 "depth":("depth","zbuffer","z_buffer"),
 "motion":("motionvector","motionvectors","motion_vector","velocity"),
-"gbuffer":("gbuffer","g_buffer"),
+"gbuffer":("gbuffer","g_buffer","deferred"),
 "exposure_hdr":("exposure","hdr","tonemap","tone_mapping"),
 "postprocess":("postprocess","post_process","bloom","dof","motionblur","motion_blur"),
 "camera":("camera","projection","jitter"),
 "frame_generation":("framegeneration","frame_generation","interpolation"),
-"raytracing":("raytracing","ray_tracing","rtgi","rtao"),
+"raytracing":("raytracing","ray_tracing","rtgi","rtao","raytrace","ray_traced"),
 "upscaling":("fsr","xess","dlss","upscaling","upsampling"),
 "ui":("hud","interface","ui"),
 }
 # Naming hints only; a substring does not identify a live buffer or channel.
 PATTERNS={k:re.compile(rb"(?:^|[^a-z0-9])(?:"+b"|".join(re.escape(x.encode()) for x in v)+rb")(?:$|[^a-z0-9])") for k,v in HINTS.items()}
+# One compiled matcher for fast archive indexing; group labels are deduplicated.
+# Short texture suffixes remain explicitly labelled naming conventions.
+TOKEN_LABELS={}
+for label,words in HINTS.items():
+    for word in words:TOKEN_LABELS.setdefault(word.encode(),set()).add(label)
+TOKEN_PATTERN=re.compile(rb"(?<![a-z0-9])(?:"+b"|".join(re.escape(x) for x in sorted(TOKEN_LABELS,key=lambda x:(-len(x),x)))+rb")(?![a-z0-9])")
+TEXTURE_SUFFIX={b"_n":"texture_suffix_n",b"_d":"texture_suffix_d",b"_s":"texture_suffix_s",b"_a":"texture_suffix_a",b"_r":"texture_suffix_r",b"_m":"texture_suffix_m"}
 BUDGET=160*1024*1024
 MAX_PER=64*1024*1024
 MAX_CONFIG=128*1024
@@ -73,8 +80,13 @@ def classify(name,types,hints):
     # Only relevant resource types or paths with known extensions; don't
     # classify unrelated quest/audio/text filenames as render semantics.
     if kind!="other":
-        for key,p in PATTERNS.items():
-            if p.search(name):hints[key]=hints.get(key,0)+1
+        found=set()
+        for match in TOKEN_PATTERN.finditer(name):found.update(TOKEN_LABELS[match.group(0)])
+        if kind=="texture":
+            stem=name.rsplit(b".",1)[0]
+            key=TEXTURE_SUFFIX.get(stem[-2:])
+            if key:found.add(key)
+        for key in found:hints[key]=hints.get(key,0)+1
 def index(p,remaining,deadline):
     result={"format":None,"status":"unavailable","entries_total":None,"entries_read":0,"types":{},"hints":{}}
     used=0
@@ -169,7 +181,7 @@ def canonical(d):
             integer(r["entries_total"],r["entries_read"],2_000_000)
             require((r["entries_read"]==r["entries_total"])==(r["status"]=="complete"))
         else:require(r["format"] is None and r["entries_total"] is None and r["entries_read"]==0)
-        for k,keys in (("types",set(TYPES.values())|{"other"}),("hints",HINTS)):
+        for k,keys in (("types",set(TYPES.values())|{"other"}),("hints",set(HINTS)|set(TEXTURE_SUFFIX.values()))):
             require(type(r[k]) is dict and set(r[k])<=set(keys))
             for n in r[k].values():integer(n,1,r["entries_read"])
         require(sum(r["types"].values())==r["entries_read"])
