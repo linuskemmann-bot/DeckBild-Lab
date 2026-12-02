@@ -63,7 +63,7 @@ class FixedMeasurement:
             pending=len(self.box.pending());uploaded=len(list(self.box.path.glob("*.sent")))
         except (ValueError,OSError):pending=uploaded=0
         return {"active":self.busy,"phase":self.phase,"stages":slots,"elapsed_s":self.elapsed,"progress":self.benchmark.progress if self.benchmark else "",
-                "pending":pending,"uploaded":uploaded,"error":self.error,"run_id":self.report["run_id"] if self.report else None,
+                "pending":pending,"uploaded":uploaded,"connected":bool(self.box.sync.config()),"error":self.error,"run_id":self.report["run_id"] if self.report else None,
                 "delivery":"uploaded" if self.receipt and (self.box.path/(self.receipt+".sent")).is_file() else "pending" if self.receipt else "idle"}
     async def release(self):
         if not self.release_pending:return
@@ -111,8 +111,9 @@ class FixedMeasurement:
                 result=await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
                 if type(result.get("launch")) is not str:raise ValueError("profile_prepare_failed")
                 self.phase="prepared";self.persist();return result
-            except (ValueError,OSError,asyncio.TimeoutError):
-                self.error="profile_prepare_failed";await self.finish("profile_prepare_failed");return {"error":self.error}
+            except (ValueError,OSError,asyncio.TimeoutError) as e:
+                self.error="bridge_unavailable" if isinstance(e,(OSError,asyncio.TimeoutError)) or str(e)=="bridge_unavailable" else "profile_prepare_failed"
+                await self.finish(self.error);return {"error":self.error}
     async def confirm(self,options):
         async with self.lock:
             if self.phase!="prepared":return {"error":"invalid_phase"}
@@ -222,6 +223,7 @@ class FixedMeasurement:
         self.phase="save_failed";self.persist()
         try:
             self.receipt=self.box.enqueue(self.report)
+            if self.error=="save_failed":self.error=None
             self.phase="finished";self.persist()
         except (OSError,ValueError,TypeError,KeyError):self.error="save_failed";self.persist()
         await self.release()
