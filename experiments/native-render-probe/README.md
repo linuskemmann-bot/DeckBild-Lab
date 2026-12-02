@@ -11,4 +11,12 @@ Goal: collect depth and motion from actual FSR input resources while preserving 
 5. The host must measure model-off vs observation-only output equivalence, GPU time and memory overhead, device removal, reset, resize, context destruction, cancellation, and repeated start/stop. A hardware test does not qualify the actual game. No active renderer or GPU dispatch in the release until the integration passes all gates.
 6. Lab remains sole session controller and report owner. Export bounded aggregate statistics with provenance and coverage, never raw frame buffers or unrelated process data. Spielstandard stays untouched until a non-mutating route is demonstrated. An explicit missing state is valid.
 
-Current status: shader source only; host binding and actual GPU execution not qualified. The release-side report summarizes available adapter statistics and observed FSR descriptors, not actual native depth or motion arrays.
+## Current qualification
+
+- Isolated WARP shader and official SDK descriptor adapter: passed (run 46978950610).
+- Actual AMD FSR 3.1.6 provider, synthetic textures, copied depth/motion histograms and exact observed/baseline output equality: passed (run 46979766956).
+- Native ABI preflight: PE64 direct/delay import inspection and export validation, read-only. This is eligibility evidence only; it cannot establish a game's dynamically resolved dispatch or exact SDK version. Game binaries have not been examined.
+- PrivateSnapshot: new queue/list/generation-bound private completion fence; no retirement by unrelated fence or timeout. Host must serialize queue execution and signal, prove single submission and retain pending resources across failed signaling. New qualification pending.
+- Missing: a verified game-owned call/queue/lifetime producer for the native Witcher FSR path, measured physical GPU overhead, game-side report transport, and deployment/rollback. No game loader replacement or injection is provided. No new published version.
+
+The production report still summarizes available adapter statistics and observed descriptors, not actual native depth or motion arrays. Keep game-native FSR unchanged; do not ask for another full gameplay measurement until native collection is integrated.
