@@ -1,6 +1,6 @@
-import tempfile,unittest,struct,time
+import asyncio,tempfile,unittest,struct,time,json
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch,AsyncMock
 from material_inventory import index,scan,canonical,empty,MAX_PER
 def fixture(path,names,version=5,high=False):
     stride=304 if version==5 else 320
@@ -71,4 +71,36 @@ class MaterialTests(unittest.TestCase):
         old={k:v for k,v in data.items() if k!="material_inventory"};old["lab_version"]="0.4.35"
         self.assertEqual(environment(old),old)
         with self.assertRaises(ValueError):canonical({**empty(),"index_bytes_read":1})
+class MaterialController(unittest.IsolatedAsyncioTestCase):
+    async def test_stock_run_transfers_material_receipt_without_game_changes(self):
+        import fixed_measurement as fm
+        from test_fixed_measurement import Plugin
+        from fixed_report import encode
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);c=fm.FixedMeasurement(Plugin(),root/"settings",root/"runtime","deck")
+            c.idle=AsyncMock(return_value=False)
+            received=asyncio.Event();active=asyncio.Event()
+            async def collector():
+                c.store.focus(292030);c.store.ingest({"kind":"sample","app":292030,"ms":[20,21]})
+                active.set();await asyncio.sleep(100)
+            async def bridge(run,op,**kw):
+                if op=="attach":return {"phase":"armed","passive":True,"selection":{"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}}
+                if op=="probe":return {"running":True,"seen_running":True}
+                if op=="snapshot":raise ValueError("observer_not_loaded")
+                if op=="release":return {"phase":"released"}
+                raise AssertionError(op)
+            c.bridge.request=bridge
+            data={"status":"observed","archives":[],"caches":["base:textures"],"declarations":[],"index_bytes_read":0}
+            async def material():
+                await active.wait();received.set();return data
+            with patch.object(c,"collector",collector),patch.object(c,"native_route",AsyncMock()),patch.object(c,"material_inventory_receipt",material):
+                await c.begin(None)
+                await asyncio.wait_for(received.wait(),5)
+                await asyncio.wait_for(c.cancel(),10)
+            r=c.report["stages"]["environment"]["data"]
+            self.assertEqual(r["material_inventory"],data)
+            self.assertEqual(len(c.box.pending()),1)
+            raw=c.box.pending()[0].read_bytes()
+            self.assertEqual(raw,encode(json.loads(raw)))
+            self.assertEqual(json.loads(raw)["stages"]["environment"]["data"]["material_inventory"],data)
 if __name__=="__main__":unittest.main()
