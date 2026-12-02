@@ -213,7 +213,7 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
                 self.live_snapshot.unlink(missing_ok=True)
         return await self.status()
-    async def start_measurement(self,before:str,confirmed:bool=False):
+    async def start_measurement(self,before=None,confirmed:bool=False):
         if confirmed is not True:return {'error':'confirmation_required'}
         return await self.fixed.begin(before)
     async def confirm_measurement(self,options:str):
