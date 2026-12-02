@@ -20,26 +20,14 @@ jobs:
           repo=linuskemmann-bot/DeckBild
           commit=bddfcba67c60e65bec6dbcd89488b930da9dcd70
           mkdir release
-          # Coordinate these independent repo workflows through public immutable
-          # release assets, without a shared token or access to private data.
-          for attempt in $(seq 1 36); do
-            if curl -fsSL --max-time 15 "https://api.github.com/repos/$repo/releases/tags/v0.3.77" -o /tmp/pair-release.json && jq -e --arg commit "$commit" '.tag_name=="v0.3.77" and .target_commitish==$commit and .draft==false and .prerelease==false' /tmp/pair-release.json >/dev/null; then
-              break
-            fi
-            sleep 20
-          done
+          curl -fsSL --retry 4 --max-time 30 "https://api.github.com/repos/$repo/releases/tags/v0.3.77" -o /tmp/pair-release.json
           jq -e --arg commit "$commit" '.tag_name=="v0.3.77" and .target_commitish==$commit and .draft==false and .prerelease==false' /tmp/pair-release.json
-          # Only accept a completed successful workflow for the exact companion
-          # commit. Its final job verifies both downloaded public assets.
-          for attempt in $(seq 1 12); do
-            curl -fsSL --max-time 15 "https://api.github.com/repos/$repo/actions/runs?head_sha=$commit&event=push" -o /tmp/runs.json
-            if jq -e 'any(.workflow_runs[]; .name=="Qualify fixed DeckBild and Lab measurement pair" and .status=="completed" and .conclusion=="success")' /tmp/runs.json >/dev/null; then break; fi
-            sleep 10
-          done
-          jq -e 'any(.workflow_runs[]; .name=="Qualify fixed DeckBild and Lab measurement pair" and .status=="completed" and .conclusion=="success")' /tmp/runs.json
+          curl -fsSL --retry 4 --max-time 30 "https://api.github.com/repos/$repo/actions/runs/46951016217" -o /tmp/run.json
+          jq -e --arg commit "$commit" '.head_sha==$commit and .status=="completed" and .conclusion=="success"' /tmp/run.json
           name=DeckBild-Lab-0.4.30.zip
           url="https://github.com/$repo/releases/download/v0.3.77/$name"
           expected="$(jq -er --arg name "$name" --arg url "$url" '.assets[]|select(.name==$name and .browser_download_url==$url and .state=="uploaded")|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' /tmp/pair-release.json)"
+          test "$expected" = cb94dd14b60dc3b9210714131749a998c659221950c84f5dded1cf6a7b19f9fd
           curl -fL --retry 4 -o "release/$name" "$url"
           echo "$expected  $name" > release/SHA256SUMS
           (cd release && sha256sum -c SHA256SUMS)
@@ -79,9 +67,12 @@ jobs:
         run: |
           set -euo pipefail
           (cd release && sha256sum -c SHA256SUMS)
-          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.29
-          if gh release view v0.4.30 >/dev/null 2>&1; then echo 'Refusing overwrite'; exit 1; fi
-          gh release create v0.4.30 release/* --target "$GITHUB_SHA" --latest --title 'DeckBild Lab 0.4.30 – Einheitliche Messung' --notes 'Benötigt DeckBild 0.3.77. Ein Messknopf, fester Ablauf: Umgebung, Hardwaretest, FSR-Test und Witcher-3-DX12-Spielsitzung. Spiele vorher schließen, interne/externe Frame Generation aus. Nach Aufforderung Witcher 3 starten, mindestens 120 Sekunden spielen, vollständig schließen. Automatische private Übertragung eines gemeinsamen Berichts, keine Zwischenablage. Unveränderte bestehende Benchmark-Binaries und passive Diagnose. Gemeinsame Paket-, Profil-, Updater- und simulierte Mess-/Versandtests bestanden. Realer Steam-Deck-Durchlauf noch offen.'
+          if gh release view v0.4.30 >/dev/null 2>&1; then
+            echo "Existing release: verify exact payload, never overwrite."
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.29
+            gh release create v0.4.30 release/* --target "$GITHUB_SHA" --latest --title 'DeckBild Lab 0.4.30 – Einheitliche Messung' --notes 'Benötigt DeckBild 0.3.77. Ein Messknopf, fester Ablauf: Umgebung, Hardwaretest, FSR-Test und Witcher-3-DX12-Spielsitzung. Spiele vorher schließen, interne/externe Frame Generation aus. Nach Aufforderung Witcher 3 starten, mindestens 120 Sekunden spielen, vollständig schließen. Automatische private Übertragung eines gemeinsamen Berichts, keine Zwischenablage. Unveränderte bestehende Benchmark-Binaries und passive Diagnose. Gemeinsame Paket-, Profil-, Updater- und simulierte Mess-/Versandtests bestanden. Realer Steam-Deck-Durchlauf noch offen.'
+          fi
           mkdir downloaded
           gh release download v0.4.30 --pattern DeckBild-Lab-0.4.30.zip --pattern SHA256SUMS --dir downloaded
           cmp downloaded/DeckBild-Lab-0.4.30.zip release/DeckBild-Lab-0.4.30.zip
