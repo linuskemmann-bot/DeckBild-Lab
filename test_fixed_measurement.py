@@ -206,6 +206,26 @@ class Test(unittest.IsolatedAsyncioTestCase):
         await other.restore("%command%",True)
         self.assertFalse(other.state()["cleanup_pending"])
         self.assertEqual(len(other.box.pending()),1)
+    async def test_restart_recovers_checkpoint_without_native_observer(self):
+        p=await self.c.begin("%command%")
+        run=self.c.report["run_id"]
+        root=self.c.checkpoint_path(run)
+        root.mkdir(mode=0o700)
+        store=fm.Store(root)
+        store.focus(292030)
+        store.ingest({"kind":"sample","app":292030,"ms":[20,22,18]})
+        store.checkpoint()
+        self.c.phase="gameplay"
+        self.c.slot("gameplay","running","not_started")
+        other=fm.FixedMeasurement(Plugin(),self.settings,self.root/"new-runtime","deck")
+        other.bridge=Peer()
+        await other.recover()
+        row=other.report["stages"]["gameplay"]
+        self.assertEqual(row["reason"],"interrupted")
+        self.assertEqual(row["status"],"partial")
+        self.assertEqual(sum(x["sample_count"] for x in row["data"]["segments"]),3)
+        self.assertIsNone(row["data"]["observation"])
+        self.assertEqual(len(other.box.pending()),1)
     async def test_private_upload_retry(self):
         p=await self.c.begin("%command%");await self.c.cancel()
         box=self.c.box;key=self.c.receipt
