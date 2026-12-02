@@ -26,6 +26,20 @@ class InventoryTests(unittest.TestCase):
         with patch("render_inventory.process_counters",side_effect=[(("1",1),dict([parse_fdinfo(fd())])),(("1",1),dict([parse_fdinfo(fd(1))])),(("1",2),dict([parse_fdinfo(fd(2))]))]),patch("render_inventory.time.monotonic_ns",side_effect=[1,1000000001,2000000001]):
             a,b,c=[p.capture(None,b"",0) for _ in range(3)]
         self.assertNotIn("gfx",b["drm"]["engine_busy_ms"]);self.assertIsNone(c["drm"]["interval_ms"])
+    def test_partial_client_coverage_and_churn(self):
+        p=Profiler()
+        key,a=parse_fdinfo(fd())
+        _,b=parse_fdinfo(fd(1300000000))
+        missing={"engine_ns":{},"memory_kib":{}}
+        extra=(key[0],9);new=(key[0],10)
+        before={key:a,extra:missing}
+        after={key:b,new:missing}
+        with patch("render_inventory.process_counters",side_effect=[(("pid",7),before),(("pid",7),after)]),patch("render_inventory.time.monotonic_ns",side_effect=[1000000000,2000000000]):
+            p.capture(None,b"",0);r=p.capture(None,b"",0)
+        self.assertEqual(r["drm"]["engine_busy_ms"]["gfx"],300)
+        self.assertEqual(r["drm"]["engine_contributors"]["gfx"],1)
+        self.assertEqual(r["drm"]["clients"],2)
+        canonical({"installation":"unknown","files":[],"imports":[],"runtime_samples":[r]})
     def test_known_paths_only_case_and_symlink(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);(root/"Witcher3.exe").write_bytes(b"x");(root/"secret.dll").write_bytes(b"x");(root/"dxgi.dll").symlink_to(root/"secret.dll")
