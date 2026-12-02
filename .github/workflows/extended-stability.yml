@@ -1,0 +1,46 @@
+name: Lab extended stability and fault injection
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['.github/workflows/extended-stability.yml','**.py','fixed-ui.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lab-extended-stability
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin previously qualified release and overlay experimental Python changes
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.31/DeckBild-Lab-0.4.31.zip
+          echo 'baf52826c063243dbe03468148224c48cddbd28d94e2f0fef687b1d053a70caa  /tmp/lab.zip' | sha256sum -c
+          unzip -q /tmp/lab.zip -d fixture
+          for n in fixed_measurement.py fixed_report.py observation_sync.py main.py; do cp "$n" "fixture/DeckBild Lab/$n"; done
+          python3 -m compileall -q fixture
+          node --check fixed-ui.js
+      - name: Existing fixed measurement, native route and lifecycle regressions plus 64-run soak
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
+          cd /tmp
+          python3 -m unittest -v test_stability_run test_native_route test_fixed_measurement test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee "$GITHUB_WORKSPACE/stability-tests.log"
+      - name: Legacy collector, adapter and authorization regressions
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
+          cd /tmp
+          python3 -m unittest -v test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup 2>&1 | tee "$GITHUB_WORKSPACE/legacy-tests.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-stability-evidence
+          path: '*-tests.log'
+          if-no-files-found: warn
