@@ -1,0 +1,25 @@
+name: Native render probe isolated D3D12 qualification
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['experiments/native-render-probe/**','.github/workflows/native-render-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  warp:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and execute isolated depth-motion compute fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /W4 experiments\native-render-probe\WarpFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:probe-fixture.exe
+          if errorlevel 1 exit /b 1
+          probe-fixture.exe experiments\native-render-probe\BufferStatistics.hlsl
+          if errorlevel 1 exit /b 1
