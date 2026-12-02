@@ -125,7 +125,10 @@ int wmain(int argc,wchar_t**argv){
   for(const std::string version:{"3.1.6","2.3.4"}){
    require(selectVersion(provider,device.Get(),version));
    std::array<UINT,35> receipt{};
-   auto baseline=runProvider(device.Get(),provider,probe,false,nullptr),observed=runProvider(device.Get(),provider,probe,true,&receipt);
+   auto baseline=runProvider(device.Get(),provider,probe,false,nullptr);
+   if(GetEnvironmentVariableW(L"DECKBILD_SESSION_FIXTURE",nullptr,0))Sleep(5300);
+   auto observed=runProvider(device.Get(),provider,probe,true,&receipt);
+   if(GetEnvironmentVariableW(L"DECKBILD_SESSION_FIXTURE",nullptr,0))Sleep(5300);
    require(baseline==observed);check(device->GetDeviceRemovedReason());
    if(argc==4){
     auto path=std::filesystem::path(argv[3]);path+=L"-";
