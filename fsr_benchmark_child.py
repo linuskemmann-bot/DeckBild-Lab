@@ -1,0 +1,61 @@
+"""Non-root standalone official FSR probe. No game files or automatic upload."""
+import json,os,sys,subprocess,tempfile,hashlib,re,shutil
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from hardware_benchmark_child import active_steam_app,enough_memory
+COMMIT="6065518d46ddf91fc18b90dfc6baddd883a0bc55"
+MODEL="02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
+FILES={"direct-fsr.exe","standalone-fsr-test.py","README.txt","runway-scene-pool.hlsl","runway-cnn.hlsl","runway-linear-texture.hlsl","scene-linear-compose.hlsl","runway-texture-read.hlsl","data/weights.f32","data/frame-0-old-color.f32","data/frame-0-old-depth.f32",*(f"data/frame-{i}-{n}.f32" for i in range(6) for n in ("color","depth","motion"))}
+def stage(src,dst):
+    if (src/"manifest.json").is_symlink():raise ValueError("manifest link")
+    raw=(src/"manifest.json").read_bytes()
+    if len(raw)>16384:raise ValueError("manifest size")
+    m=json.loads(raw)
+    if m["source_commit"]!=COMMIT or m["model_sha256"]!=MODEL or m["runtime_approved"] is not False or set(m["files"])!=FILES:raise ValueError("wrong pinned bundle")
+    dst.mkdir(mode=0o700)
+    for n,h in m["files"].items():
+        p=src/n
+        if not p.is_file() or p.is_symlink() or p.resolve()!=p.absolute() or p.stat().st_size>16*1024*1024 or not re.fullmatch(r"[a-f0-9]{64}",h):raise ValueError("invalid payload")
+        data=p.read_bytes()
+        if hashlib.sha256(data).hexdigest()!=h:raise ValueError("hash mismatch")
+        t=dst/n;t.parent.mkdir(exist_ok=True,parents=True);t.write_bytes(data)
+    (dst/"manifest.json").write_bytes(raw)
+def proton(home):
+    roots=(home/".local/share/Steam",home/".steam/steam")
+    for steam in roots:
+        exact=steam/"compatibilitytools.d/GE-Proton10-32/proton"
+        if exact.is_file():return steam.resolve(),exact.resolve()
+    for steam in roots:
+        for folder in (steam/"steamapps/common/Proton - Experimental",steam/"steamapps/common/Proton 10.0"):
+            if (folder/"proton").is_file():return steam.resolve(),(folder/"proton").resolve()
+    raise ValueError("Kein kompatibles Proton gefunden")
+def clean_report(r):
+    if r.get("source_commit")!=COMMIT or r.get("model_sha256")!=MODEL or r.get("runtime_approved") is not False or r.get("actual_game_route") is not False or r.get("physical_amd_requested") is not True:raise ValueError("invalid report")
+    if r.get("status")!="passed":return {"status":"failed","source_commit":COMMIT,"model_sha256":MODEL,"runtime_approved":False,"error":"FSR-Test fehlgeschlagen; Proton- oder GPU-Kompatibilität nicht bestätigt"}
+    a=r.get("adapter")
+    if r.get("physical_device_reported") is not True or not isinstance(a,list) or len(a)!=3 or a[0]!=4098 or a[2]!=1 or type(a[1]) is not int or not 0<a[1]<=65535:raise ValueError("not physical AMD")
+    if set(r.get("modes",{}))!={"same-off","same-on","on","bypass"} or any(v.get("frames")!=6 or v.get("adapter")!=a for v in r["modes"].values()):raise ValueError("incomplete modes")
+    rows=r.get("parity",[]);changes=r.get("changed_pixels",[])
+    if len(rows)!=6 or len(changes)!=6 or any(type(n) is not int or not 0<n<=24576 for n in changes):raise ValueError("incomplete parity")
+    for i,v in enumerate(rows):
+        if v.get("frame")!=i or any(type(v.get(k)) not in (int,float) or not 0<=v[k]<=2e-5 for k in ("off_vs_bypass_max","same_vs_two_list_max")):raise ValueError("parity")
+    return {"status":"passed","source_commit":COMMIT,"model_sha256":MODEL,"adapter":a,"parity":rows,"changed_pixels":changes,"frames":24,"runtime_approved":False,"physical_amd_requested":True,"physical_device_reported":True,"actual_game_route":False}
+def main():
+    if os.geteuid()==0 or len(sys.argv)!=2:raise ValueError("non-root only")
+    if active_steam_app() or not enough_memory():raise ValueError("close games / low memory")
+    home=Path(os.environ["HOME"]).resolve(strict=True)
+    steam,exe=proton(home)
+    with tempfile.TemporaryDirectory(prefix="deckbild-fsr-") as tmp:
+        root=Path(tmp);payload=root/"payload";stage(Path(sys.argv[1]).resolve(strict=True),payload)
+        out=root/"result"
+        print("fsr_progress=AMD-Bibliotheken prüfen und Proton-Test starten",flush=True)
+        cmd=["/usr/bin/python3","-I","-u",str(payload/"standalone-fsr-test.py"),"--fetch-sdk","--proton",str(exe),"--steam-root",str(steam),"--out",str(out)]
+        with (root/"run.log").open("wb") as log:
+            p=subprocess.run(cmd,cwd=payload,stdout=log,stderr=subprocess.STDOUT,timeout=780)
+        if active_steam_app() or not enough_memory():raise ValueError("game active or low memory")
+        f=out/"report.json"
+        if not f.is_file() or f.stat().st_size>65536:raise ValueError("missing report")
+        r=clean_report(json.loads(f.read_text()))
+        if (p.returncode==0)!=(r["status"]=="passed"):raise ValueError("exit mismatch")
+        print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
+if __name__=="__main__":main()
