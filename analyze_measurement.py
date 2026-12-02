@@ -75,8 +75,8 @@ def analyze(report):
     if "native_render_evidence" in game:
         from native_render_evidence import summarize
         native=summarize(game["native_render_evidence"],report["run_id"])
-        routes["ffx"]["runtime_dispatch"]=bool(native["ffx"]["dispatch_samples"])
-        routes["streamline"]["runtime_tags_verified"]=bool(native["semantic"]["batches"])
+        routes["ffx"]["runtime_dispatch_reported"]=bool(native["ffx"]["dispatch_samples"])
+        routes["streamline"]["runtime_tags_reported"]=any(r["present_samples"] for r in native["semantic"]["roles"].values())
         role_map={"depth":("Depth","LinearDepth","HiResDepth"),"motion":("MotionVectors",),
                   "normals":("Normals","NormalRoughness"),"roughness":("Roughness","NormalRoughness"),
                   "albedo":("Albedo",),"specular_albedo":("SpecularAlbedo",),
