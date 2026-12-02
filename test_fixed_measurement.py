@@ -47,7 +47,7 @@ class Peer:
             v=next(self.probes);self.seen|=v
             return {"running":v,"seen_running":self.seen}
         if op=="collect":return {"report":reduce(("\n".join((A,B,L,S,D))+"\n").encode())}
-        return {"phase":op}
+        return {"phase":"released" if op=="release" else op}
 class Test(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         d=tempfile.TemporaryDirectory();self.addCleanup(d.cleanup)
@@ -152,6 +152,33 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["status"],"partial")
         self.assertGreater(sum(x["sample_count"] for x in row["data"]["segments"]),0)
         self.assertEqual(len(self.c.box.pending()),1)
+    async def test_deferred_cleanup_survives_reload_and_upload(self):
+        calls=[]
+        async def bridge(run,op,**kw):
+            calls.append(op)
+            if op=="prepare":return {"phase":"prepared","launch":"DIAG %command%"}
+            if op=="release":return {"phase":"restore_pending"}
+            if op=="restore_plan":
+                if kw["options"]=="DIAG %command%":return {"phase":"restore_prepared","launch":"%command%"}
+                raise ValueError("profile_changed")
+            if op=="restore_confirm":return {"phase":"released"}
+            return {"phase":op}
+        self.c.bridge.request=bridge
+        await self.c.begin("%command%")
+        await self.c.cancel()
+        self.assertTrue(self.c.state()["cleanup_pending"])
+        self.assertEqual(len(self.c.box.pending()),1)
+        other=fm.FixedMeasurement(Plugin(),self.settings,self.root/"runtime","deck")
+        other.bridge.request=bridge
+        await other.recover()
+        self.assertTrue(other.state()["cleanup_pending"])
+        self.assertEqual((await other.begin("%command%"))["error"],"cleanup_pending")
+        self.assertEqual((await other.restore("foreign"))["error"],"profile_changed")
+        self.assertTrue(other.state()["cleanup_pending"])
+        self.assertEqual((await other.restore("DIAG %command%"))["launch"],"%command%")
+        await other.restore("%command%",True)
+        self.assertFalse(other.state()["cleanup_pending"])
+        self.assertEqual(len(other.box.pending()),1)
     async def test_private_upload_retry(self):
         p=await self.c.begin("%command%");await self.c.cancel()
         box=self.c.box;key=self.c.receipt
