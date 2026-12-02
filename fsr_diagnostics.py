@@ -46,6 +46,8 @@ def diagnose(out,raw,outer_rc,proton_kind):
         frames=re.findall(rb"(?m)^(?:same_list_fsr=1 frame=|sequence_frame=|bypass_frame=)([0-5])(?:\s|$)",s)
         if frames:d["frames_seen"]=len(set(frames));d["stage"]="frame"
         if b"sequence_contexts=1 completed_frames=6" in s:d["stage"]="complete"
+        ce=re.findall(rb"(?m)^probe_child_create_error=(\\d{1,10})\\r?$",s)
+        if ce and int(ce[-1])<=4294967295:d["child_create_error"]=int(ce[-1])
         h=re.findall(rb"D3D12 HRESULT (\d{1,10})(?:\s|$)",s)
         if h and int(h[-1])<=4294967295:d["hresult"]=int(h[-1])
         d["signals"]=[name for name,pattern in PATTERNS if re.search(pattern,s,re.I|re.S)]
@@ -65,7 +67,7 @@ def canonical_diagnostic(d):
         if k in d:
             if d[k] not in values:raise ValueError(k)
             out[k]=d[k]
-    for k,lo,hi in (("outer_exit",-2147483648,4294967295),("completed_modes",0,4),("frames_seen",0,6),("query_rc",0,4294967295),("create_rc",0,4294967295),("dispatch_rc",0,4294967295),("hresult",0,4294967295)):
+    for k,lo,hi in (("outer_exit",-2147483648,4294967295),("child_exit",0,4294967295),("child_create_error",0,4294967295),("completed_modes",0,4),("frames_seen",0,6),("query_rc",0,4294967295),("create_rc",0,4294967295),("dispatch_rc",0,4294967295),("hresult",0,4294967295)):
         if k in d:
             if type(d[k]) is not int or not lo<=d[k]<=hi:raise ValueError(k)
             out[k]=d[k]
