@@ -86,6 +86,16 @@ class HardwareBenchmark:
 
 class FSRBenchmark(HardwareBenchmark):
     CHILD='fsr_benchmark_child.py'
+    def start(self,confirmed,active):
+        from fsr_report import identity
+        result=super().start(confirmed,active)
+        if result=='started':self.ident=identity()
+        return result
+    def finish_report(self,report):
+        self.report=report
+        if self.on_complete:
+            try:self.on_complete(report)
+            except Exception:self.progress='Bericht lokal verfügbar; Speichern für Upload fehlgeschlagen.'
     def ready(self):
         return all((self.root/n).is_file() and not (self.root/n).is_symlink() for n in ('manifest.json','direct-fsr.exe','standalone-fsr-test.py'))
     async def read_result(self):
@@ -102,10 +112,14 @@ class FSRBenchmark(HardwareBenchmark):
                 if r.get('runtime_approved') is not False or r.get('status') not in ('passed','failed'):raise ValueError('invalid report')
                 report=r
         if await p.wait()!=0 or report is None:raise ValueError('FSR test failed')
-        self.report=report
+        from fsr_report import receipt
+        self.finish_report(receipt(report,self.ident))
         if report['status']!='passed':
             self.progress='FSR-Kompatibilität nicht bestätigt. Bericht kopieren.'
-        else:self.progress='24 Testframes erfolgreich. Kein Spieltest.'
+        elif not self.progress.startswith('Bericht lokal'):self.progress='24 Testframes erfolgreich. Kein Spieltest.'
     async def run(self):
         await super().run()
+        if self.state=='failed' and self.report is None:
+            from fsr_report import failure
+            self.finish_report(failure('supervisor_failed',self.ident))
         if self.report is not None and self.report.get('status')=='failed':self.state='failed'
