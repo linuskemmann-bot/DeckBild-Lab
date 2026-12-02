@@ -69,6 +69,30 @@ def analyze(report):
                      "raw_buffer_captured":row.get("raw_buffer_captured",False)}
     for role in ("normals","roughness","albedo","specular_albedo","emissive","ao","shadows","reflection","transparency","hudless_color","exposure"):
         areas[role]={"status":"unavailable","candidate_route":"streamline" if tags else None,"raw_buffer_captured":False}
+    # Metadata from the optional session-bound host is stronger than static
+    # candidates. GPU statistics are reported, not independently attested.
+    native=None
+    if "native_render_evidence" in game:
+        from native_render_evidence import summarize
+        native=summarize(game["native_render_evidence"],report["run_id"])
+        routes["ffx"]["runtime_dispatch"]=bool(native["ffx"]["dispatch_samples"])
+        routes["streamline"]["runtime_tags_verified"]=bool(native["semantic"]["batches"])
+        role_map={"depth":("Depth","LinearDepth","HiResDepth"),"motion":("MotionVectors",),
+                  "normals":("Normals","NormalRoughness"),"roughness":("Roughness","NormalRoughness"),
+                  "albedo":("Albedo",),"specular_albedo":("SpecularAlbedo",),
+                  "emissive":("Emissive",),"ao":("AmbientOcclusionNoisy","AmbientOcclusionDenoised"),
+                  "shadows":("ShadowNoisy","ShadowDenoised","ShadowHint"),
+                  "reflection":("ReflectionHint","ReflectionMotionVectors","ReflectedAlbedo"),
+                  "transparency":("TransparencyHint","TransparencyLayer","TransparencyLayerOpacity"),
+                  "hudless_color":("HUDLessColor",),"exposure":("Exposure",)}
+        for area,keys in role_map.items():
+            present=[native["semantic"]["roles"][k] for k in keys if k in native["semantic"]["roles"] and native["semantic"]["roles"][k]["present_samples"]]
+            if present:
+                areas[area]["status"]="tag_metadata"
+                areas[area]["candidate_route"]="streamline"
+                areas[area]["reported_histogram_samples"]=sum(r.get("reported_histogram_samples",0) for r in present)
+            elif area in ("depth","motion") and native["ffx"]["dispatch_samples"] and areas[area]["status"]=="unavailable":
+                areas[area]["status"]="dispatch_metadata"
     extensions=set(vk.get("extensions",[]))
     queue_count=sum(q["count"] for q in vk.get("queues",[]) if q["compute"] and q["timestamp_bits"]>0)
     drm=[x["drm"] for x in runtime.get("runtime_samples",[])]
@@ -86,7 +110,7 @@ def analyze(report):
                             "integer_dot_product_advertised":"VK_KHR_shader_integer_dot_product" in extensions,
                             "memory_budget_advertised":"VK_EXT_memory_budget" in extensions,
                             "drm_samples":len(drm),"drm_intervals":sum(r["interval_ms"] is not None for r in drm)},
-            "inputs":areas,"gpu_execution_verified":False,
+            "inputs":areas,"native_evidence_summary":native,"gpu_execution_verified":False,
             "next_gate":"runtime_semantic_and_ffx_receipt"}
 if __name__=="__main__":
     if len(sys.argv)!=2:raise SystemExit("usage: analyze_measurement.py report.json")
