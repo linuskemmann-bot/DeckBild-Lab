@@ -64,7 +64,7 @@ class FixedMeasurement:
         self.box=FixedOutbox(settings);self.bridge=Bridge(settings);self.lock=asyncio.Lock()
         self.report=None;self.phase="idle";self.task=None;self.benchmark=None;self.store=None;self.process=None
         self.options=None;self.error=None;self.elapsed=0;self.receipt=None;self.release_pending=None
-        self.live_start=False;self.stop_requested=False;self.cleanup_error=None;self.standalone=False
+        self.live_start=False;self.stop_requested=False;self.cleanup_error=None;self.standalone=False;self.render_profiler=None
     @property
     def busy(self):return self.phase not in ("idle","finished","save_failed") or bool(self.task and not self.task.done() and self.task is not asyncio.current_task())
     def persist(self):
@@ -202,7 +202,7 @@ class FixedMeasurement:
             except (OSError,ValueError):return {"error":"save_failed"}
             if any(b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark)):
                 return {"error":"measurement_busy"}
-            self.live_start=not await self.idle();self.stop_requested=False;self.standalone=False
+            self.live_start=not await self.idle();self.stop_requested=False;self.standalone=False;self.render_profiler=None
             await self.plugin.set_recording(False,persist=False)
             self.report={"schema":SCHEMA,"run_id":uuid.uuid4().hex,"started_unix":int(time.time()),"finished_unix":0,
                          "runtime_approved":False,"execution":False,"stages":{s:{"status":"pending","reason":"not_started","data":None} for s in STAGES},"summary":{}}
@@ -215,7 +215,7 @@ class FixedMeasurement:
                 return {"error":"save_failed"}
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.33","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
+                data={"lab_version":"0.4.34","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
@@ -312,18 +312,32 @@ class FixedMeasurement:
         import pwd
         from native_route import evidence
         from fixed_report import environment
+        from render_inventory import Profiler,static_inventory,canonical
         row=self.report["stages"]["environment"]
         data=row.get("data")
         if not data or data["requested_profile"]["scale"] not in ("stock","unknown"):return
+        if self.render_profiler is None:self.render_profiler=Profiler()
+        inventory=data.get("render_inventory")
+        if inventory is not None and len(inventory["runtime_samples"])>=5:return
         try:
             account=pwd.getpwnam(self.user) if self.user else pwd.getpwuid(os.geteuid())
-            result,abi=await asyncio.to_thread(evidence,Path(account.pw_dir),account.pw_uid)
+            home=Path(account.pw_dir);uid=account.pw_uid
+            profiler=self.render_profiler
+            def scan():
+                base=static_inventory(home) if inventory is None else {k:v for k,v in inventory.items() if k!="runtime_samples"}
+                samples=[] if inventory is None else list(inventory["runtime_samples"])
+                def capture(p,raw,owner):samples.append(profiler.capture(p,raw,owner))
+                route,abi=evidence(home,uid,on_match=capture)
+                return route,abi,canonical({**base,"runtime_samples":samples})
+            result,abi,inventory=await asyncio.to_thread(scan)
         except (OSError,ValueError,TypeError,KeyError):
             result={"state":"unavailable","api":"unknown","modules":[]}
             abi={"loader_import":"unknown","loader_exports":"unknown","dispatch_verified":False,"imported_symbols":[],"exported_symbols":[]}
         old=data.get("native_route")
-        if old and old["state"]=="mapped_game" and (result["state"]!="mapped_game" or not result["modules"]):return
+        if old and old["state"]=="mapped_game" and (result["state"]!="mapped_game" or not result["modules"]):result=old
+        if abi["loader_exports"]=="unknown" and "native_abi" in data:abi=data["native_abi"]
         data={**data,"native_route":result,"native_abi":abi}
+        if inventory is not None:data["render_inventory"]=inventory
         environment(data)
         self.slot("environment",row["status"],row["reason"],data)
     async def measure_game(self):
@@ -368,7 +382,7 @@ class FixedMeasurement:
                     self.elapsed=int(time.monotonic()-first)
                     self.phase="close_game" if self.elapsed>=120 else "gameplay"
                     if native_attempts<3 and self.report["stages"]["environment"].get("data",{}).get("requested_profile",{}).get("scale")=="stock" and time.monotonic()>=native_next and not self.stop_requested:
-                        native_attempts+=1;native_next=time.monotonic()+10
+                        native_attempts+=1;native_next=time.monotonic()+30
                         await self.native_route()
                 elif p.get("seen_running") is True:
                     ended=True;break
@@ -377,6 +391,8 @@ class FixedMeasurement:
         finally:
             if first is not None:self.elapsed=max(self.elapsed,min(3600,int(time.monotonic()-first)))
             await self.drain_collector(worker)
+            if self.stop_requested and not ended and self.report["stages"]["environment"].get("data",{}).get("requested_profile",{}).get("scale")=="stock":
+                await self.native_route()
             self.store.finish("stopped")
         raw=json.loads(self.store.export(limit=100))["reports"]
         segments=[]
