@@ -3,6 +3,7 @@
 #include "WarpFixture.cpp"
 #undef wmain
 #include <iostream>
+#include <fstream>
 #include <string>
 #include <filesystem>
 #include <ffx_api_loader.h>
@@ -116,7 +117,7 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
 }
 int wmain(int argc,wchar_t**argv){
  try{
-  require(argc==3);
+  require(argc==3||argc==4);
   auto dll=std::filesystem::absolute(argv[2]);require(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0);
   auto cookie=AddDllDirectory(dll.parent_path().c_str());require(cookie!=nullptr);
   ComPtr<IDXGIFactory4> factory;check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));ComPtr<IDXGIAdapter> warp;check(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));ComPtr<ID3D12Device> device;check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)));
@@ -126,6 +127,13 @@ int wmain(int argc,wchar_t**argv){
    std::array<UINT,35> receipt{};
    auto baseline=runProvider(device.Get(),provider,probe,false,nullptr),observed=runProvider(device.Get(),provider,probe,true,&receipt);
    require(baseline==observed);check(device->GetDeviceRemovedReason());
+   if(argc==4){
+    auto path=std::filesystem::path(argv[3]);path+=L"-";
+    path+=std::filesystem::path(version);path+=L".bin";
+    std::ofstream output(path,std::ios::binary|std::ios::trunc);
+    output.write(reinterpret_cast<const char*>(baseline.data()),std::streamsize(baseline.size()));
+    require(bool(output));
+   }
    std::cout<<"NATIVE_HISTOGRAM {\"schema\":\"native-fsr-histogram-v1\",\"source\":\"synthetic_warp\",\"provider\":\""<<version<<"\",\"depth_size\":[96,64],\"motion_size\":[96,64],\"grid\":[64,64],\"motion_scale\":[1,1],\"counters\":[";
    for(size_t i=0;i<receipt.size();++i){if(i)std::cout<<",";std::cout<<receipt[i];}
    std::cout<<"]}\n";
