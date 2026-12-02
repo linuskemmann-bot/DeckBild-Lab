@@ -76,6 +76,7 @@ class FixedMeasurement:
         return {"active":self.busy,"phase":self.phase,"stages":slots,"elapsed_s":self.elapsed,"progress":self.benchmark.progress if self.benchmark else "",
                 "pending":pending,"uploaded":uploaded,"connected":bool(self.box.sync.config()),"error":self.error,"run_id":self.report["run_id"] if self.report else None,
                 "cleanup_pending":bool(self.release_pending),"cleanup_error":self.cleanup_error,
+                "selection":((self.report["stages"]["environment"].get("data") or {}).get("requested_profile")) if self.report else None,
                 "delivery":"uploaded" if self.receipt and (self.box.path/(self.receipt+".sent")).is_file() else "pending" if self.receipt else "idle"}
     async def release(self):
         if not self.release_pending:return
