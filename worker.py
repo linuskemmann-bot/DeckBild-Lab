@@ -14,6 +14,11 @@ def capture_allowed(metrics):
     total=metrics.get('ram_total_mib');used=metrics.get('ram_used_mib')
     pressure=metrics.get('memory_pressure_avg10')
     return total is not None and used is not None and 0<=used<=total and total-used>=2048 and (pressure is None or pressure<=5)
+_stop_requested=False
+def request_stop(signum,frame):
+    global _stop_requested
+    _stop_requested=True
+
 def main():
     reader=None; app=0; check=0.; samples=[]; deadline=time.monotonic()+2; last_error=0.
     realism=RealismEvidence(Path.home())
@@ -32,7 +37,7 @@ def main():
             capture_proc.communicate();capture_proc=None
         if capture_dir:capture_dir.cleanup();capture_dir=None
     try:
-        while True:
+        while not _stop_requested:
             now=time.monotonic()
             if now>=check:
                 check=now+3
@@ -103,13 +108,17 @@ def main():
                 if not samples:emit(kind='heartbeat',app=app)
                 samples=[];deadline=time.monotonic()+2
     finally:
-        cleanup_capture()
-        if reader:reader.close()
+        # Flush the last incomplete batch before closing the pipe. A normal stop
+        # does not discard the final two seconds of presentation telemetry.
+        try:
+            if app and samples:emit(kind="sample",app=app,ms=samples)
+        finally:
+            cleanup_capture()
+            if reader:reader.close()
 if __name__=='__main__':
     if sys.argv[1:]==['--idle-check']:
         try:idle=GamescopeMetricsReader.get_focused_app_id()==769
         except Exception:idle=False
         print(json.dumps('idle' if idle else 'busy_or_unknown'));sys.exit(0)
-    def stop(signum,frame):raise SystemExit(0)
-    signal.signal(signal.SIGTERM,stop)
+    signal.signal(signal.SIGTERM,request_stop)
     main()
