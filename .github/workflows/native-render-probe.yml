@@ -51,6 +51,26 @@ jobs:
           set "status=%ERRORLEVEL%"
           type native-histograms.log
           if not "%status%"=="0" exit /b 1
+      - name: Build transparent loader and compare against original provider
+        shell: pwsh
+        run: |
+          $vcvars = Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c "call ""$vcvars"" && cl /nologo /std:c++17 /EHsc /O2 /MT /LD /DDECKBILD_NATIVE_FIXTURE_LOG /Iffx-sdk\Kits\FidelityFX\upscalers\include experiments\native-render-probe\NativeForwarder.cpp /link /OUT:NativeForwarder.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item ffx-sdk/Kits/FidelityFX/signedbin native-forwarder -Recurse
+          Copy-Item native-forwarder/amd_fidelityfx_loader_dx12.dll native-forwarder/DeckBildNativeOriginal.dll
+          Copy-Item NativeForwarder.dll native-forwarder/amd_fidelityfx_loader_dx12.dll -Force
+          $shader = (Resolve-Path experiments/native-render-probe/BufferStatistics.hlsl).Path
+          $direct = (Resolve-Path ffx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll).Path
+          $proxy = (Resolve-Path native-forwarder/amd_fidelityfx_loader_dx12.dll).Path
+          ./provider-fixture.exe $shader $direct direct
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DECKBILD_NATIVE_FIXTURE_RECEIPT = Join-Path $PWD 'forwarder-receipt.jsonl'
+          ./provider-fixture.exe $shader $proxy forwarded
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:DECKBILD_NATIVE_FIXTURE_RECEIPT
+          python -c "from pathlib import Path; import json; rows=[json.loads(s) for s in Path('forwarder-receipt.jsonl').read_text().splitlines()]; assert len(rows)==4, rows; assert all(r['source']=='synthetic_warp' and r['depth_size']==r['motion_size']==[96,64] and r['motion_scale']==[1,1] and r['provider_rc']==0 for r in rows); assert all(Path('direct-'+v+'.bin').read_bytes()==Path('forwarded-'+v+'.bin').read_bytes() for v in ('2.3.4','3.1.6')); print('PASS: five-export forwarding, four successful runtime dispatch receipts and two bit-identical original-provider outputs')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate actual GPU-generated receipt in Lab protocol
         shell: pwsh
         run: |
@@ -64,6 +84,7 @@ jobs:
           path: |
             native-histograms.log
             native-histograms.json
+            forwarder-receipt.jsonl
           if-no-files-found: error
   abi:
     runs-on: ubuntu-24.04
