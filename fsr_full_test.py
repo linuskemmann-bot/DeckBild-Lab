@@ -10,12 +10,12 @@ def data(p):
     if sys.byteorder!="little":x.byteswap()
     if not all(map(math.isfinite,x)) or not any(v>0 for i,v in enumerate(x) if i%4!=3):raise ValueError("output_values")
     return x
-def verify_mode(mode,raw):
+def verify_mode(mode,raw,physical=True):
     if b"sequence_contexts=1 completed_frames=6" not in raw:raise ValueError("missing_sequence")
-    a=re.findall(rb"(?m)^adapter_vendor=(\d+) adapter_device=(\d+) physical_amd_requested=1\r?$",raw)
+    a=re.findall(rb"(?m)^adapter_vendor=(\d+) adapter_device=(\d+) physical_amd_requested=([01])\r?$",raw)
     if len(a)!=1:raise ValueError("missing_adapter")
-    v,d=map(int,a[0])
-    if v!=4098 or not 0<d<=65535:raise ValueError("wrong_adapter")
+    v,d,flag=map(int,a[0])
+    if v!=(4098 if physical else 5140) or flag!=int(physical) or not 0<d<=65535:raise ValueError("wrong_adapter")
     if b"available_provider=3.1.6 id=17700776140660019206" not in raw:raise ValueError("missing_provider")
     for i in range(6):
         reset=int(i in (0,3))
@@ -25,7 +25,7 @@ def verify_mode(mode,raw):
         elif mode=="bypass":marker=f"bypass_frame={i} reset={reset} fence={i+1} model_dispatches=0 model_allocations=0"
         else:marker=f"producer_fence={2*i+1} consumer_fence={2*i+2} intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1"
         if marker.encode() not in raw:raise ValueError("missing_dispatch")
-    return [v,d,1]
+    return [v,d,flag]
 def run_full(root,payload,sdk,route,idle):
     root.mkdir(mode=0o700)
     base,steam,exe,strategy,probe,e=route
