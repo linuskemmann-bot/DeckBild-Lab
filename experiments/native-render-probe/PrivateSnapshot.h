@@ -17,6 +17,8 @@ struct CopyLease {
  bool listOwned=false;
  bool lifetimeVerified=false;
  bool submissionTracked=false;
+ ID3D12CommandQueue* queue=nullptr;
+ UINT64 generation=0;
 };
 inline D3D12_RESOURCE_STATES state(uint32_t s) noexcept {
  return s==FFX_API_RESOURCE_STATE_COMPUTE_READ?D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE:
@@ -33,6 +35,16 @@ struct Snapshot {
  ComPtr<ID3D12Resource> sourceDepth,sourceMotion;
  bool recorded=false;
  bool retired=false;
+private:
+ ComPtr<ID3D12CommandQueue> ownerQueue_;
+ ComPtr<ID3D12GraphicsCommandList> ownerList_;
+ ComPtr<ID3D12Fence> completion_;
+ UINT64 generation_=0;
+ bool sealed_=false,poisoned_=false;
+public:
+ Snapshot()=default;
+ Snapshot(const Snapshot&)=delete;
+ Snapshot& operator=(const Snapshot&)=delete;
  static bool sameDevice(ID3D12Device* d,ID3D12DeviceChild* r) noexcept {
   ComPtr<ID3D12Device> owner;ComPtr<IUnknown> a,b;
   return d&&r&&SUCCEEDED(r->GetDevice(IID_PPV_ARGS(&owner)))&&
@@ -50,7 +62,8 @@ struct Snapshot {
  }
  bool capture(const DispatchInputs& in,const CopyLease& lease) noexcept {
   if(recorded||!lease.stateVerified||!lease.listOwned||!lease.lifetimeVerified||!lease.submissionTracked||
-   !lease.device||!lease.list||!lease.depth||!lease.motion||!in.depth||!in.motion||
+   !lease.device||!lease.list||!lease.queue||!lease.generation||!lease.depth||!lease.motion||!in.depth||!in.motion||
+   lease.queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT||!sameDevice(lease.device,lease.queue)||
    in.commandList!=lease.list||in.depth->resource!=lease.depth||in.motion->resource!=lease.motion||
    lease.depth==lease.motion||lease.list->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||
    !sameDevice(lease.device,lease.depth)||!sameDevice(lease.device,lease.motion)||!sameDevice(lease.device,lease.list))return false;
@@ -62,7 +75,9 @@ struct Snapshot {
   // Bound allocation and do all fallible work before recording any commands.
   if(dd.Width*dd.Height*4+md.Width*md.Height*8>24ull*1024*1024)return false;
   ComPtr<ID3D12Resource> a,b;
-  if(!make(lease.device,dd,a)||!make(lease.device,md,b))return false;
+  ComPtr<ID3D12Fence> fence;
+  if(!make(lease.device,dd,a)||!make(lease.device,md,b)||FAILED(lease.device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence))))return false;
+  ownerQueue_=lease.queue;ownerList_=lease.list;completion_=fence;generation_=lease.generation;
   sourceDepth=lease.depth;sourceMotion=lease.motion;depth=a;motion=b;
   barrier(lease.list,sourceDepth.Get(),ds,D3D12_RESOURCE_STATE_COPY_SOURCE);
   lease.list->CopyResource(depth.Get(),sourceDepth.Get());
@@ -74,12 +89,28 @@ struct Snapshot {
   barrier(lease.list,motion.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   recorded=true;return true;
  }
- // Only valid with fence/value bound by the owner to this exact submission.
- bool retire(ID3D12Fence* ownerFence,UINT64 submittedValue) noexcept {
-  if(!recorded||!ownerFence||submittedValue==0)return false;
-  auto done=ownerFence->GetCompletedValue();
-  if(done==UINT64_MAX||done<submittedValue)return false;
-  retired=true;sourceDepth.Reset();sourceMotion.Reset();return true;
+ // Owner calls after ExecuteCommandLists on its serialized queue, with the
+ // exact closed list generation. The private fence cannot be accidentally
+ // satisfied by unrelated work. Caller must guarantee no later resubmission.
+ bool sealAfterExecute(ID3D12CommandQueue* queue,ID3D12GraphicsCommandList* list,UINT64 generation,
+                       bool singleSubmissionVerified) noexcept {
+  if(!recorded||sealed_||poisoned_||!singleSubmissionVerified||queue!=ownerQueue_.Get()||
+     list!=ownerList_.Get()||generation!=generation_)return false;
+  sealed_=true;
+  if(FAILED(queue->Signal(completion_.Get(),1))){poisoned_=true;return false;}
+  return true;
  }
+ // No wait, no caller-supplied fence or guessed timeline value.
+ bool poll() noexcept {
+  if(retired)return true;
+  if(!sealed_||poisoned_)return false;
+  auto done=completion_->GetCompletedValue();
+  if(done==UINT64_MAX){poisoned_=true;return false;}
+  if(done!=1)return false;
+  retired=true;sourceDepth.Reset();sourceMotion.Reset();ownerList_.Reset();ownerQueue_.Reset();return true;
+ }
+ bool poisoned()const noexcept{return poisoned_;}
+ // Owner must retain an unretired/poisoned snapshot until the exact submission
+ // is proven retired or device teardown is known complete. Never free by timeout.
 };
 }
