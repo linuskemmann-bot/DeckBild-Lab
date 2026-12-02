@@ -1,0 +1,104 @@
+name: Lab 0.4.23 Direct Updater compatibility
+on:
+  push:
+    branches: [experimental/fsr-updater-fix]
+    paths: ['.github/workflows/fsr-updater-fix.yml','plugin.json','package.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lab-updater-fix-0423
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: upstream-updater
+          persist-credentials: false
+      - name: Fetch immutable previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.22 --repo "$GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.22.zip
+          echo 'ca881c9d503c382d70a42273c8693ff7b1eff2d8ebcbc7e169c8cc3261b26f7a  DeckBild-Lab-0.4.22.zip' | sha256sum -c
+      - name: Reproduce actual updater rejection and fix only metadata
+        env:
+          PYTHONPATH: upstream-updater
+        run: |
+          python - <<'PY'
+          import json,os,zipfile,stat
+          from pathlib import Path
+          from direct_updater.package_validation import validate_package
+          base=Path('DeckBild-Lab-0.4.22.zip')
+          name='DeckBild Lab'
+          root='DeckBild Lab'
+          package='deckbild-lab'
+          try:
+              validate_package(base,name,'0.4.22',expected_root=root,expected_package_name=package)
+          except ValueError as e:
+              assert str(e)=='Conflicting manifest versions',str(e)
+              print('REPRODUCED: '+str(e))
+          else:
+              raise AssertionError('Previous updater rejection not reproduced')
+          folder=Path('release');folder.mkdir()
+          target=folder/'DeckBild-Lab-0.4.23.zip'
+          prefix=root+'/'
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as b:
+              assert a.testzip() is None
+              assert len(set(a.namelist()))==len(a.namelist())
+              replacements={}
+              for n in ('package.json','plugin.json'):
+                  old=json.loads(a.read(prefix+n));new=json.loads(Path(n).read_text())
+                  old['version']='0.4.23'
+                  assert old==new,(n,'nonversion metadata changed')
+                  replacements[prefix+n]=Path(n).read_bytes()
+              if prefix+'COMMIT.txt' in a.namelist():
+                  replacements[prefix+'COMMIT.txt']=(os.environ['GITHUB_SHA']+'\n').encode()
+              for i in a.infolist():
+                  assert i.filename.startswith(prefix) and '..' not in Path(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16)
+                  b.writestr(i,replacements.get(i.filename,a.read(i)))
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(target) as b:
+              assert a.namelist()==b.namelist() and b.testzip() is None
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n not in replacements)
+          result=validate_package(target,name,'0.4.23',expected_root=root,expected_package_name=package)
+          assert result['version']=='0.4.23' and result['root']==root
+          print('PASS: actual Direct Updater validator accepted 0.4.23; all executable bytes unchanged')
+          PY
+          cd release
+          sha256sum DeckBild-Lab-0.4.23.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.23-Updater-Fix
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/experimental/fsr-updater-fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.23-Updater-Fix
+          path: release
+      - name: Publish new immutable update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.4.22
+          if gh release view v0.4.23 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.4.23 DeckBild-Lab-0.4.23.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild Lab 0.4.23 – Direct Updater ZIP-Fix" --notes "Korrigiert widersprüchliche Versionsnummern in plugin.json und package.json. Fehler in 0.4.22 mit dem originalen Direct Updater 0.2.6 Validator reproduziert; 0.4.23 mit demselben Validator erfolgreich geprüft. Alle ausführbaren Dateien, FSR-Testpaket und privater automatischer GitHub-Upload unverändert. Kein Eingriff in Spielkonfiguration. Installation auf dem Steam Deck noch nicht praktisch bestätigt."
