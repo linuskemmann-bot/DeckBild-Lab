@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from hardware_benchmark_child import active_steam_app,enough_memory
 from fsr_diagnostics import diagnose,canonical_diagnostic
+from fsr_preflight import run as run_preflight,canonical_preflight
 COMMIT="6065518d46ddf91fc18b90dfc6baddd883a0bc55"
 MODEL="02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
 FILES={"direct-fsr.exe","standalone-fsr-test.py","README.txt","runway-scene-pool.hlsl","runway-cnn.hlsl","runway-linear-texture.hlsl","scene-linear-compose.hlsl","runway-texture-read.hlsl","data/weights.f32","data/frame-0-old-color.f32","data/frame-0-old-depth.f32",*(f"data/frame-{i}-{n}.f32" for i in range(6) for n in ("color","depth","motion"))}
@@ -41,9 +42,10 @@ def clean_report(r):
     for i,v in enumerate(rows):
         if v.get("frame")!=i or any(type(v.get(k)) not in (int,float) or not 0<=v[k]<=2e-5 for k in ("off_vs_bypass_max","same_vs_two_list_max")):raise ValueError("parity")
     return {"status":"passed","source_commit":COMMIT,"model_sha256":MODEL,"adapter":a,"parity":rows,"changed_pixels":changes,"frames":24,"runtime_approved":False,"physical_amd_requested":True,"physical_device_reported":True,"actual_game_route":False}
-def fail(code,diagnostic=None):
+def fail(code,diagnostic=None,preflight=None):
     report={"status":"failed","failure_code":code,"runtime_approved":False}
     if diagnostic is not None:report["diagnostic"]=canonical_diagnostic(diagnostic)
+    if preflight is not None:report["preflight"]=canonical_preflight(preflight)
     print("fsr_report_json="+json.dumps(report,separators=(",",":")),flush=True)
 
 def classify(r):
@@ -80,20 +82,26 @@ def main():
         try:stage(Path(sys.argv[1]).resolve(strict=True),payload)
         except (OSError,ValueError,KeyError,TypeError):return fail("payload_invalid")
         out=root/"result"
-        print("fsr_progress=AMD-Bibliotheken prüfen und Proton-Test starten",flush=True)
-        cmd=["/usr/bin/python3","-I","-u",str(payload/"standalone-fsr-test.py"),"--fetch-sdk","--proton",str(exe),"--steam-root",str(steam),"--out",str(out)]
+        print("fsr_progress=Proton, DirectX 12 und FSR-Loader separat prüfen",flush=True)
+        try:
+            rows,sdk=run_preflight(root,Path(sys.argv[1]).resolve(strict=True).parent/"fsr-preflight.exe",steam,exe,env)
+        except (OSError,ValueError,TypeError):return fail("payload_invalid")
+        if not all(row["passed"] for row in rows):return fail("preflight_failed",preflight=rows)
+        if active_steam_app() or not enough_memory():return fail("idle_or_memory",preflight=rows)
+        print("fsr_progress=Vorprüfung bestanden; vollständiger FSR-Test",flush=True)
+        cmd=["/usr/bin/python3","-I","-u",str(payload/"standalone-fsr-test.py"),"--sdk-dir",str(sdk),"--proton",str(exe),"--steam-root",str(steam),"--out",str(out)]
         try:
             with (root/"run.log").open("wb") as log:
                 p=subprocess.run(cmd,cwd=payload,stdout=log,stderr=subprocess.STDOUT,timeout=780,env=env)
-        except subprocess.TimeoutExpired:return fail("test_timeout",diagnose(out,{},-1,kind))
-        except OSError:return fail("process_failed",diagnose(out,{},-1,kind))
+        except subprocess.TimeoutExpired:return fail("test_timeout",diagnose(out,{},-1,kind),rows)
+        except OSError:return fail("process_failed",diagnose(out,{},-1,kind),rows)
         if active_steam_app() or not enough_memory():return fail("idle_or_memory")
         f=out/"report.json"
-        if not f.is_file() or f.stat().st_size>65536:return fail("invalid_result",diagnose(out,{},p.returncode,kind))
+        if not f.is_file() or f.stat().st_size>65536:return fail("invalid_result",diagnose(out,{},p.returncode,kind),rows)
         try:
             raw=json.loads(f.read_text());r=clean_report(raw)
             if (p.returncode==0)!=(r["status"]=="passed"):return fail("invalid_result")
-        except (OSError,ValueError,KeyError,TypeError):return fail("invalid_result")
+        except (OSError,ValueError,KeyError,TypeError):return fail("invalid_result",preflight=rows)
         if r["status"]=="failed":
             code=classify(raw)
             # Inspect only known fixed test markers, without uploading stdout.
@@ -105,6 +113,7 @@ def main():
                     if b"no AMD hardware adapter" in sample:code="adapter_unavailable"
                     elif b"FSR 3.1.6 not available" in sample:code="provider_unavailable"
                     elif b"actual SDK dispatch rejected" in sample or b"bypass FSR dispatch failed" in sample:code="dispatch_failed"
-            return fail(code,diagnose(out,raw,p.returncode,kind))
+            return fail(code,diagnose(out,raw,p.returncode,kind),rows)
+        r["preflight"]=rows
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()
