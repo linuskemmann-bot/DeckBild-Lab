@@ -142,7 +142,7 @@ class FixedMeasurement:
             await self.benchmark.stop();self.benchmark=None
     async def collector(self):
         # Dedicated store, no legacy per-segment upload. No image capture.
-        self.process=await start_worker("/usr/bin/python3","-u",str(Path(__file__).with_name("worker.py")),str(self.runtime/"fixed-no-image-pref"),str(self.plugin.bridge),
+        self.process=await start_worker("/usr/bin/python3","-u",str(Path(__file__).with_name("worker.py")),str(self.store.path/"no-image.json"),str(self.plugin.bridge),
                         stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=131072)
         try:
             while True:
@@ -166,7 +166,6 @@ class FixedMeasurement:
         root=self.runtime/"fixed-sessions"/run;root.mkdir(mode=0o700,parents=True,exist_ok=False)
         self.store=Store(root)
         # Unique absent capture preference in the dedicated run directory.
-        no_image=root/"no-image.json"
         self.process=None
         worker=asyncio.create_task(self.collector())
         first=None;deadline=time.monotonic()+900;ended=False
@@ -217,7 +216,8 @@ class FixedMeasurement:
         if not self.report:return
         for row in self.report["stages"].values():
             if row["status"] not in TERMINAL:row.update(status="cancelled" if reason in ("cancelled","interrupted") else "blocked",reason=reason,data=None)
-        self.report["finished_unix"]=max(self.report["started_unix"],int(time.time()))
+        if not self.report["finished_unix"]:
+            self.report["finished_unix"]=max(self.report["started_unix"],int(time.time()))
         self.report["summary"]={s:r["status"] for s,r in self.report["stages"].items()}
         self.phase="save_failed";self.persist()
         try:
