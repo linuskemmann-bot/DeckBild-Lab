@@ -108,7 +108,7 @@ class FixedMeasurement:
             self.release_pending=None if self.live_start else self.report["run_id"];self.persist()
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.30","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"dx12","scale":"fsr3","fg":"off"},"hardware":hw}
+                data={"lab_version":"0.4.31","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"dx12","scale":"fsr3","fg":"off"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
@@ -136,6 +136,12 @@ class FixedMeasurement:
             result=self.benchmark.start(True,False)
             if result!="started":
                 self.slot(name,"blocked","package_missing" if result=="package_missing" else "benchmark_failed");return
+            # Stop the synthetic workload if the user launches a game during it.
+            while not self.benchmark.task.done():
+                done,_=await asyncio.wait((self.benchmark.task,),timeout=2)
+                if not done and not await self.idle():
+                    await self.benchmark.stop()
+                    self.slot(name,"blocked","game_running");return
             await self.benchmark.task
             report=self.benchmark.report
             if report is None:self.slot(name,"failed","benchmark_failed");return
