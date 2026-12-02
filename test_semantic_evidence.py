@@ -1,5 +1,5 @@
 import unittest,copy
-from semantic_evidence import tags,hist,summarize_tags,ROLES
+from semantic_evidence import tags,hist,summarize_tags,ROLES,constants
 def batch():
     return {"schema":"semantic-tag-batch-v1","source":"native_streamline","command_buffer_present":True,"rejected":0,"rows":[{"role":i,"lifecycle":1,"size":[960,600],"format":10,"state":64,"extent":[0,0,0,0],"present":True,"removed":False} for i in range(73)]}
 def histogram():
@@ -35,4 +35,14 @@ class Test(unittest.TestCase):
         h=histogram();self.assertEqual(hist(h),h)
         h["counters"][9]-=1
         with self.assertRaises(ValueError):hist(h)
+    def test_constants_abi_and_nullable_fields(self):
+        p={"schema":"semantic-constants-v1","source":"native_streamline","version":2,
+           "near":.125,"far":1000,"fov":1,"aspect":1.6,"invalid_motion":None,"depth_separation":40,
+           "jitter":[.25,-.5],"motion_scale":[1/960,1/600],"pinhole":[None,None],
+           "matrices":[[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],None,None,None,None],
+           "flags":[1,1,2,0,0,0,0]}
+        self.assertEqual(constants(p),p)
+        for changes in ({"version":1},{"matrices":[[1],None,None,None,None]},{"jitter":[float("inf"),0]},{"flags":[3]*7},{"source":"synthetic_sdk_fixture"}):
+            with self.assertRaises(ValueError):constants({**p,**changes})
+        self.assertEqual(constants({**p,"version":1,"depth_separation":None})["version"],1)
 if __name__=="__main__":unittest.main()
