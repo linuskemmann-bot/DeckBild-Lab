@@ -1,0 +1,92 @@
+name: Publish exact qualified Lab 0.4.31 test update
+on:
+  push:
+    branches: [experimental/lab-one-button-v2]
+    paths: ['.github/workflows/publish-qualified-lab-0.4.31.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-qualified-lab-0.4.31
+  cancel-in-progress: false
+env:
+  PAIR_REPO: linuskemmann-bot/DeckBild
+  PAIR_SHA: '88bc104315cfd7d353be48b4dd76ac69bd743c39'
+  PAIR_RUN: '46963871833'
+  LAB_SHA: '035d76b83dd89c696865a469b1cae3a9c438ba48'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Require exact successful companion build and released package
+        run: |
+          set -euo pipefail
+          mkdir release
+          for i in $(seq 1 36); do
+            if curl -fsSL --max-time 15 "https://api.github.com/repos/$PAIR_REPO/releases/tags/v0.3.78" -o /tmp/pair-release.json; then
+              break
+            fi
+            sleep 15
+          done
+          jq -e --arg sha "$PAIR_SHA" '.tag_name=="v0.3.78" and .target_commitish==$sha and .draft==false and .prerelease==false' /tmp/pair-release.json
+          curl -fsSL --retry 4 --max-time 30 "https://api.github.com/repos/$PAIR_REPO/actions/runs/$PAIR_RUN" -o /tmp/run.json
+          jq -e --arg sha "$PAIR_SHA" '.head_sha==$sha and .status=="completed" and .conclusion=="success"' /tmp/run.json
+          name=DeckBild-Lab-0.4.31.zip
+          url="https://github.com/$PAIR_REPO/releases/download/v0.3.78/$name"
+          expected="$(jq -er --arg name "$name" --arg url "$url" '.assets[]|select(.name==$name and .browser_download_url==$url and .state=="uploaded")|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' /tmp/pair-release.json)"
+          curl -fL --retry 4 -o "release/$name" "$url"
+          curl -fL --retry 4 -o /tmp/pair-sums "https://github.com/$PAIR_REPO/releases/download/v0.3.78/SHA256SUMS"
+          grep -Fx "$expected  $name" /tmp/pair-sums
+          echo "$expected  $name" > release/SHA256SUMS
+          (cd release && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import json,stat,zipfile
+          from pathlib import PurePosixPath
+          with zipfile.ZipFile("release/DeckBild-Lab-0.4.31.zip") as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild Lab/plugin.json"))["name"]=="DeckBild Lab"
+              for m in ("plugin.json","package.json"):
+                  assert json.loads(z.read("DeckBild Lab/"+m))["version"]=="0.4.31"
+              assert len(z.namelist())==len(set(z.namelist()))
+              assert all(PurePosixPath(i.filename).parts[0]=="DeckBild Lab" and ".." not in PurePosixPath(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16) for i in z.infolist())
+              for n in ("fixed_measurement.py","fixed_report.py","native_route.py","worker.py","worker_lifecycle.py"):
+                  assert "DeckBild Lab/"+n in z.namelist()
+              assert b"startMeasurement(null,true)" in z.read("DeckBild Lab/dist/index.js")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.31-qualified
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/experimental/lab-one-button-v2'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.31-qualified
+          path: release
+      - name: Publish identical Lab updater package and verify public download
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.4.31 >/dev/null 2>&1; then
+            echo "Existing release: verify only; never overwrite."
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.30
+            gh release create v0.4.31 release/* --target "$LAB_SHA" --latest --title 'DeckBild Lab 0.4.31 – Start/Stopp und Spielstandard' --notes 'Testupdate, benötigt DeckBild 0.3.78. Ein Messknopf vor oder während Witcher 3. Spielstandard und natives FSR bleiben unverändert. Messung stoppen sichert die verfügbaren Daten und überträgt den Bericht automatisch privat. Native interne FSR-Renderdaten noch nicht verfügbar; Performance und verfügbare Hardwaredaten werden getrennt erfasst. Automatisierte Paket- und Regressionstests bestanden; praktische Steam-Deck-Abnahme steht aus.'
+          fi
+          mkdir downloaded
+          gh release download v0.4.31 --pattern DeckBild-Lab-0.4.31.zip --pattern SHA256SUMS --dir downloaded
+          for n in DeckBild-Lab-0.4.31.zip SHA256SUMS; do cmp "downloaded/$n" "release/$n"; done
+          digest="$(sha256sum release/DeckBild-Lab-0.4.31.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg sha "$LAB_SHA" --arg digest "sha256:$digest" '.tag_name=="v0.4.31" and .target_commitish==$sha and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.31.zip" and .digest==$digest)'
+          echo 'exact_lab_updater_release_verified=1'
