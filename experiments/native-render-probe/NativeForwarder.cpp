@@ -7,6 +7,9 @@
 #include <cmath>
 #include <atomic>
 #include "ffx_upscale.h"
+#ifdef DECKBILD_NATIVE_SESSION_LOG
+#include "SessionReceipt.h"
+#endif
 namespace {
 struct Functions {
  PfnFfxCreateContext create=nullptr;
@@ -19,6 +22,9 @@ INIT_ONCE once=INIT_ONCE_STATIC_INIT;
 Functions original{};
 HMODULE originalModule=nullptr;
 bool ready=false;
+#ifdef DECKBILD_NATIVE_SESSION_LOG
+deckbild::native_probe::SessionReceipt sessionReceipt;
+#endif
 #ifdef DECKBILD_NATIVE_FIXTURE_LOG
 // CI fixture only. No path is accepted from a dispatch descriptor.
 // A single newly-created local file, bounded to 64 fixed records.
@@ -83,6 +89,9 @@ BOOL CALLBACK initialize(PINIT_ONCE,PVOID,PVOID*) noexcept {
 #ifdef DECKBILD_NATIVE_FIXTURE_LOG
  initReceipt();
 #endif
+#ifdef DECKBILD_NATIVE_SESSION_LOG
+ sessionReceipt.initialize(self);
+#endif
  return TRUE;
 }
 bool available() noexcept {return InitOnceExecuteOnce(&once,initialize,nullptr,nullptr)&&ready;}
@@ -105,6 +114,9 @@ ffxReturnCode_t ffxDispatch(ffxContext* c,const ffxDispatchDescHeader* d){
  const auto rc=original.dispatch(c,d);
 #ifdef DECKBILD_NATIVE_FIXTURE_LOG
  logDispatch(d,rc);
+#endif
+#ifdef DECKBILD_NATIVE_SESSION_LOG
+ sessionReceipt.observe(d,rc);
 #endif
  return rc;
 }
