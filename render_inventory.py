@@ -154,12 +154,23 @@ class Profiler:
         drm={"status":"observed","clients":len(clients),"engine_keys":sorted(engines),"memory_max_kib":mem,"interval_ms":None,"engine_busy_ms":{}}
         prev=self.previous
         if prev and prev[0]==identity and set(prev[2])==set(clients) and 0<now-prev[1]<=3600*10**9:
-            sums={}
+            sums={};coverage={}
             for key in engines:
-                if all(key in clients[c]["engine_ns"] and key in prev[2][c]["engine_ns"] and clients[c]["engine_ns"][key]>=prev[2][c]["engine_ns"][key] for c in clients):
-                    sums[key]=round(sum(clients[c]["engine_ns"][key]-prev[2][c]["engine_ns"][key] for c in clients)/1e6,3)
+                # A client without a reported engine counter is not a zero.
+                # Preserve the count of eligible contributors, and never
+                # bridge a reset/disappearance or a counter that became visible.
+                deltas=[]
+                for c in clients:
+                    before=prev[2][c]["engine_ns"].get(key)
+                    after=clients[c]["engine_ns"].get(key)
+                    if before is not None and after is not None and after>=before:
+                        deltas.append(after-before)
+                if deltas:
+                    sums[key]=round(sum(deltas)/1e6,3)
+                    coverage[key]=len(deltas)
             if sums and round((now-prev[1])/1e6,3)>0:
                 drm["interval_ms"]=round((now-prev[1])/1e6,3);drm["engine_busy_ms"]=sums
+                drm["engine_contributors"]=coverage
         self.previous=(identity,now,clients)
         result["drm"]=drm;return result
 def canonical(data):
@@ -181,7 +192,7 @@ def canonical(data):
     for row in data["runtime_samples"]:
         require(type(row) is dict and set(row)=={"runtime_candidates","drm"})
         enumlist(row["runtime_candidates"],RUNTIME)
-        d=row["drm"];require(type(d) is dict and set(d)=={"status","clients","engine_keys","memory_max_kib","interval_ms","engine_busy_ms"})
+        d=row["drm"];require(type(d) is dict and set(d)==({"status","clients","engine_keys","memory_max_kib","interval_ms","engine_busy_ms"}|({"engine_contributors"} if "engine_contributors" in d else set())))
         require(d["status"] in ("observed","unavailable") and type(d["clients"]) is int and 0<=d["clients"]<=8)
         enumlist(d["engine_keys"],ENGINES)
         require(type(d["memory_max_kib"]) is dict and set(d["memory_max_kib"])<={k+"_"+r for k in ("total","resident","shared","active") for r in REGIONS})
@@ -189,6 +200,9 @@ def canonical(data):
         require(type(d["engine_busy_ms"]) is dict and set(d["engine_busy_ms"])<=set(d["engine_keys"]))
         require(all(type(v) in (float,int) and 0<=v<=8*2**63/1e6 for v in d["engine_busy_ms"].values()))
         require((d["interval_ms"] is None and not d["engine_busy_ms"]) or (type(d["interval_ms"]) in (int,float) and 0<d["interval_ms"]<=3600000 and bool(d["engine_busy_ms"])))
+        if "engine_contributors" in d:
+            c=d["engine_contributors"]
+            require(type(c) is dict and set(c)==set(d["engine_busy_ms"]) and all(type(v) is int and 1<=v<=d["clients"] for v in c.values()))
         require((d["status"]=="observed")==bool(d["clients"]))
         if not d["clients"]:require(not d["engine_keys"] and not d["memory_max_kib"] and d["interval_ms"] is None)
     return data
