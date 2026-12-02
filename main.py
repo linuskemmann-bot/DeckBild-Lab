@@ -171,7 +171,7 @@ class Plugin:
     async def set_recording(self,enabled:bool,persist=True):
         if not isinstance(enabled,bool):raise ValueError('boolean required')
         async with self.lock:
-            if enabled and (self.realism_benchmark.status()['state']=='running' or getattr(self,'fsr_benchmark',self.realism_benchmark).status()['state']=='running'):return await self.status()
+            if enabled and (self.realism_benchmark.status()['state']=='running' or (hasattr(self,'fsr_benchmark') and self.fsr_benchmark.status()['state']=='running')):return await self.status()
             if persist:
                 self.pref.parent.mkdir(parents=True,exist_ok=True)
                 tmp=self.pref.with_suffix('.tmp');fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
@@ -212,7 +212,7 @@ class Plugin:
                 result=await self._helper(Path(__file__).with_name('worker.py'),'--idle-check',timeout=6)
                 if result!='idle':return 'close_games'
             except (OSError,ValueError,TypeError):return 'close_games'
-            if getattr(self,'fsr_benchmark',self.realism_benchmark).status()['state']=='running':return 'already_running'
+            if (hasattr(self,'fsr_benchmark') and self.fsr_benchmark.status()['state']=='running'):return 'already_running'
             return self.realism_benchmark.start(True,False)
     async def start_fsr_benchmark(self,confirmed:bool):
         async with self.lock:
