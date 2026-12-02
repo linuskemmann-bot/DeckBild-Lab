@@ -1,0 +1,81 @@
+name: Publish qualified Lab 0.4.30 fixed measurement
+on:
+  push:
+    branches: [experimental/fsr-gpu-timing-device]
+    paths: ['.github/workflows/publish-fixed-measurement-0.4.30.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lab-fixed-measurement-0.4.30
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Require exact successful companion build and verified published pair
+        run: |
+          set -euo pipefail
+          repo=linuskemmann-bot/DeckBild
+          commit=bddfcba67c60e65bec6dbcd89488b930da9dcd70
+          mkdir release
+          curl -fsSL --retry 4 --max-time 30 "https://api.github.com/repos/$repo/releases/tags/v0.3.77" -o /tmp/pair-release.json
+          jq -e --arg commit "$commit" '.tag_name=="v0.3.77" and .target_commitish==$commit and .draft==false and .prerelease==false' /tmp/pair-release.json
+          curl -fsSL --retry 4 --max-time 30 "https://api.github.com/repos/$repo/actions/runs/46951016217" -o /tmp/run.json
+          jq -e --arg commit "$commit" '.head_sha==$commit and .status=="completed" and .conclusion=="success"' /tmp/run.json
+          name=DeckBild-Lab-0.4.30.zip
+          url="https://github.com/$repo/releases/download/v0.3.77/$name"
+          expected="$(jq -er --arg name "$name" --arg url "$url" '.assets[]|select(.name==$name and .browser_download_url==$url and .state=="uploaded")|.digest|select(test("^sha256:[a-f0-9]{64}$"))|sub("^sha256:";"")' /tmp/pair-release.json)"
+          test "$expected" = cb94dd14b60dc3b9210714131749a998c659221950c84f5dded1cf6a7b19f9fd
+          curl -fL --retry 4 -o "release/$name" "$url"
+          echo "$expected  $name" > release/SHA256SUMS
+          (cd release && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import json,zipfile,stat
+          from pathlib import PurePosixPath
+          with zipfile.ZipFile("release/DeckBild-Lab-0.4.30.zip") as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild Lab/plugin.json"))["name"]=="DeckBild Lab"
+              for m in ("plugin.json","package.json"):
+                  assert json.loads(z.read("DeckBild Lab/"+m))["version"]=="0.4.30"
+              assert all(PurePosixPath(i.filename).parts[0]=="DeckBild Lab" and ".." not in PurePosixPath(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16) for i in z.infolist())
+              for n in ("fixed_measurement.py","fixed_report.py","observation_sync.py","game_observation.py"):
+                  assert "DeckBild Lab/"+n in z.namelist()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.30-qualified
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/experimental/fsr-gpu-timing-device'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.30-qualified
+          path: release
+      - name: Publish regular Lab updater package and verify public download
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.4.30 >/dev/null 2>&1; then
+            echo "Existing release: verify exact payload, never overwrite."
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.29
+            gh release create v0.4.30 release/* --target 93c89cfa282d94cb334049bc92637e705b764071 --latest --title 'DeckBild Lab 0.4.30 – Einheitliche Messung' --notes 'Benötigt DeckBild 0.3.77. Ein Messknopf, fester Ablauf: Umgebung, Hardwaretest, FSR-Test und Witcher-3-DX12-Spielsitzung. Spiele vorher schließen, interne/externe Frame Generation aus. Nach Aufforderung Witcher 3 starten, mindestens 120 Sekunden spielen, vollständig schließen. Automatische private Übertragung eines gemeinsamen Berichts, keine Zwischenablage. Unveränderte bestehende Benchmark-Binaries und passive Diagnose. Gemeinsame Paket-, Profil-, Updater- und simulierte Mess-/Versandtests bestanden. Realer Steam-Deck-Durchlauf noch offen.'
+          fi
+          mkdir downloaded
+          gh release download v0.4.30 --pattern DeckBild-Lab-0.4.30.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-Lab-0.4.30.zip release/DeckBild-Lab-0.4.30.zip
+          digest="$(sha256sum release/DeckBild-Lab-0.4.30.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.4.30" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.30.zip" and .digest==$digest)'
+          echo 'exact_lab_updater_release_verified=1'
