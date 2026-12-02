@@ -32,7 +32,10 @@ static int execute(int argc,wchar_t**argv){
  PROCESS_INFORMATION pi{};
  std::wstring cmd;
  for(int i=3;i<argc;i++){if(i>3)cmd+=L' ';cmd+=quote(argv[i]);}
- bool ok=CreateProcessW(argv[3],cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi);
+ std::wstring application=argv[3];auto slash=application.find_last_of(L"\\\\/");
+ if(slash==std::wstring::npos){CloseHandle(input);CloseHandle(output);return 27;}
+ std::wstring cwd=application.substr(0,slash);
+ bool ok=CreateProcessW(argv[3],cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,cwd.c_str(),&si,&pi);
  DWORD err=ok?0:GetLastError(),written=0;
  if(!ok){char marker[96];int n=snprintf(marker,sizeof(marker),"probe_child_create_error=%lu\n",err);WriteFile(output,marker,n,&written,nullptr);}
  CloseHandle(input);
