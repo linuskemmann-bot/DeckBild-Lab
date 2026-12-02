@@ -1,0 +1,48 @@
+"""Future host-owned native render evidence envelope.
+
+This module accepts metadata and compact GPU histograms, never pixels or
+pointers. The existing private report boundary must validate the exact run.
+Host authentication and queue proof are separate prerequisites; a JSON source
+label alone is never authorization to access the GPU.
+"""
+import json,re
+from native_dispatch_receipt import canonical as dispatch,summarize as summarize_dispatch
+from semantic_evidence import tags,hist,summarize_tags,req,ROLES
+MAX_BYTES=512*1024
+def empty(run):
+    return {"schema":"native-render-evidence-v1","run_id":run,"ffx":[],"semantic":[],"histograms":[]}
+def canonical(d,run):
+    req(type(run) is str and re.fullmatch(r"[a-f0-9]{32}",run))
+    req(type(d) is dict and set(d)==set(empty(run)) and d["schema"]=="native-render-evidence-v1" and d["run_id"]==run)
+    f=d["ffx"];s=d["semantic"];h=d["histograms"]
+    req(type(f) is list and len(f)<=64 and type(s) is list and len(s)<=64 and type(h) is list and len(h)<=64)
+    for i,r in enumerate(f,1):
+        dispatch(r,run);req(r["sequence"]==i)
+    last=-1
+    for row in s:
+        req(type(row) is dict and set(row)=={"offset_ms","batch"})
+        t=row["offset_ms"];req(type(t) is int and last<=t<=3600000);last=t
+        tags(row["batch"])
+    last=-1
+    for row in h:
+        req(type(row) is dict and set(row)=={"offset_ms","sample","semantic_index"})
+        t=row["offset_ms"];req(type(t) is int and last<=t<=3600000);last=t
+        i=row["semantic_index"];req(type(i) is int and 0<=i<len(s) and s[i]["offset_ms"]<=t)
+        p=hist(row["sample"])
+        # A histogram must be associated with an observed role/extent. This
+        # validates consistency, not live queue ownership or actual execution.
+        req(any(r["role"]==p["role"] and r["present"] and r["size"]==p["size"] for r in s[i]["batch"]["rows"]))
+    req(len(json.dumps(d,separators=(",",":"),allow_nan=False).encode())<=MAX_BYTES)
+    return d
+def summarize(d,run):
+    canonical(d,run)
+    roles=summarize_tags([r["batch"] for r in d["semantic"]])
+    for row in d["histograms"]:
+        p=row["sample"];key=ROLES[p["role"]]
+        r=roles["roles"][key]
+        # Distinguish reported samples from independent GPU qualification.
+        r["reported_histogram_samples"]=r.get("reported_histogram_samples",0)+1
+        r["reported_grid_points"]=r.get("reported_grid_points",0)+p["counters"][0]
+    return {"ffx":summarize_dispatch(d["ffx"],run),"semantic":roles,
+            "histogram_count":len(d["histograms"]),"raw_buffer_captured":False,
+            "independent_gpu_execution_verified":False}
