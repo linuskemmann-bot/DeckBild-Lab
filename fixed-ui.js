@@ -2,6 +2,7 @@
 // Reuses its native Decky API, components and existing device authentication.
 const confirmMeasurement=callable("confirm_measurement");
 const cancelMeasurement=callable("cancel_measurement");
+const restoreMeasurementProfile=callable("restore_measurement_profile");
 function fixedLaunchOptions() {
     return new Promise((resolve,reject)=>{
         let subscription, done=false;
@@ -26,14 +27,38 @@ async function fixedWriteOptions(before,next) {
     }
     throw Error("Steam hat die Startoptionen noch nicht bestätigt.");
 }
+async function fixedCleanup() {
+    const before=await fixedLaunchOptions();
+    const plan=await restoreMeasurementProfile(before,false);
+    if(plan?.error||plan?.phase!=="restore_prepared")return plan;
+    const verified=await fixedWriteOptions(before,plan.launch);
+    return await restoreMeasurementProfile(verified,true);
+}
 const fixedLabels={idle:"Bereit",preparing:"FSR-Diagnoseprofil wird eingerichtet",prepared:"Steam-Bestätigung ausstehend",hardware:"Hardwaretest",fsr:"FSR-Test · drei Auflösungen",waiting_game:"Witcher 3 DX12 jetzt starten",gameplay:"Spielsitzung läuft",close_game:"Messdauer erreicht · Stopp möglich",finished:"Messung beendet",save_failed:"Bericht nicht vollständig gespeichert · erneut prüfen"};
-const fixedErrors={game_running:"Hardwaretest bei laufendem Spiel blockiert; Spieldaten werden separat erfasst.",bridge_unavailable:"DeckBild 0.3.77 oder neuer wird benötigt. Beide Plugins aktualisieren.",profile_prepare_failed:"FSR-Diagnoseprofil konnte nicht vorbereitet werden. DeckBild-Profil prüfen; keine fremden Grafikmodifikationen überschreiben.",launch_not_confirmed:"Steam-Startoptionen nicht bestätigt. Messung fortsetzen oder in DeckBild zurücksetzen.",measurement_busy:"Eine Messung oder ein noch nicht gesicherter Bericht ist vorhanden.",sync_failed:"Privater Versand fehlgeschlagen; Bericht bleibt lokal.",save_failed:"Bericht wird lokal aufbewahrt; Speicher oder Warteschlange prüfen."};
+const fixedErrors={game_running:"Hardwaretest bei laufendem Spiel blockiert; Spieldaten werden separat erfasst.",bridge_unavailable:"DeckBild 0.3.77 oder neuer wird benötigt. Beide Plugins aktualisieren.",profile_prepare_failed:"FSR-Diagnoseprofil konnte nicht vorbereitet werden. DeckBild-Profil prüfen; keine fremden Grafikmodifikationen überschreiben.",launch_not_confirmed:"Steam-Startoptionen nicht bestätigt. Messung fortsetzen oder in DeckBild zurücksetzen.",measurement_busy:"Eine Messung oder ein noch nicht gesicherter Bericht ist vorhanden.",cleanup_pending:"Vorheriges Messprofil wird noch zurückgestellt.",sync_failed:"Privater Versand fehlgeschlagen; Bericht bleibt lokal.",save_failed:"Bericht wird lokal aufbewahrt; Speicher oder Warteschlange prüfen."};
 function Content() {
     const [s,setS]=SP_REACT.useState(null), [busy,setBusy]=SP_REACT.useState(false), [error,setError]=SP_REACT.useState(""), [advanced,setAdvanced]=SP_REACT.useState(false);
     const locked=SP_REACT.useRef(false);
     SP_REACT.useEffect(()=>{
         let mounted=true,running=false;
-        const refresh=async()=>{if(running)return;running=true;try{const x=await status();if(mounted)setS(x);}catch{if(mounted)setError("Lab nicht erreichbar. Plugin aktualisieren oder neu öffnen.");}finally{running=false;}};
+        let nextCleanup=0;
+        const refresh=async()=>{
+            if(running)return;running=true;
+            try{
+                let x=await status();
+                if(x?.fixed?.cleanup_pending&&!x.fixed.active&&!locked.current&&Date.now()>=nextCleanup){
+                    locked.current=true;nextCleanup=Date.now()+5000;
+                    try{
+                        const r=await fixedCleanup();
+                        if(r?.error==="profile_changed"||r?.error==="profile_recovery_required")nextCleanup=Date.now()+30000;
+                    }catch{/* durable backend obligation retained, no automatic overwrite */}
+                    finally{locked.current=false;}
+                    x=await status();
+                }
+                if(mounted)setS(x);
+            }catch{if(mounted)setError("Lab nicht erreichbar. Plugin aktualisieren oder neu öffnen.");}
+            finally{running=false;}
+        };
         void refresh();const timer=setInterval(()=>void refresh(),2000);
         return()=>{mounted=false;clearInterval(timer);};
     },[]);
@@ -46,8 +71,11 @@ function Content() {
     };
     const primary=()=>void action(async()=>{
         if(f?.active){
-            await cancelMeasurement();return;
+            await cancelMeasurement();
+            try{await fixedCleanup();}catch{/* deferred and shown in status */}
+            return;
         }
+        if(f?.cleanup_pending){await fixedCleanup();return;}
         const before=await fixedLaunchOptions();
         const result=await startMeasurement(before,true);
         if(result?.error)throw Error(result.error);
@@ -65,8 +93,12 @@ function Content() {
     return SP_JSX.jsxs(SP_JSX.Fragment,{children:[
       SP_JSX.jsxs(DFL.PanelSection,{title:"Einheitliche Messung · v1",children:[
         info("Vor oder während Witcher 3 starten. Beim Stoppen werden die bis dahin vorhandenen Daten gespeichert und automatisch privat übertragen. Hardwaretests bei laufendem Spiel werden als blockiert dokumentiert."),
-        btn(busy?"Messung wird verarbeitet …":f?.active?"Messung stoppen":"Messung starten",primary,busy||!f||phase==="save_failed"),
+        btn(busy?"Messung wird verarbeitet …":f?.active?"Messung stoppen":"Messung starten",primary,busy||!f||phase==="save_failed"||!!f?.cleanup_pending&&!f?.active),
         metric("Status",fixedLabels[phase]??phase),
+        f?.cleanup_pending&&info(f.cleanup_error==="profile_changed"||f.cleanup_error==="profile_recovery_required"
+            ?"Rückstellung blockiert: Grafikprofil oder Startoptionen wurden geändert. Keine fremden Einstellungen überschrieben."
+            :f.cleanup_error==="game_running"?"Messung gespeichert. Profilrückstellung nach Spielende."
+            :"Temporäres Messprofil wird zurückgestellt, sobald das Spiel geschlossen ist."),
         f?.progress&&info(f.progress),
         phase==="waiting_game"&&info("Hardware- und FSR-Phasen sind beendet. Starte jetzt Witcher 3 in DX12. Die Datenerfassung läuft automatisch."),
         (phase==="gameplay"||phase==="close_game")&&metric("Spielzeit",String(f?.elapsed_s??0)+" / mindestens 120 s"),
