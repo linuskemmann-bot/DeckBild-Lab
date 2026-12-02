@@ -10,6 +10,16 @@ from fixed_report import SCHEMA,STAGES,TERMINAL,FixedOutbox,performance
 from telemetry import Store
 from worker_lifecycle import start_worker,stop_worker
 
+def observer_reason(error):
+    # Only stable, public reason codes are retained; never raw exception text.
+    if isinstance(error,(OSError,asyncio.TimeoutError)):return "bridge_unavailable"
+    code=str(error)
+    if code in {"observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","game_not_observed"}:return code
+    if code=="profile_not_confirmed":return "observer_not_loaded"
+    if code=="profile_changed":return "observer_profile_changed"
+    if code=="bridge_unavailable":return code
+    return "observation_missing"
+
 class Bridge:
     def __init__(self,settings):
         self.path=Path(settings).parent/"DeckBild"/"fixed-measurement.sock"
@@ -173,16 +183,16 @@ class FixedMeasurement:
     async def measure_game(self):
         self.phase="waiting_game";self.slot("gameplay","running","not_started")
         run=self.report["run_id"]
-        attached=False
+        attached=False;observation_error=None
         try:
             if self.live_start:
                 await self.bridge.request(run,"attach")
                 self.release_pending=run;self.persist()
             else:await self.bridge.request(run,"arm",options=self.options)
             attached=True
-        except (ValueError,OSError,asyncio.TimeoutError):
+        except (ValueError,OSError,asyncio.TimeoutError) as e:
             # Standalone performance remains available without the optional FSR observer.
-            pass
+            observation_error=observer_reason(e)
         root=self.runtime/"fixed-sessions"/run;root.mkdir(mode=0o700,parents=True,exist_ok=False)
         self.store=Store(root)
         # Unique absent capture preference in the dedicated run directory.
@@ -193,7 +203,8 @@ class FixedMeasurement:
             while time.monotonic()<deadline and not self.stop_requested:
                 if attached:
                     try:p=await self.bridge.request(run,"probe")
-                    except (ValueError,OSError,asyncio.TimeoutError):attached=False;p={}
+                    except (ValueError,OSError,asyncio.TimeoutError) as e:
+                        observation_error=observer_reason(e);attached=False;p={}
                 else:
                     active=self.store.active
                     running=bool(active and active.get("app_id")==292030)
@@ -205,8 +216,9 @@ class FixedMeasurement:
                 elif p.get("seen_running") is True:
                     ended=True;break
                 await asyncio.sleep(2)
-        except (ValueError,OSError,asyncio.TimeoutError):pass
+        except (ValueError,OSError,asyncio.TimeoutError) as e:observation_error=observer_reason(e)
         finally:
+            if first is not None:self.elapsed=max(self.elapsed,min(3600,int(time.monotonic()-first)))
             worker.cancel()
             try:await worker
             except asyncio.CancelledError:pass
@@ -222,12 +234,16 @@ class FixedMeasurement:
         if attached and (ended or self.stop_requested):
             try:
                 obs=(await self.bridge.request(run,"collect" if ended else "snapshot"))["report"];observation_encode(obs)
-            except (ValueError,OSError,asyncio.TimeoutError,KeyError,TypeError):obs=None
+            except (ValueError,OSError,asyncio.TimeoutError,KeyError,TypeError) as e:
+                obs=None;observation_error=observer_reason(e)
         pstatus="missing" if not any(s["sample_count"] for s in retained) else "partial" if total>20 or self.store.error else "passed"
         ostatus="missing" if obs is None else "passed" if obs["full_sample_coverage"] else "partial"
         data={"duration_s":min(3600,self.elapsed),"segments":retained,"segments_total":total,"performance_status":pstatus,"observation_status":ostatus,"observation":obs}
-        ok=ended and self.elapsed>=120 and pstatus==ostatus=="passed"
-        reason="ok" if ok else "cancelled" if self.stop_requested else "game_timeout" if not ended else "short_session" if self.elapsed<120 else "gameplay_incomplete"
+        finished=ended or self.stop_requested
+        ok=finished and self.elapsed>=120 and pstatus==ostatus=="passed"
+        reason=("ok" if ok else observation_error if obs is None and observation_error else
+                "game_timeout" if not finished else "short_session" if self.elapsed<120 else
+                "performance_missing" if pstatus=="missing" else "gameplay_incomplete")
         self.slot("gameplay","passed" if ok else "partial" if obs or retained else "failed",reason,data)
     async def run(self):
         reason="not_started"
