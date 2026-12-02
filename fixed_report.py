@@ -108,8 +108,37 @@ def environment(data):
             and p["scale"] in ("stock","auto","fsr2","fsr3","fsr4","xess","dlss","nis","native","unknown")
             and p["fg"] in ("off","xe","fsr","auto","dlss","on","fsr3","fsr4","unknown"))
     scalar_metrics(data["hardware"]);return data
+def render_inputs(data):
+    """Derived from validated adapter packets and actual observed FSR dispatches.
+    A texture descriptor is not a GPU readback, and motion scale is not a vector.
+    """
+    from game_observation import BACKEND
+    result={}
+    rows=(data.get("observation") or {}).get("samples",{}).get(BACKEND,[])
+    for role,metric in (("depth","depth_valid_fraction"),("motion","motion_mean_px")):
+        values=[];candidates=0;descriptors=[]
+        for seg in data["segments"]:
+            for packet in seg["adapter_samples"]:
+                producer=packet.get("producer")
+                if role=="depth" and packet.get("depth_candidate_bound") is True:candidates+=1
+                if packet.get("buffers",{}).get(role) is True and producer in ("fsr_dispatch","game_adapter"):
+                    if metric in packet:values.append(packet[metric])
+        for row in rows:
+            size=row[role+"_size"];fmt=row[role+"_fmt"]
+            if all(size) and fmt:
+                item={"width":size[0],"height":size[1],"format_id":fmt}
+                if role=="motion":item["motion_scale"]=row["motion_scale"]
+                if item not in descriptors and len(descriptors)<16:descriptors.append(item)
+        result[role]={"status":"producer_reported_statistics" if values else "dispatch_metadata" if descriptors else "candidate_only" if candidates else "unavailable",
+                      "dispatch_descriptors":descriptors,"candidate_samples":candidates,
+                      "statistic":metric,"statistic_samples":len(values),
+                      "minimum":min(values) if values else None,"maximum":max(values) if values else None,
+                      "mean":round(sum(values)/len(values),5) if values else None,
+                      "raw_buffer_captured":False}
+    return result
 def gameplay(data):
-    keys(data,("duration_s","segments","segments_total","performance_status","observation_status","observation"))
+    fields=("duration_s","segments","segments_total","performance_status","observation_status","observation")
+    keys(data,(*fields,"render_inputs") if "render_inputs" in data else fields)
     integer(data["duration_s"],0,3600);integer(data["segments_total"],0,100)
     require(type(data["segments"]) is list and len(data["segments"])<=20 and len(data["segments"])<=data["segments_total"])
     for p in data["segments"]:check_performance(p)
@@ -117,6 +146,7 @@ def gameplay(data):
     if data["observation"] is not None:encode_observation(data["observation"])
     else:require(data["observation_status"]=="missing")
     require((data["performance_status"]!="missing")==bool(any(p["sample_count"] for p in data["segments"])))
+    if "render_inputs" in data:require(data["render_inputs"]==render_inputs(data))
     return data
 def canonical(report):
     keys(report,("schema","run_id","started_unix","finished_unix","stages","runtime_approved","execution","summary"))
