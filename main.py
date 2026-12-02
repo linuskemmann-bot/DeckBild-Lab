@@ -51,8 +51,11 @@ class Plugin:
                 fixed=getattr(self,'fixed',None)
                 if fixed:
                     try:
-                        if fixed.phase=='save_failed' and fixed.report:await fixed.finish('interrupted')
-                        if fixed.box.pending():await asyncio.to_thread(fixed.box.send_one)
+                        if fixed.phase=='save_failed' and fixed.report:
+                            async with fixed.lock:await fixed.finish('interrupted')
+                        if fixed.box.pending():
+                            sent=await asyncio.to_thread(fixed.box.send_one)
+                            if sent=='uploaded' and fixed.error=='sync_failed':fixed.error=None
                     except Exception:fixed.error='sync_failed'
                 # Preserve earlier pending synthetic reports.
                 box=getattr(self,'benchmark_outbox',None)
