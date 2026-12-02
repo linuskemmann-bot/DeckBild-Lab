@@ -60,7 +60,7 @@ def process_candidate(comm,cmdline):
         name=part.replace(b"\\",b"/").rsplit(b"/",1)[-1].lower()
         if name==b"witcher3.exe":return True
     return False
-def probe(home,proc=Path("/proc"),uid=None):
+def probe(home,proc=Path("/proc"),uid=None,on_match=None):
     uid=os.geteuid() if uid is None else uid
     fallback={"state":"unavailable","api":"unknown","modules":[]}
     try:
@@ -79,18 +79,23 @@ def probe(home,proc=Path("/proc"),uid=None):
                 if len(cmdline)>32768 or not process_candidate(comm,cmdline):continue
                 with (p/"maps").open("rb") as f:raw=f.read(MAX_MAP+1)
                 result=parse_maps(raw,folders,identities)
-                if result:found.append(result)
+                if result:found.append((result,p,raw))
             except PermissionError:denied=True
             except (OSError,ValueError):continue
-        if len(found)==1:return found[0]
+        if len(found)==1:
+            result,p,raw=found[0]
+            if on_match is not None:
+                try:on_match(p,raw,uid)
+                except (OSError,ValueError,TypeError):pass
+            return result
         if len(found)>1:return {"state":"ambiguous","api":"unknown","modules":[]}
         return {"state":"unavailable" if denied else "not_observed","api":"unknown","modules":[]}
     except (OSError,ValueError,TypeError,KeyError):return fallback
 
-def evidence(home,uid):
+def evidence(home,uid,on_match=None):
     # File evidence is independent from process mapping. Exactly one DX12 install.
     from native_abi import preflight
-    route=probe(home,uid=uid)
+    route=probe(home,uid=uid,on_match=on_match)
     info=inspect_witcher(home,include_paths=True)
     targets=[t for t in info.get("targets",[]) if t["mode"]=="DX12"]
     abi=preflight(Path(targets[0]["folder"])) if info["state"]=="found" and len(targets)==1 else {"loader_import":"unknown","loader_exports":"unknown","dispatch_verified":False,"imported_symbols":[],"exported_symbols":[]}
