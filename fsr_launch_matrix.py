@@ -48,7 +48,9 @@ def stage_run(base,steam,exe,strategy,probe,e,mode,sdk=None):
     # Authoritative receipt written by the executable, not by Wine/Steam.
     raw=sample(receipt)
     row=parse(mode,rc,raw)
-    if not row["passed"]:
+    if rc==-124:row["signals"]=["timeout"]
+    if rc==-125:row["signals"]=["spawn_error"]
+    if not row["passed"] and rc not in (-124,-125):
         diagnostic=parse(mode,rc,sample(log)+b"\n"+sample(base/"proton-log/steam-0.log"))
         row["signals"]=diagnostic["signals"] or row["signals"]
         # Never pass solely on console markers.
@@ -82,6 +84,9 @@ def matrix(root,source,home,env,idle):
             base=root/(kind+"-"+strategy);base.mkdir(mode=0o700)
             e=context(base,steam,exe,strategy,env)
             init=launch(init_command(steam,exe,strategy,probe),base,e,base/"init.log",80)
+            if init==-124:
+                attempts.append(dict(proton=kind,strategy=strategy,init_exit=init,stages=[dict(stage="hello",passed=False,signals=["timeout"])]));return attempts,None,sdk
+            if init is None:init=-125
             stages=[]
             for mode in ("hello","d3d12","sdk_download","fsr"):
                 if not idle() or time.monotonic()>deadline:break
@@ -104,7 +109,7 @@ def matrix(root,source,home,env,idle):
             if not stages:break
             attempts.append(dict(proton=kind,strategy=strategy,init_exit=init,stages=stages))
             if len(stages)==4 and all(s["passed"] for s in stages):return attempts,(base,steam,exe,strategy,probe,e),sdk
-            if any(s["stage"]=="sdk_download" and not s["passed"] for s in stages):return attempts,None,sdk
+            if any((s["stage"]=="sdk_download" and not s["passed"]) or "timeout" in s.get("signals",[]) for s in stages):return attempts,None,sdk
     return attempts,None,sdk
 def full_launch(base,steam,exe,strategy,probe,e,args,log):
     # Execute the immutable original PE via a dedicated Windows child process.
@@ -114,4 +119,5 @@ def full_launch(base,steam,exe,strategy,probe,e,args,log):
     rc=launch(cmd,base,e,log,320)
     raw=sample(receipt)
     actual=re.findall(rb"(?m)^probe_child_exit=(\d{1,10})\r?$",raw)
+    if not raw:raw=sample(log)
     return (rc,raw,int(actual[-1]) if len(actual)==1 else None)
