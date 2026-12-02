@@ -345,7 +345,7 @@ class FixedMeasurement:
             observation_error=observer_reason(e)
         # Always collect the read-only ABI evidence, even for an immediate stop.
         # Subsequent mapped-module probes can still improve it during gameplay.
-        await self.native_route()
+        if self.report["stages"]["environment"].get("data") and self.report["stages"]["environment"]["data"]["requested_profile"]["scale"]=="stock":await self.native_route()
         root=self.checkpoint_path(run);root.mkdir(mode=0o700,exist_ok=False)
         self.store=Store(root)
         # Unique absent capture preference in the dedicated run directory.
