@@ -47,7 +47,7 @@ class Plugin:
             if fixed and fixed.phase=='save_failed' and fixed.report:
                 try:
                     async with fixed.lock:
-                        if fixed.phase=='save_failed':await fixed.finish('interrupted')
+                        if fixed.phase=='save_failed' and not fixed.busy:await fixed.finish('interrupted')
                 except (OSError,ValueError,TypeError,KeyError):fixed.error='save_failed'
             if not self.sync.config():return
             try:
