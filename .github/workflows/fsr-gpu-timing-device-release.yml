@@ -1,0 +1,150 @@
+name: Lab 0.4.29 consolidated physical timing
+on:
+  push:
+    branches: [experimental/fsr-gpu-timing-device]
+    paths: ['.github/workflows/fsr-gpu-timing-device-release.yml','fsr_timing_device.py','fsr_timing_report.py','test_fsr_timing_device.py','fsr_benchmark_child.py','fsr_report.py','hardware_benchmark.py','src/index.tsx','package.json','plugin.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-fsr-gpu-timing-device
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test existing and FSR backend
+        run: |
+          python -m py_compile fsr_timing_device.py fsr_timing_report.py fsr_gpu_timing.py fsr_render_diag.py fsr_graphics_env.py fsr_launch_matrix.py fsr_full_test.py fsr_preflight.py fsr_diagnostics.py fsr_report.py benchmark_upload.py fsr_benchmark_child.py hardware_benchmark.py main.py
+          python -m unittest -v test_fsr_timing_device test_fsr_gpu_timing test_fsr_render_diag test_fsr_graphics_env test_fsr_launch_matrix test_fsr_preflight test_fsr_diagnostics test_fsr_upload test_fsr_benchmark test_worker_lifecycle test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup test_architecture_quick
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build native Gaming Mode UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+          node --check dist/index.js
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: upstream-updater
+          persist-credentials: false
+      - name: Fetch exact successful four-resolution research artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15612183004/zip" > timing.zip
+          echo 'df25f68951b252db3bb335bc639bc8661aa5bc1e54bdc06a0b47ee08b42225a7  timing.zip' | sha256sum -c
+          python - <<'PY'
+          import zipfile,hashlib,json
+          from pathlib import Path
+          with zipfile.ZipFile('timing.zip') as z:
+              assert z.testzip() is None
+              exe=z.read('probe/direct-fsr.exe');h=z.read('probe/direct-fsr.sha256').decode().strip()
+              assert hashlib.sha256(exe).hexdigest()==h
+              for name,w,h in [('small',96,64),('800p',640,400),('glasses',560,540),('900p',800,450)]:
+                  r=json.loads(z.read('timed-'+name+'/timing-report.json'))
+                  assert r['status']=='passed' and r['extent']==[w,h] and r['output_extent']==[w*2,h*2]
+                  assert r['physical_gpu_measurement'] is False
+                  assert set(r['modes'])=={'bypass','same-on'} and all(len(v)==6 for v in r['modes'].values())
+              p=Path('probe');p.mkdir();(p/'timed-fsr.exe').write_bytes(exe);(p/'timed-fsr.sha256').write_text(hashlib.sha256(exe).hexdigest()+'\n')
+          PY
+      - name: Restore verified 0.4.28 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.28 --repo "$GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.28.zip
+          echo 'a27cd4086cff8c758e92c91e47aa488d5f8754dd065853b85c78b5cfcb0a916b  DeckBild-Lab-0.4.28.zip' | sha256sum -c
+      - name: Assemble and verify with actual Direct Updater validator
+        env:
+          PYTHONPATH: upstream-updater
+        run: |
+          python - <<'PY'
+          import json,os,stat,zipfile
+          from pathlib import Path
+          from direct_updater.package_validation import validate_package
+          from fsr_benchmark_child import stage
+          target=Path('release');target.mkdir()
+          prefix='DeckBild Lab/'
+          replacements={prefix+n:Path(n).read_bytes() for n in ('hardware_benchmark.py','fsr_report.py','fsr_benchmark_child.py','package.json','plugin.json','dist/index.js')}
+          replacements[prefix+'COMMIT.txt']=(os.environ['GITHUB_SHA']+'\n').encode()
+          additions={prefix+n:Path(n).read_bytes() for n in ('fsr_timing_device.py','fsr_timing_report.py','fsr_gpu_timing.py')}
+          for n in ('timed-fsr.exe','timed-fsr.sha256'):
+              additions[prefix+'fsr-benchmark/'+n]=Path('probe',n).read_bytes()
+          base=Path('DeckBild-Lab-0.4.28.zip')
+          new=target/'DeckBild-Lab-0.4.29.zip'
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(new,'w',zipfile.ZIP_DEFLATED) as b:
+              assert a.testzip() is None and len(set(a.namelist()))==len(a.namelist())
+              assert set(replacements)<=set(a.namelist()) and not set(additions)&set(a.namelist())
+              assert all(n.startswith(prefix) for n in a.namelist())
+              for i in a.infolist():
+                  assert '..' not in Path(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16)
+                  b.writestr(i,replacements.get(i.filename,a.read(i)))
+              for n,d in additions.items():
+                  i=zipfile.ZipInfo(n);i.create_system=3;i.external_attr=0o100644<<16;i.compress_type=zipfile.ZIP_DEFLATED;b.writestr(i,d)
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(new) as b:
+              assert b.testzip() is None and set(b.namelist())==set(a.namelist())|set(additions)
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n not in replacements)
+              p=json.loads(b.read(prefix+'package.json'));m=json.loads(b.read(prefix+'plugin.json'))
+              assert p['version']==m['version']=='0.4.29'
+              assert m['name']=='DeckBild Lab' and p['name']=='deckbild-lab'
+              assert b'FSR-GitHub-Upload' in b.read(prefix+'dist/index.js')
+              b.extractall('verified-install')
+          r=validate_package(new,'DeckBild Lab','0.4.29',expected_root='DeckBild Lab',expected_package_name='deckbild-lab')
+          assert r['version']=='0.4.29'
+          manifest=stage(Path('verified-install/DeckBild Lab/fsr-benchmark').resolve(),Path('verified-payload'))
+          assert manifest['fixture_revision']=='precompiled-dxbc-v1'
+          from fsr_timing_device import stage_timing
+          stage_timing(Path('verified-install/DeckBild Lab/fsr-benchmark'),Path('verified-timing.exe'))
+          assert Path('verified-timing.exe').read_bytes()==Path('probe/timed-fsr.exe').read_bytes()
+          from fsr_preflight import stage_probe
+          stage_probe(Path('verified-install/DeckBild Lab/fsr-preflight.exe'),Path('verified-probe.exe'))
+          print('PASS: actual Direct Updater validator; original compatibility executable, model, data and private upload preserved; separately pinned timing executable verified')
+          PY
+          python -m compileall -q 'verified-install/DeckBild Lab'
+          node --check 'verified-install/DeckBild Lab/dist/index.js'
+          cd release
+          sha256sum DeckBild-Lab-0.4.29.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.29-GPU-Timing
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/experimental/fsr-gpu-timing-device'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.29-GPU-Timing
+          path: release
+      - name: Publish only tested immutable regular update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.4.28
+          if gh release view v0.4.29 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.4.29 DeckBild-Lab-0.4.29.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild Lab 0.4.29 – GPU-Leistungstest" --notes "Unveränderte 24-FSR-Kompatibilitätsframes, danach getrennte GPU-Timestamp-Messung mit 36 weiteren Frames bei 1280x800, 1120x1080 und 1600x900. Je 6 Frames FSR allein und FSR mit Modell, separate Shader-Pipelinezeiten und Readback, private strukturierte Berichte. Vorhandener Proton-Prefix nur im temporären Testbereich. Unveränderte Spielprofile, kein Live-Spieltest. Windows-WARP-Strukturtest 48/48 Frames, kleine 12 Referenzframes bitgenau. Keine physische Leistungsfreigabe vor Gerätebericht."
