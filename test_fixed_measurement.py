@@ -140,6 +140,7 @@ class Test(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(100)
         async def bridge(run,op,**kw):
             if op=="attach":raise ValueError("profile_not_confirmed")
+            if op=="release":raise ValueError("session_missing")
             raise AssertionError("Unexpected bridge call")
         self.c.bridge.request=bridge
         with patch.object(self.c,"collector",collector):
@@ -151,6 +152,32 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["reason"],"observer_not_loaded")
         self.assertEqual(row["status"],"partial")
         self.assertGreater(sum(x["sample_count"] for x in row["data"]["segments"]),0)
+        self.assertEqual(len(self.c.box.pending()),1)
+    async def test_stock_live_measurement_records_selection(self):
+        async def busy():return False
+        self.c.idle=busy
+        ready=asyncio.Event()
+        async def collector():
+            self.c.store.focus(292030)
+            self.c.store.ingest({"kind":"sample","app":292030,"ms":[20,22,18]})
+            ready.set()
+            await asyncio.sleep(100)
+        async def bridge(run,op,**kw):
+            if op=="attach":return {"phase":"armed","passive":True,"selection":{"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}}
+            if op=="probe":return {"running":True,"seen_running":True}
+            if op=="snapshot":raise ValueError("observer_not_loaded")
+            if op=="release":return {"phase":"released"}
+            raise AssertionError(op)
+        self.c.bridge.request=bridge
+        with patch.object(self.c,"collector",collector):
+            result=await self.c.begin("%command%")
+            self.assertTrue(result["live"])
+            await asyncio.wait_for(ready.wait(),5)
+            await asyncio.wait_for(self.c.cancel(),10)
+        self.assertEqual(self.c.report["stages"]["environment"]["data"]["requested_profile"]["scale"],"stock")
+        self.assertEqual(self.c.report["stages"]["gameplay"]["reason"],"observer_not_loaded")
+        self.assertGreater(sum(x["sample_count"] for x in self.c.report["stages"]["gameplay"]["data"]["segments"]),0)
+        self.assertFalse(self.c.state()["cleanup_pending"])
         self.assertEqual(len(self.c.box.pending()),1)
     async def test_deferred_cleanup_survives_reload_and_upload(self):
         calls=[]
