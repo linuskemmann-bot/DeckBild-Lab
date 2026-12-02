@@ -77,9 +77,17 @@ class HostSession:
         if self.frozen is not None:return self.frozen
         self.guard();require(self.marker_identity is not None)
         require(self.read(MARKER,33)==((self.run+"\n").encode(),self.marker_identity))
+        # Retain a validated prefix before closing the session. A malformed
+        # producer must never prevent stopping the owned marker.
+        try:before=self.read_evidence()
+        except (OSError,ValueError,TypeError,Conflict):before=None
         os.unlink(MARKER,dir_fd=self.fd);os.fsync(self.fd)
         # A writer already past its marker check may finish afterwards. Freeze
         # a bounded complete-line prefix now; do not claim exact final-frame
         # coverage or wait synchronously for the render process.
-        self.frozen=self.read_evidence()
+        try:self.frozen=self.read_evidence()
+        except (OSError,ValueError,TypeError,Conflict):
+            if before is None:raise
+            self.frozen=before
+        if before is not None and len(before["ffx"])>len(self.frozen["ffx"]):self.frozen=before
         return self.frozen
