@@ -1,0 +1,236 @@
+"""Fixed single-button Lab controller. Existing benchmark workloads are unchanged."""
+import asyncio,json,os,re,socket,stat,struct,tempfile,time,uuid
+from pathlib import Path
+from hardware import Hardware
+from hardware_benchmark import HardwareBenchmark,FSRBenchmark
+from benchmark_upload import canonical as canonical_hardware
+from fsr_report import canonical as canonical_fsr
+from observation_sync import encode as observation_encode
+from fixed_report import SCHEMA,STAGES,TERMINAL,FixedOutbox,performance
+from telemetry import Store
+from worker_lifecycle import start_worker,stop_worker
+
+class Bridge:
+    def __init__(self,settings):
+        self.path=Path(settings).parent/"DeckBild"/"fixed-measurement.sock"
+    async def request(self,run,op,**kw):
+        s=self.path.lstat()
+        if not stat.S_ISSOCK(s.st_mode) or s.st_uid!=os.geteuid() or s.st_mode&0o077:raise ValueError("bridge_unavailable")
+        reader,writer=await asyncio.wait_for(asyncio.open_unix_connection(str(self.path),limit=1024*1024+1),5)
+        try:
+            sock=writer.get_extra_info("socket")
+            _,uid,_=struct.unpack("3i",sock.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,struct.calcsize("3i")))
+            if uid!=os.geteuid():raise ValueError("bridge_unavailable")
+            data=json.dumps(dict(schema=1,run=run,op=op,**kw),allow_nan=False).encode()
+            if len(data)>32768:raise ValueError("bridge_unavailable")
+            writer.write(data+b"\n");await writer.drain()
+            raw=await asyncio.wait_for(reader.readline(),180 if op=="prepare" else 30)
+            if not raw.endswith(b"\n") or len(raw)>1024*1024+1:raise ValueError("bridge_unavailable")
+            result=json.loads(raw)
+            if result.get("ok") is not True:raise ValueError(result.get("error","bridge_unavailable"))
+            return result["result"]
+        finally:
+            writer.close()
+            try:await writer.wait_closed()
+            except OSError:pass
+
+def atomic(path,data):
+    fd,name=tempfile.mkstemp(prefix=".fixed-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w") as f:json.dump(data,f,allow_nan=False,separators=(",",":"));f.flush();os.fsync(f.fileno())
+        os.replace(name,path)
+    finally:Path(name).unlink(missing_ok=True)
+
+class FixedMeasurement:
+    def __init__(self,plugin,settings,runtime,user):
+        self.plugin=plugin;self.settings=Path(settings);self.runtime=Path(runtime);self.user=user
+        self.settings.mkdir(parents=True,exist_ok=True)
+        s=self.settings.lstat()
+        if not stat.S_ISDIR(s.st_mode) or s.st_uid!=os.geteuid() or s.st_mode&0o022:raise ValueError("unsafe settings")
+        self.state_path=self.settings/"fixed-measurement-state.json"
+        self.box=FixedOutbox(settings);self.bridge=Bridge(settings);self.lock=asyncio.Lock()
+        self.report=None;self.phase="idle";self.task=None;self.benchmark=None;self.store=None;self.process=None
+        self.options=None;self.error=None;self.elapsed=0;self.receipt=None;self.release_pending=None
+    @property
+    def busy(self):return self.phase not in ("idle","finished","save_failed")
+    def persist(self):
+        atomic(self.state_path,{"phase":self.phase,"report":self.report,"release_pending":self.release_pending,"receipt":self.receipt})
+    def slot(self,name,status,reason,data=None):
+        self.report["stages"][name]={"status":status,"reason":reason,"data":data};self.persist()
+    def state(self):
+        slots={} if not self.report else {k:{"status":v["status"],"reason":v["reason"]} for k,v in self.report["stages"].items()}
+        try:
+            pending=len(self.box.pending());uploaded=len(list(self.box.path.glob("*.sent")))
+        except (ValueError,OSError):pending=uploaded=0
+        return {"active":self.busy,"phase":self.phase,"stages":slots,"elapsed_s":self.elapsed,"progress":self.benchmark.progress if self.benchmark else "",
+                "pending":pending,"uploaded":uploaded,"error":self.error,"run_id":self.report["run_id"] if self.report else None,
+                "delivery":"uploaded" if self.receipt and (self.box.path/(self.receipt+".sent")).is_file() else "pending" if self.receipt else "idle"}
+    async def release(self):
+        if not self.release_pending:return
+        try:await self.bridge.request(self.release_pending,"release")
+        except ValueError as e:
+            if str(e)!="session_missing":return
+        except (OSError,asyncio.TimeoutError):return
+        self.release_pending=None;self.persist()
+    async def recover(self):
+        try:
+            from observation_sync import read_private
+            saved=json.loads(read_private(self.state_path,1024*1024+32768))
+        except FileNotFoundError:return
+        except (ValueError,OSError,TypeError):
+            self.phase="save_failed";self.error="invalid_saved_run";return
+        self.report=saved.get("report");self.release_pending=saved.get("release_pending");self.receipt=saved.get("receipt")
+        self.phase=saved.get("phase","idle")
+        if self.report and self.phase!="finished":
+            # Never rerun half of a fixed workload after a plugin reload.
+            await self.finish("interrupted")
+        await self.release()
+    async def idle(self):
+        try:return await self.plugin._helper(Path(__file__).with_name("worker.py"),"--idle-check",timeout=6)=="idle"
+        except (OSError,ValueError,TypeError):return False
+    async def begin(self,before):
+        async with self.lock:
+            if type(before) is not str or len(before.encode())>16384:return {"error":"launch_not_confirmed"}
+            if self.phase=="prepared" and self.report:
+                try:return await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
+                except (ValueError,OSError,asyncio.TimeoutError):return {"error":"profile_prepare_failed"}
+            if self.busy or self.phase=="save_failed":return {"error":"measurement_busy"}
+            await self.release()
+            if self.release_pending:return {"error":"bridge_unavailable"}
+            if any(b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark)) or not await self.idle():
+                return {"error":"game_running"}
+            await self.plugin.set_recording(False,persist=False)
+            self.report={"schema":SCHEMA,"run_id":uuid.uuid4().hex,"started_unix":int(time.time()),"finished_unix":0,
+                         "runtime_approved":False,"execution":False,"stages":{s:{"status":"pending","reason":"not_started","data":None} for s in STAGES},"summary":{}}
+            self.phase="preparing";self.error=None;self.elapsed=0;self.receipt=None
+            self.release_pending=self.report["run_id"];self.persist()
+            try:
+                hw=Hardware().sample()
+                data={"lab_version":"0.4.30","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"dx12","scale":"fsr3","fg":"off"},"hardware":hw}
+                self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
+                result=await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
+                if type(result.get("launch")) is not str:raise ValueError("profile_prepare_failed")
+                self.phase="prepared";self.persist();return result
+            except (ValueError,OSError,asyncio.TimeoutError):
+                self.error="profile_prepare_failed";await self.finish("profile_prepare_failed");return {"error":self.error}
+    async def confirm(self,options):
+        async with self.lock:
+            if self.phase!="prepared":return {"error":"invalid_phase"}
+            try:await self.bridge.request(self.report["run_id"],"confirm",options=options)
+            except (ValueError,OSError,asyncio.TimeoutError):return {"error":"launch_not_confirmed"}
+            self.options=options;self.phase="hardware";self.persist()
+            self.task=asyncio.create_task(self.run());return self.state()
+    async def measure_benchmark(self,name,kind,validator):
+        self.phase=name;self.slot(name,"running","not_started")
+        if not await self.idle():self.slot(name,"blocked","idle_unknown");return
+        root=Path(__file__).resolve().parent/("realism-benchmark" if name=="hardware" else "fsr-benchmark")
+        self.benchmark=kind(root,self.user,None)
+        try:
+            result=self.benchmark.start(True,False)
+            if result!="started":
+                self.slot(name,"blocked","package_missing" if result=="package_missing" else "benchmark_failed");return
+            await self.benchmark.task
+            report=self.benchmark.report
+            if report is None:self.slot(name,"failed","benchmark_failed");return
+            try:data=validator(report)
+            except (ValueError,TypeError,KeyError):self.slot(name,"failed","benchmark_failed");return
+            complete=self.benchmark.state=="complete"
+            if name=="fsr" and complete:
+                complete=data.get("status")=="passed" and data.get("timing",{}).get("status")=="passed"
+            self.slot(name,"passed" if complete else "failed","ok" if complete else "incomplete_timing" if name=="fsr" and data.get("status")=="passed" else "benchmark_failed",data)
+        finally:
+            await self.benchmark.stop();self.benchmark=None
+    async def collector(self):
+        # Dedicated store, no legacy per-segment upload. No image capture.
+        self.process=await start_worker("/usr/bin/python3","-u",str(Path(__file__).with_name("worker.py")),str(self.runtime/"fixed-no-image-pref"),str(self.plugin.bridge),
+                        stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=131072)
+        try:
+            while True:
+                line=await asyncio.wait_for(self.process.stdout.readline(),20)
+                if not line:break
+                data=json.loads(line)
+                if data.get("kind")=="focus" and data.get("app")!=292030:
+                    self.store.focus(0)
+                elif data.get("app")==292030 or data.get("kind")=="error":
+                    self.store.ingest(data)
+        except (OSError,ValueError,TypeError,asyncio.TimeoutError):self.store.error="collector_error"
+        finally:
+            p=self.process;self.process=None
+            await stop_worker(p);self.store.finish("stopped")
+    async def measure_game(self):
+        self.phase="waiting_game";self.slot("gameplay","running","not_started")
+        run=self.report["run_id"]
+        try:await self.bridge.request(run,"arm",options=self.options)
+        except (ValueError,OSError,asyncio.TimeoutError):
+            self.slot("gameplay","blocked","bridge_unavailable");return
+        root=self.runtime/"fixed-sessions"/run;root.mkdir(mode=0o700,parents=True,exist_ok=False)
+        self.store=Store(root)
+        # Unique absent capture preference in the dedicated run directory.
+        no_image=root/"no-image.json"
+        self.process=None
+        worker=asyncio.create_task(self.collector())
+        first=None;deadline=time.monotonic()+900;ended=False
+        try:
+            while time.monotonic()<deadline:
+                p=await self.bridge.request(run,"probe")
+                if p.get("running") is True:
+                    if first is None:first=time.monotonic();deadline=first+1800
+                    self.elapsed=int(time.monotonic()-first)
+                    self.phase="close_game" if self.elapsed>=120 else "gameplay"
+                elif p.get("seen_running") is True:
+                    ended=True;break
+                await asyncio.sleep(2)
+        except (ValueError,OSError,asyncio.TimeoutError):pass
+        finally:
+            worker.cancel()
+            try:await worker
+            except asyncio.CancelledError:pass
+            self.store.finish("stopped")
+        raw=json.loads(self.store.export(limit=100))["reports"]
+        segments=[]
+        for item in reversed(raw):
+            try:
+                if item.get("app_id")==292030:segments.append(performance(item))
+            except (ValueError,KeyError,TypeError):continue
+        total=len(segments);retained=segments if total<=20 else segments[:10]+segments[-10:]
+        obs=None
+        if ended:
+            try:
+                obs=(await self.bridge.request(run,"collect"))["report"];observation_encode(obs)
+            except (ValueError,OSError,asyncio.TimeoutError,KeyError,TypeError):obs=None
+        pstatus="missing" if not any(s["sample_count"] for s in retained) else "partial" if total>20 or self.store.error else "passed"
+        ostatus="missing" if obs is None else "passed" if obs["full_sample_coverage"] else "partial"
+        data={"duration_s":min(3600,self.elapsed),"segments":retained,"segments_total":total,"performance_status":pstatus,"observation_status":ostatus,"observation":obs}
+        ok=ended and self.elapsed>=120 and pstatus==ostatus=="passed"
+        reason="ok" if ok else "game_timeout" if not ended else "short_session" if self.elapsed<120 else "gameplay_incomplete"
+        self.slot("gameplay","passed" if ok else "partial" if obs or retained else "failed",reason,data)
+    async def run(self):
+        reason="not_started"
+        try:
+            await self.measure_benchmark("hardware",HardwareBenchmark,canonical_hardware)
+            await self.measure_benchmark("fsr",FSRBenchmark,canonical_fsr)
+            await self.measure_game()
+        except asyncio.CancelledError:reason="cancelled"
+        except Exception:reason="interrupted"
+        finally:await self.finish(reason)
+    async def finish(self,reason):
+        if not self.report:return
+        for row in self.report["stages"].values():
+            if row["status"] not in TERMINAL:row.update(status="cancelled" if reason in ("cancelled","interrupted") else "blocked",reason=reason,data=None)
+        self.report["finished_unix"]=max(self.report["started_unix"],int(time.time()))
+        self.report["summary"]={s:r["status"] for s,r in self.report["stages"].items()}
+        self.phase="save_failed";self.persist()
+        try:
+            self.receipt=self.box.enqueue(self.report)
+            self.phase="finished";self.persist()
+        except (OSError,ValueError,TypeError,KeyError):self.error="save_failed";self.persist()
+        await self.release()
+        self.options=None;self.store=None
+    async def cancel(self):
+        async with self.lock:
+            if self.task and not self.task.done():
+                self.task.cancel()
+                try:await self.task
+                except asyncio.CancelledError:pass
+            elif self.busy:await self.finish("cancelled")
+            return self.state()
