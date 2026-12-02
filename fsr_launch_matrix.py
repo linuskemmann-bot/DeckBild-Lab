@@ -4,6 +4,7 @@ import json,os,re,subprocess,sys,time
 from pathlib import Path
 from fsr_preflight import parse,stage_probe,fetch_sdk,canonical_preflight
 from fsr_diagnostics import sample
+from fsr_graphics_env import graphics_env,prefix_dlls,canonical_graphics
 ORDER=("ge_10_32","experimental","proton_10")
 STRATEGIES=("direct","runtime")
 def win(path):
@@ -52,7 +53,7 @@ def stage_run(base,steam,exe,strategy,probe,e,mode,sdk=None):
     if rc==-125:row["signals"]=["spawn_error"]
     if not row["passed"] and rc not in (-124,-125):
         diagnostic=parse(mode,rc,sample(log)+b"\n"+sample(base/"proton-log/steam-0.log"))
-        row["signals"]=diagnostic["signals"] or row["signals"]
+        row["signals"]=list(dict.fromkeys([s for s in row["signals"]+diagnostic["signals"] if s!="no_marker"])) or ["no_marker"]
         # Never pass solely on console markers.
     row["receipt"]=bool(raw)
     return row
@@ -75,7 +76,9 @@ def canonical_matrix(rows):
                 required={"hello":"hello","d3d12":"d3d12","fsr":"fsr316"}[b["stage"]]
                 if b.get("receipt") is not True or b.get("exit")!=0 or m.get("entered")!=1 or m.get(required)!=1:raise ValueError("missing independent receipt")
                 if b["stage"]!="hello" and (m.get("adapter_vendor")!=4098 or not 0<m.get("adapter_device",0)<=65535):raise ValueError("missing AMD adapter")
-        clean.append(dict(proton=kind,strategy=strategy,init_exit=init,stages=base))
+        result=dict(proton=kind,strategy=strategy,init_exit=init,stages=base)
+        if "graphics" in row:result["graphics"]=canonical_graphics(row["graphics"])
+        clean.append(result)
     return clean
 def matrix(root,source,home,env,idle):
     probe=root/"matrix-probe.exe";stage_probe(source,probe)
@@ -86,11 +89,14 @@ def matrix(root,source,home,env,idle):
             if command(steam,exe,strategy,probe,["hello"]) is None:continue
             if not idle() or time.monotonic()>deadline:return attempts,None,sdk
             base=root/(kind+"-"+strategy);base.mkdir(mode=0o700)
-            e=context(base,steam,exe,strategy,env)
+            local,graphics=graphics_env(env,steam,home,os.geteuid())
+            e=context(base,steam,exe,strategy,local)
             init=launch(init_command(steam,exe,strategy,probe),base,e,base/"init.log",80)
             if init==-124:
                 attempts.append(dict(proton=kind,strategy=strategy,init_exit=init,stages=[dict(stage="hello",passed=False,signals=["timeout"])]));return attempts,None,sdk
             if init is None:init=-125
+            try:graphics.update(prefix_dlls(base/"prefix",exe))
+            except OSError:pass
             stages=[]
             for mode in ("hello","d3d12","sdk_download","fsr"):
                 if not idle() or time.monotonic()>deadline:break
@@ -111,7 +117,7 @@ def matrix(root,source,home,env,idle):
                 stages.append(row)
                 if not row["passed"]:break
             if not stages:break
-            attempts.append(dict(proton=kind,strategy=strategy,init_exit=init,stages=stages))
+            attempts.append(dict(proton=kind,strategy=strategy,init_exit=init,stages=stages,graphics=graphics))
             if len(stages)==4 and all(s["passed"] for s in stages):return attempts,(base,steam,exe,strategy,probe,e),sdk
             if any((s["stage"]=="sdk_download" and not s["passed"]) or "timeout" in s.get("signals",[]) for s in stages):return attempts,None,sdk
     return attempts,None,sdk
