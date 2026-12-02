@@ -47,8 +47,24 @@ jobs:
           if errorlevel 1 exit /b 1
           cl /nologo /std:c++17 /EHsc /O2 /W4 /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ipinned-source\experiments\realism-lite\d3d12 experiments\native-render-probe\ProviderFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:provider-fixture.exe
           if errorlevel 1 exit /b 1
-          provider-fixture.exe experiments\native-render-probe\BufferStatistics.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll
-          if errorlevel 1 exit /b 1
+          provider-fixture.exe experiments\native-render-probe\BufferStatistics.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll > native-histograms.log 2>&1
+          set "status=%ERRORLEVEL%"
+          type native-histograms.log
+          if not "%status%"=="0" exit /b 1
+      - name: Validate actual GPU-generated receipt in Lab protocol
+        shell: pwsh
+        run: |
+          python -m unittest -v test_native_histogram
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from native_histogram import read_fixture_log,summarize; from pathlib import Path; import json; receipts=read_fixture_log(Path('native-histograms.log').read_text()); result=summarize(receipts,'synthetic_warp'); assert result['sample_count']==8192 and result['depth']['valid']==result['motion']['valid']==8192 and result['depth']['histogram'][4]==result['motion']['histogram'][2]==8192; print(json.dumps(result)); Path('native-histograms.json').write_text(json.dumps(receipts,indent=2))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-native-histogram-evidence
+          path: |
+            native-histograms.log
+            native-histograms.json
+          if-no-files-found: error
   abi:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
