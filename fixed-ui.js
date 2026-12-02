@@ -35,7 +35,7 @@ async function fixedCleanup() {
     return await restoreMeasurementProfile(verified,true);
 }
 const fixedLabels={idle:"Bereit",preparing:"FSR-Diagnoseprofil wird eingerichtet",prepared:"Steam-Bestätigung ausstehend",hardware:"Hardwaretest",fsr:"FSR-Test · drei Auflösungen",waiting_game:"Witcher 3 DX12 jetzt starten",gameplay:"Spielsitzung läuft",close_game:"Messdauer erreicht · Stopp möglich",finished:"Messung beendet",save_failed:"Bericht nicht vollständig gespeichert · erneut prüfen"};
-const fixedErrors={game_running:"Hardwaretest bei laufendem Spiel blockiert; Spieldaten werden separat erfasst.",bridge_unavailable:"DeckBild 0.3.77 oder neuer wird benötigt. Beide Plugins aktualisieren.",profile_prepare_failed:"FSR-Diagnoseprofil konnte nicht vorbereitet werden. DeckBild-Profil prüfen; keine fremden Grafikmodifikationen überschreiben.",launch_not_confirmed:"Steam-Startoptionen nicht bestätigt. Messung fortsetzen oder in DeckBild zurücksetzen.",measurement_busy:"Eine Messung oder ein noch nicht gesicherter Bericht ist vorhanden.",cleanup_pending:"Vorheriges Messprofil wird noch zurückgestellt.",sync_failed:"Privater Versand fehlgeschlagen; Bericht bleibt lokal.",save_failed:"Bericht wird lokal aufbewahrt; Speicher oder Warteschlange prüfen."};
+const fixedErrors={game_running:"Hardwaretest bei laufendem Spiel blockiert; Spieldaten werden separat erfasst.",bridge_unavailable:"DeckBild 0.3.77 oder neuer wird benötigt. Beide Plugins aktualisieren.",profile_prepare_failed:"FSR-Diagnoseprofil konnte nicht vorbereitet werden. DeckBild-Profil prüfen; keine fremden Grafikmodifikationen überschreiben.",launch_not_confirmed:"Steam-Startoptionen nicht bestätigt. Messung fortsetzen oder in DeckBild zurücksetzen.",measurement_busy:"Eine Messung oder ein noch nicht gesicherter Bericht ist vorhanden.",cleanup_pending:"Vorheriges Messprofil wird noch zurückgestellt.",outbox_full:"Lokale Warteschlange voll. Vor einer neuen Messung vorhandene Berichte übertragen.",invalid_saved_run:"Gespeicherter Messzustand ist beschädigt. Daten bleiben unverändert erhalten.",sync_failed:"Privater Versand fehlgeschlagen; Bericht bleibt lokal.",save_failed:"Bericht wird lokal aufbewahrt; Speicher oder Warteschlange prüfen."};
 function Content() {
     const [s,setS]=SP_REACT.useState(null), [busy,setBusy]=SP_REACT.useState(false), [error,setError]=SP_REACT.useState(""), [advanced,setAdvanced]=SP_REACT.useState(false);
     const locked=SP_REACT.useRef(false);
@@ -123,7 +123,7 @@ function Content() {
       SP_JSX.jsxs(DFL.PanelSection,{title:"Messprotokoll",children:[
         ...[["environment","Umgebung und Hardware"],["hardware","Fester Hardwaretest"],["fsr","Fester FSR-Test"],["gameplay","Spieldiagnose und Performance"]].map(([key,label])=>metric(label,states[f?.stages?.[key]?.status]??"Ausstehend")),
         metric("Bericht",f?.delivery==="uploaded"?"Privat übertragen · bestätigt":f?.delivery==="pending"?"Lokal gespeichert · Übertragung ausstehend":"Noch kein Bericht"),
-        metric("Offen / bestätigt",String(f?.pending??0)+" / "+String(f?.uploaded??0)),
+        metric("Offen / bestätigt",String(f?.pending??"–")+" / "+String(f?.uploaded??"–")),
         info("Jede Messung verwendet dieselben vier Messbereiche. Fehlende Daten bleiben im Bericht gekennzeichnet. Automatische private Übertragung, keine Zwischenablage.")
       ]}),
       SP_JSX.jsxs(DFL.PanelSection,{title:"Verbindung",children:[
