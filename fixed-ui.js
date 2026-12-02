@@ -26,7 +26,7 @@ async function fixedWriteOptions(before,next) {
     }
     throw Error("Steam hat die Startoptionen noch nicht bestätigt.");
 }
-const fixedLabels={idle:"Bereit",preparing:"FSR-Diagnoseprofil wird eingerichtet",prepared:"Steam-Bestätigung ausstehend",hardware:"Hardwaretest",fsr:"FSR-Test · drei Auflösungen",waiting_game:"Witcher 3 DX12 jetzt starten",gameplay:"Spielsitzung läuft",close_game:"Messdauer erreicht · Spiel vollständig schließen",finished:"Messung beendet",save_failed:"Bericht lokal gesichert · Speichern erneut prüfen"};
+const fixedLabels={idle:"Bereit",preparing:"FSR-Diagnoseprofil wird eingerichtet",prepared:"Steam-Bestätigung ausstehend",hardware:"Hardwaretest",fsr:"FSR-Test · drei Auflösungen",waiting_game:"Witcher 3 DX12 jetzt starten",gameplay:"Spielsitzung läuft",close_game:"Messdauer erreicht · Spiel vollständig schließen",finished:"Messung beendet",save_failed:"Bericht nicht vollständig gespeichert · erneut prüfen"};
 const fixedErrors={game_running:"Alle Spiele vollständig schließen und erneut starten.",bridge_unavailable:"DeckBild 0.3.77 oder neuer wird benötigt. Beide Plugins aktualisieren.",profile_prepare_failed:"FSR-Diagnoseprofil konnte nicht vorbereitet werden. DeckBild-Profil prüfen; keine fremden Grafikmodifikationen überschreiben.",launch_not_confirmed:"Steam-Startoptionen nicht bestätigt. Messung fortsetzen oder in DeckBild zurücksetzen.",measurement_busy:"Eine Messung oder ein noch nicht gesicherter Bericht ist vorhanden.",sync_failed:"Privater Versand fehlgeschlagen; Bericht bleibt lokal.",save_failed:"Bericht wird lokal aufbewahrt; Speicher oder Warteschlange prüfen."};
 function Content() {
     const [s,setS]=SP_REACT.useState(null), [busy,setBusy]=SP_REACT.useState(false), [error,setError]=SP_REACT.useState(""), [advanced,setAdvanced]=SP_REACT.useState(false);
@@ -91,7 +91,7 @@ function Content() {
                 row(SP_JSX.jsx(DeviceQR,{})),metric("Code",s.device_login.user_code??"–"),
                 btn("Anmeldung abbrechen",()=>void action(cancelDevice),busy)
             ]}),
-            f?.connected&&btn("Private Verbindung trennen",()=>void action(disableUpload),busy),
+            s?.upload==="private_github"&&btn("Private Verbindung trennen",()=>void action(disableUpload),busy),
             info("Das Abmelden löscht keine lokal gespeicherten Berichte. Bei fehlender Verbindung werden sie später übertragen.")
         ]})
       ]})
