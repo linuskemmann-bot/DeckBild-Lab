@@ -6,7 +6,7 @@ from hardware_benchmark import HardwareBenchmark,FSRBenchmark
 from benchmark_upload import canonical as canonical_hardware
 from fsr_report import canonical as canonical_fsr
 from observation_sync import encode as observation_encode
-from fixed_report import SCHEMA,STAGES,TERMINAL,FixedOutbox,performance
+from fixed_report import SCHEMA,STAGES,TERMINAL,FixedOutbox,performance,render_inputs
 from telemetry import Store
 from worker_lifecycle import start_worker,stop_worker,request_worker_stop
 
@@ -76,7 +76,9 @@ class FixedMeasurement:
         try:
             pending=len(self.box.pending());uploaded=len(list(self.box.path.glob("*.sent")))
         except (ValueError,OSError):pending=uploaded=None
-        return {"active":self.busy,"phase":self.phase,"stages":slots,"elapsed_s":self.elapsed,"progress":self.benchmark.progress if self.benchmark else "",
+        gameplay_data=self.report["stages"]["gameplay"].get("data") if self.report else None
+        inputs=gameplay_data.get("render_inputs") if isinstance(gameplay_data,dict) else None
+        return {"active":self.busy,"phase":self.phase,"stages":slots,"render_inputs":{k:v["status"] for k,v in inputs.items()} if inputs else None,"elapsed_s":self.elapsed,"progress":self.benchmark.progress if self.benchmark else "",
                 "pending":pending,"uploaded":uploaded,"connected":bool(self.box.sync.config()),"error":self.error,"run_id":self.report["run_id"] if self.report else None,
                 "cleanup_pending":bool(self.release_pending),"cleanup_error":self.cleanup_error,
                 "selection":((self.report["stages"]["environment"].get("data") or {}).get("requested_profile")) if self.report else None,
@@ -213,7 +215,7 @@ class FixedMeasurement:
                 return {"error":"save_failed"}
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.31","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
+                data={"lab_version":"0.4.32","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
@@ -387,6 +389,7 @@ class FixedMeasurement:
         pstatus="missing" if not any(s["sample_count"] for s in retained) else "partial" if total>20 or self.store.error else "passed"
         ostatus="missing" if obs is None else "passed" if obs["full_sample_coverage"] else "partial"
         data={"duration_s":min(3600,self.elapsed),"segments":retained,"segments_total":total,"performance_status":pstatus,"observation_status":ostatus,"observation":obs}
+        data["render_inputs"]=render_inputs(data)
         finished=ended or self.stop_requested
         ok=finished and self.elapsed>=120 and pstatus==ostatus=="passed"
         reason=("ok" if ok else observation_error if obs is None and observation_error else
@@ -411,7 +414,9 @@ class FixedMeasurement:
         if not self.report:return
         if self.report["stages"]["gameplay"]["status"] not in TERMINAL:
             data=self.recovered_gameplay()
-            if data is not None:self.report["stages"]["gameplay"]={"status":"partial","reason":"interrupted","data":data}
+            if data is not None:
+                data["render_inputs"]=render_inputs(data)
+                self.report["stages"]["gameplay"]={"status":"partial","reason":"interrupted","data":data}
         for row in self.report["stages"].values():
             if row["status"] not in TERMINAL:row.update(status="cancelled" if reason in ("cancelled","interrupted") else "blocked",reason=reason,data=None)
         if not self.report["finished_unix"]:
