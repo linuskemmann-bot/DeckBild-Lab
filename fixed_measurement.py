@@ -234,5 +234,5 @@ class FixedMeasurement:
                 self.task.cancel()
                 try:await self.task
                 except asyncio.CancelledError:pass
-            elif self.busy:await self.finish("cancelled")
+            if self.busy:await self.finish("cancelled")
             return self.state()
