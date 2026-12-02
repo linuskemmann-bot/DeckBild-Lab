@@ -6,6 +6,7 @@ import asyncio, json, os, pwd, re, signal, stat
 from pathlib import Path
 
 class HardwareBenchmark:
+    CHILD='hardware_benchmark_child.py'
     def __init__(self,root,user,on_complete=None):
         self.root=Path(root);self.user=user;self.on_complete=on_complete;self.task=None;self.process=None
         self.state="idle";self.progress="";self.report=None
@@ -48,7 +49,7 @@ class HardwareBenchmark:
             if pw.pw_gid==0 or 0 in groups:raise ValueError("unexpected root group")
             kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=groups) if os.geteuid()==0 else {}
             spawning=asyncio.create_task(asyncio.create_subprocess_exec(
-                "/usr/bin/python3","-I","-u",str(Path(__file__).resolve().with_name("hardware_benchmark_child.py")),
+                "/usr/bin/python3","-I","-u",str(Path(__file__).resolve().with_name(self.CHILD)),
                 str(self.root),env={"HOME":pw.pw_dir,"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"},
                 stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,
                 limit=131072,start_new_session=True,**kwargs))
@@ -82,3 +83,29 @@ class HardwareBenchmark:
         self.report=report
     def export(self):
         return json.dumps(self.report,indent=2,allow_nan=False) if self.report is not None else ""
+
+class FSRBenchmark(HardwareBenchmark):
+    CHILD='fsr_benchmark_child.py'
+    def ready(self):
+        return all((self.root/n).is_file() and not (self.root/n).is_symlink() for n in ('manifest.json','direct-fsr.exe','standalone-fsr-test.py'))
+    async def read_result(self):
+        p=self.process;report=None
+        while True:
+            line=await p.stdout.readline()
+            if not line:break
+            if len(line)>120000:raise ValueError('oversized result')
+            s=line.decode('utf-8').strip()
+            if s.startswith('fsr_progress='):self.progress='AMD-Bibliotheken und Proton werden geprüft.'
+            elif s.startswith('fsr_report_json='):
+                if report is not None:raise ValueError('duplicate report')
+                r=json.loads(s[len('fsr_report_json='):])
+                if r.get('runtime_approved') is not False or r.get('status') not in ('passed','failed'):raise ValueError('invalid report')
+                report=r
+        if await p.wait()!=0 or report is None:raise ValueError('FSR test failed')
+        self.report=report
+        if report['status']!='passed':
+            self.progress='FSR-Kompatibilität nicht bestätigt. Bericht kopieren.'
+        else:self.progress='24 Testframes erfolgreich. Kein Spieltest.'
+    async def run(self):
+        await super().run()
+        if self.report is not None and self.report.get('status')=='failed':self.state='failed'
