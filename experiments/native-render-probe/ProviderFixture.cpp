@@ -58,7 +58,19 @@ static std::array<UINT,35> reduceSnapshot(ID3D12Device* d,Probe& probe,Snapshot&
  work.l->CopyBufferRegion(rb.Get(),0,out.Get(),0,bytes);work.finish();
  std::array<UINT,35> values{};D3D12_RANGE range{0,bytes};check(rb->Map(0,&range,&p));std::memcpy(values.data(),p,bytes);rb->Unmap(0,&empty);return values;
 }
-static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& provider,Probe& probe,bool measured){
+static bool selectVersion(Provider& provider,ID3D12Device* device,const std::string& wanted){
+ uint64_t count=0;ffxQueryDescGetVersions q{};q.header.type=FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
+ q.createDescType=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;q.device=device;q.outputCount=&count;
+ if(provider.fn.Query(nullptr,&q.header)!=FFX_API_RETURN_OK||!count||count>64)return false;
+ const auto capacity=count;std::vector<uint64_t> ids(count);std::vector<const char*> names(count);
+ q.versionIds=ids.data();q.versionNames=names.data();
+ if(provider.fn.Query(nullptr,&q.header)!=FFX_API_RETURN_OK||count>capacity)return false;
+ for(size_t i=0;i<count;++i)if(ids[i]&&names[i]&&wanted==names[i]){
+  provider.version=ids[i];provider.name=wanted;return true;
+ }
+ return false;
+}
+static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& provider,Probe& probe,bool measured,std::array<UINT,35>* receipt){
  constexpr UINT W=96,H=64,OW=W*2,OH=H*2;
  QueueWork work(device);
  std::vector<float> depths(W*H,.25f),motions(W*H*2),colors(W*H*4);
@@ -96,7 +108,7 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
  if(measured){
   require(snapshot.poll());require(snapshot.poll());
   auto actual=reduceSnapshot(device,probe,snapshot);
-  std::array<UINT,35> expected{};expected[0]=expected[1]=expected[2]=4096;expected[3+4]=4096;expected[19+2]=4096;require(actual==expected);
+  std::array<UINT,35> expected{};expected[0]=expected[1]=expected[2]=4096;expected[3+4]=4096;expected[19+2]=4096;require(actual==expected);require(receipt!=nullptr);*receipt=actual;
  }
  std::vector<unsigned char> result(size_t(OH)*rowBytes);void* p=nullptr;D3D12_RANGE range{0,SIZE_T(bytes)},empty{0,0};check(rb->Map(0,&range,&p));
  for(UINT y=0;y<OH;++y)std::memcpy(result.data()+size_t(y)*rowBytes,static_cast<unsigned char*>(p)+fp.Offset+size_t(y)*fp.Footprint.RowPitch,size_t(rowBytes));
@@ -108,10 +120,17 @@ int wmain(int argc,wchar_t**argv){
   auto dll=std::filesystem::absolute(argv[2]);require(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0);
   auto cookie=AddDllDirectory(dll.parent_path().c_str());require(cookie!=nullptr);
   ComPtr<IDXGIFactory4> factory;check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));ComPtr<IDXGIAdapter> warp;check(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));ComPtr<ID3D12Device> device;check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)));
-  Probe probe(device.Get(),argv[1]);Provider provider(dll.c_str());require(provider.select(device.Get()));
-  auto baseline=runProvider(device.Get(),provider,probe,false),observed=runProvider(device.Get(),provider,probe,true);
-  require(baseline==observed);check(device->GetDeviceRemovedReason());
-  std::puts("PASS: official FSR 3.1.6 with GPU depth/motion snapshots, exact output parity; isolated WARP only");
+  Probe probe(device.Get(),argv[1]);Provider provider(dll.c_str());
+  for(const std::string version:{"3.1.6","2.3.4"}){
+   require(selectVersion(provider,device.Get(),version));
+   std::array<UINT,35> receipt{};
+   auto baseline=runProvider(device.Get(),provider,probe,false,nullptr),observed=runProvider(device.Get(),provider,probe,true,&receipt);
+   require(baseline==observed);check(device->GetDeviceRemovedReason());
+   std::cout<<"NATIVE_HISTOGRAM {\"schema\":\"native-fsr-histogram-v1\",\"source\":\"synthetic_warp\",\"provider\":\""<<version<<"\",\"depth_size\":[96,64],\"motion_size\":[96,64],\"grid\":[64,64],\"motion_scale\":[1,1],\"counters\":[";
+   for(size_t i=0;i<receipt.size();++i){if(i)std::cout<<",";std::cout<<receipt[i];}
+   std::cout<<"]}\n";
+   std::cout<<"PASS: official FSR "<<version<<" with GPU depth/motion snapshots, exact output parity; isolated WARP only\n";
+  }
   return 0;
  }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }
