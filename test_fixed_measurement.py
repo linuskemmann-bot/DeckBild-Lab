@@ -98,12 +98,36 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r["error"],"bridge_unavailable");self.assertEqual(self.c.phase,"finished")
         self.assertEqual(self.c.report["summary"]["gameplay"],"blocked")
         self.assertEqual(len(self.c.box.pending()),1)
-    async def test_no_game_kill_or_benchmark_when_busy(self):
+    async def test_live_start_stop_retains_sample_and_marks_benchmarks_blocked(self):
         async def busy():return False
         self.c.idle=busy
-        r=await self.c.begin("%command%")
-        self.assertEqual(r["error"],"game_running")
-        self.assertEqual(self.peer.ops,[])
+        ready=asyncio.Event()
+        async def collector():
+            self.c.store.focus(292030)
+            self.c.store.ingest({"kind":"sample","app":292030,"ms":[20,22,18]})
+            self.c.store.checkpoint()
+            ready.set()
+            await asyncio.sleep(100)
+        async def bridge(run,op,**kw):
+            self.peer.ops.append(op)
+            if op=="probe":return {"running":True,"seen_running":True}
+            if op=="snapshot":return {"report":reduce(("\n".join((A,B,L,S,D))+"\n").encode())}
+            return {"phase":op}
+        self.c.bridge.request=bridge
+        with patch.object(self.c,"collector",collector):
+            r=await self.c.begin("%command%")
+            self.assertTrue(r["live"])
+            await asyncio.wait_for(ready.wait(),5)
+            await asyncio.wait_for(self.c.cancel(),10)
+        self.assertEqual(self.c.phase,"finished")
+        self.assertEqual(self.c.report["summary"]["hardware"],"blocked")
+        self.assertEqual(self.c.report["summary"]["fsr"],"blocked")
+        data=self.c.report["stages"]["gameplay"]["data"]
+        self.assertGreater(sum(x["sample_count"] for x in data["segments"]),0)
+        self.assertIsNotNone(data["observation"])
+        self.assertIn("snapshot",self.peer.ops)
+        self.assertNotIn("prepare",self.peer.ops)
+        self.assertEqual(len(self.c.box.pending()),1)
     async def test_private_upload_retry(self):
         p=await self.c.begin("%command%");await self.c.cancel()
         box=self.c.box;key=self.c.receipt
