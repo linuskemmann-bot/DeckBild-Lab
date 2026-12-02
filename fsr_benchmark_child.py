@@ -8,6 +8,7 @@ from fsr_preflight import canonical_preflight
 from fsr_launch_matrix import matrix,canonical_matrix
 from fsr_full_test import run_full
 from fsr_render_diag import canonical_attempts,REVISION
+from fsr_timing_device import run_timing
 COMMIT="6065518d46ddf91fc18b90dfc6baddd883a0bc55"
 MODEL="02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
 FILES={"direct-fsr.exe","standalone-fsr-test.py","README.txt","runway-scene-pool.hlsl","runway-cnn.hlsl","runway-linear-texture.hlsl","scene-linear-compose.hlsl","runway-texture-read.hlsl","data/weights.f32","data/frame-0-old-color.f32","data/frame-0-old-depth.f32",*(f"data/frame-{i}-{n}.f32" for i in range(6) for n in ("color","depth","motion"))}
@@ -124,5 +125,8 @@ def main():
             if type(raw.get("child_exit")) is int:diagnostic["child_exit"]=raw["child_exit"]
             return fail(code,diagnostic,rows,attempts,raw.get("render_attempts"))
         r["preflight"]=rows;r["launch_matrix"]=attempts;r["fixture_revision"]=REVISION;r["render_attempts"]=canonical_attempts(raw["render_attempts"])
+        # Compatibility stays passed even if the separate timing experiment fails.
+        try:r["timing"]=run_timing(root/"timing",payload,sdk,route,idle,r["adapter"],Path(sys.argv[1]).resolve(strict=True))
+        except (OSError,ValueError,TypeError,KeyError):r["timing"]={"revision":"gpu-timing-v1","status":"failed","cases":[],"failure_code":"invalid_result"}
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()
