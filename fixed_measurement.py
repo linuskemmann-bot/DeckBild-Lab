@@ -477,12 +477,18 @@ class FixedMeasurement:
         # Backwards compatible: old hosts do not advertise this protocol.
         # Neither the UI nor Lab installs a new adapter, creates a marker or
         # trusts an arbitrary game-folder file. The verified host owns collection.
+        data["native_evidence_status"]="not_advertised" if attached else "host_unavailable"
         if attached and native_protocol and (ended or self.stop_requested):
             try:
                 from native_render_evidence import canonical as canonical_native
                 receipt=(await asyncio.wait_for(self.bridge.request(run,"native_snapshot"),8))["evidence"]
                 data["native_render_evidence"]=canonical_native(receipt,run)
-            except (ValueError,OSError,asyncio.TimeoutError,KeyError,TypeError):pass
+                data["native_evidence_status"]="reported" if any(receipt.get(k) for k in ("ffx","semantic","constants","histograms")) else "empty"
+            except asyncio.TimeoutError:data["native_evidence_status"]="timeout"
+            except OSError:data["native_evidence_status"]="host_unavailable"
+            except (ValueError,KeyError,TypeError):data["native_evidence_status"]="invalid_receipt"
+        elif attached and native_protocol:data["native_evidence_status"]="not_finalized"
+        data["render_inputs"]=render_inputs(data)
         finished=ended or self.stop_requested
         ok=finished and self.elapsed>=120 and pstatus==ostatus=="passed"
         reason=("ok" if ok else observation_error if obs is None and observation_error else
