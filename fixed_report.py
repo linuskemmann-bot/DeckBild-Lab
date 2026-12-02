@@ -44,6 +44,23 @@ def adapter(p):
     if "buffers" in p:
         b=p["buffers"];require(type(b) is dict and set(b)<=set(BUFFERS) and all(type(v) is bool for v in b.values()));out["buffers"]=b
     return out
+def performance_windows(rows):
+    # Existing 30-second local windows, bounded and stripped of all identifiers.
+    require(type(rows) is list and len(rows)<=31)
+    out=[];previous=-1
+    for row in rows:
+        keys(row,("offset_s","n","mean_ms","over50","hardware"))
+        offset=integer(row["offset_s"],0,3600)
+        require(offset%30==0 and offset>previous);previous=offset
+        count=integer(row["n"],0,10**9)
+        over=integer(row["over50"],0,count)
+        mean=num(row["mean_ms"],0,10000,True)
+        require((count==0)==(mean is None))
+        hardware=row["hardware"]
+        require(type(hardware) is dict and set(hardware)<=RANGES.keys())
+        for k,v in hardware.items():num(v,*RANGES[k])
+        out.append({"offset_s":offset,"n":count,"mean_ms":mean,"over50":over,"hardware":hardware})
+    return out
 def performance(raw):
     """Sanitize locally collected segment. Revalidate exact canonical form on upload."""
     metrics=("sample_count","duration_s","mean_frametime_ms","fps_from_mean","max_ms","over_33ms","over_50ms","p95_ms_upper_bin","p99_ms_upper_bin")
@@ -66,9 +83,13 @@ def performance(raw):
     packets=graphics.get("adapter_samples",[])
     require(type(packets) is list and len(packets)<=20)
     out["adapter_samples"]=[adapter(p["data"]) for p in packets]
+    if "windows" in raw:
+        out["windows"]=performance_windows(raw["windows"])
+        require(sum(w["n"] for w in out["windows"])<=out["sample_count"])
     return out
 def check_performance(p):
-    keys(p,("sample_count","duration_s","mean_frametime_ms","fps_from_mean","max_ms","over_33ms","over_50ms","p95_ms_upper_bin","p99_ms_upper_bin","hardware","display","adapter_samples"))
+    fields=("sample_count","duration_s","mean_frametime_ms","fps_from_mean","max_ms","over_33ms","over_50ms","p95_ms_upper_bin","p99_ms_upper_bin","hardware","display","adapter_samples")
+    keys(p,(*fields,"windows") if "windows" in p else fields)
     require(performance({**p,"graphics":{"display":p["display"],"adapter_samples":[{"data":v} for v in p["adapter_samples"]]}})==p)
     return p
 def environment(data):
@@ -81,7 +102,7 @@ def environment(data):
         m=route["modules"]
         require(type(m) is list and all(type(v) is str and v in MODULES.values() for v in m) and m==sorted(set(m)))
         require((route["state"]=="mapped_game" and route["api"] in ("dx11","dx12")) or (route["state"]!="mapped_game" and route["api"]=="unknown" and not m))
-    require(data["lab_version"] in ("0.4.30","0.4.31") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
+    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
     p=keys(data["requested_profile"],("app_id","api","scale","fg"))
     require(type(p["app_id"]) is int and p["app_id"]==292030 and p["api"] in ("dx12","unknown")
             and p["scale"] in ("stock","auto","fsr2","fsr3","fsr4","xess","dlss","nis","native","unknown")
