@@ -25,8 +25,15 @@ struct QueueWork {
   check(d->CreateCommandList(0,qd.Type,a.Get(),nullptr,IID_PPV_ARGS(&l)));
   check(d->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));
  }
- void finish(){
-  check(l->Close());ID3D12CommandList* lists[]={l.Get()};q->ExecuteCommandLists(1,lists);check(q->Signal(fence.Get(),++submitted));
+ void finish(Snapshot* snapshot=nullptr){
+  check(l->Close());ID3D12CommandList* lists[]={l.Get()};q->ExecuteCommandLists(1,lists);
+  if(snapshot){
+   require(!snapshot->sealAfterExecute(q.Get(),l.Get(),2,true));
+   require(!snapshot->sealAfterExecute(q.Get(),l.Get(),1,false));
+   require(snapshot->sealAfterExecute(q.Get(),l.Get(),1,true));
+   require(!snapshot->sealAfterExecute(q.Get(),l.Get(),1,true));
+  }
+  check(q->Signal(fence.Get(),++submitted));
   HANDLE e=CreateEventW(nullptr,FALSE,FALSE,nullptr);require(e!=nullptr);
   auto hr=fence->SetEventOnCompletion(submitted,e);DWORD wait=FAILED(hr)?WAIT_FAILED:WaitForSingleObject(e,30000);
   CloseHandle(e);check(hr);require(wait==WAIT_OBJECT_0&&fence->GetCompletedValue()==submitted);
@@ -74,19 +81,20 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
  d.renderSize={W,H};d.upscaleSize={OW,OH};d.motionVectorScale={1,1};d.jitterOffset={0,0};d.frameTimeDelta=16.667f;d.preExposure=1;d.reset=true;
  d.cameraNear=.1f;d.cameraFar=100;d.cameraFovAngleVertical=1;d.viewSpaceToMetersFactor=1;
  Snapshot snapshot;
- CaptureContext c{&snapshot,{device,work.l.Get(),depth.gpu.Get(),motion.gpu.Get(),true,true,true,true}};
+ CaptureContext c{&snapshot,{device,work.l.Get(),depth.gpu.Get(),motion.gpu.Get(),true,true,true,true,work.q.Get(),1}};
  if(measured){
   // Prove fail-closed behavior before a valid lease is used.
   deckbild::native_probe::DispatchInputs in{};require(deckbild::native_probe::inputs(&d.header,in));
   auto bad=c.lease;bad.stateVerified=false;require(!snapshot.capture(in,bad)&&!snapshot.recorded);
+  require(!snapshot.poll());
   require(deckbild::native_probe::forward(provider.fn.Dispatch,&context,&d.header,capture,&c)==FFX_API_RETURN_OK&&c.ok);
  }else require(provider.fn.Dispatch(&context,&d.header)==FFX_API_RETURN_OK);
  transition(work.l.Get(),target.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
  D3D12_TEXTURE_COPY_LOCATION src{},dst{};src.pResource=target.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;dst.pResource=rb.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=fp;
- work.l->CopyTextureRegion(&dst,0,0,0,&src,nullptr);work.finish();
+ work.l->CopyTextureRegion(&dst,0,0,0,&src,nullptr);work.finish(measured?&snapshot:nullptr);
  require(provider.fn.DestroyContext(&context,nullptr)==FFX_API_RETURN_OK);
  if(measured){
-  require(snapshot.retire(work.fence.Get(),work.submitted));
+  require(snapshot.poll());require(snapshot.poll());
   auto actual=reduceSnapshot(device,probe,snapshot);
   std::array<UINT,35> expected{};expected[0]=expected[1]=expected[2]=4096;expected[3+4]=4096;expected[19+2]=4096;require(actual==expected);
  }
