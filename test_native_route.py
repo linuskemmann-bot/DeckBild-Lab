@@ -1,0 +1,25 @@
+import unittest
+from pathlib import Path
+from native_route import parse_maps,MAX_MAP
+from fixed_report import environment
+class NativeRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.folder=Path("/fake/steamapps/common/Witcher 3/bin/x64_dx12")
+        self.targets=[("DX12",self.folder)]
+    def maps(self,*paths):
+        return "".join("7f000-7f100 r-xp 00000000 00:01 1 "+str(p)+"\n" for p in paths).encode()
+    def test_native_mapped_library_only(self):
+        result=parse_maps(self.maps(self.folder/"witcher3.exe",self.folder/"ffx_fsr2_api_dx12_x64.dll",Path("/another/OptiScaler.dll")),self.targets)
+        self.assertEqual(result,{"state":"mapped_game","api":"dx12","modules":["fsr2_dx12"]})
+        self.assertNotIn("/fake",str(result))
+    def test_no_shared_library_does_not_infer_fsr(self):
+        self.assertEqual(parse_maps(self.maps(self.folder/"witcher3.exe"),self.targets)["modules"],[])
+    def test_foreign_process_rejected(self):
+        self.assertIsNone(parse_maps(self.maps(Path("/another/witcher3.exe"),self.folder/"ffx_fsr2_api_dx12_x64.dll"),self.targets))
+        self.assertIsNone(parse_maps(b"x"*(MAX_MAP+1),self.targets))
+    def test_receipt_rejects_raw_paths(self):
+        data={"lab_version":"0.4.31","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"},"hardware":{},"native_route":{"state":"mapped_game","api":"dx12","modules":["fsr2_dx12"]}}
+        self.assertEqual(environment(data),data)
+        data["native_route"]["modules"]=["/private/path.dll"]
+        with self.assertRaises(ValueError):environment(data)
+if __name__=="__main__":unittest.main()
