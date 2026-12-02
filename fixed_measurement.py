@@ -248,6 +248,20 @@ class FixedMeasurement:
         finally:
             p=self.process;self.process=None
             await stop_worker(p);self.store.finish("stopped")
+    async def native_route(self):
+        import pwd
+        from native_route import probe
+        from fixed_report import environment
+        row=self.report["stages"]["environment"]
+        data=row.get("data")
+        if not data or data["requested_profile"]["scale"]!="stock":return
+        try:
+            account=pwd.getpwnam(self.user) if self.user else pwd.getpwuid(os.geteuid())
+            result=await asyncio.to_thread(probe,Path(account.pw_dir),uid=account.pw_uid)
+        except (OSError,ValueError,TypeError,KeyError):result={"state":"unavailable","api":"unknown","modules":[]}
+        data={**data,"native_route":result}
+        environment(data)
+        self.slot("environment",row["status"],row["reason"],data)
     async def measure_game(self):
         self.phase="waiting_game";self.slot("gameplay","running","not_started")
         run=self.report["run_id"]
@@ -270,6 +284,7 @@ class FixedMeasurement:
         self.process=None
         worker=asyncio.create_task(self.collector())
         first=time.monotonic() if self.live_start else None;deadline=time.monotonic()+(1800 if self.live_start else 900);ended=False
+        native_checked=False
         try:
             while time.monotonic()<deadline and not self.stop_requested:
                 if attached:
@@ -284,6 +299,9 @@ class FixedMeasurement:
                     if first is None:first=time.monotonic();deadline=first+1800
                     self.elapsed=int(time.monotonic()-first)
                     self.phase="close_game" if self.elapsed>=120 else "gameplay"
+                    if not native_checked:
+                        native_checked=True
+                        await self.native_route()
                 elif p.get("seen_running") is True:
                     ended=True;break
                 await asyncio.sleep(2)
