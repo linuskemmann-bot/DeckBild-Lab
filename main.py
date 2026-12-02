@@ -41,7 +41,15 @@ class Plugin:
             await asyncio.sleep(self.SYNC_INTERVAL)
     async def _sync_once(self,check=False):
         async with self.sync_lock:
-            if self.closing or not self.sync.config():return
+            if self.closing:return
+            fixed=getattr(self,'fixed',None)
+            # Local report recovery must not depend on network or authentication.
+            if fixed and fixed.phase=='save_failed' and fixed.report:
+                try:
+                    async with fixed.lock:
+                        if fixed.phase=='save_failed':await fixed.finish('interrupted')
+                except (OSError,ValueError,TypeError,KeyError):fixed.error='save_failed'
+            if not self.sync.config():return
             try:
                 cfg=self.sync.config()
                 if cfg.get('auth')=='device':
@@ -51,8 +59,6 @@ class Plugin:
                 fixed=getattr(self,'fixed',None)
                 if fixed:
                     try:
-                        if fixed.phase=='save_failed' and fixed.report:
-                            async with fixed.lock:await fixed.finish('interrupted')
                         if fixed.box.pending():
                             sent=await asyncio.to_thread(fixed.box.send_one)
                             if sent=='uploaded' and fixed.error=='sync_failed':fixed.error=None
