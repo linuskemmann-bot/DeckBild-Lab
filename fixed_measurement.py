@@ -215,7 +215,7 @@ class FixedMeasurement:
                 return {"error":"save_failed"}
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.32","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
+                data={"lab_version":"0.4.33","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
@@ -310,18 +310,20 @@ class FixedMeasurement:
         except (OSError,ValueError,TypeError):self.store.error="collector_error"
     async def native_route(self):
         import pwd
-        from native_route import probe
+        from native_route import evidence
         from fixed_report import environment
         row=self.report["stages"]["environment"]
         data=row.get("data")
-        if not data or data["requested_profile"]["scale"]!="stock":return
+        if not data or data["requested_profile"]["scale"] not in ("stock","unknown"):return
         try:
             account=pwd.getpwnam(self.user) if self.user else pwd.getpwuid(os.geteuid())
-            result=await asyncio.to_thread(probe,Path(account.pw_dir),uid=account.pw_uid)
-        except (OSError,ValueError,TypeError,KeyError):result={"state":"unavailable","api":"unknown","modules":[]}
+            result,abi=await asyncio.to_thread(evidence,Path(account.pw_dir),account.pw_uid)
+        except (OSError,ValueError,TypeError,KeyError):
+            result={"state":"unavailable","api":"unknown","modules":[]}
+            abi={"loader_import":"unknown","loader_exports":"unknown","dispatch_verified":False,"imported_symbols":[],"exported_symbols":[]}
         old=data.get("native_route")
         if old and old["state"]=="mapped_game" and (result["state"]!="mapped_game" or not result["modules"]):return
-        data={**data,"native_route":result}
+        data={**data,"native_route":result,"native_abi":abi}
         environment(data)
         self.slot("environment",row["status"],row["reason"],data)
     async def measure_game(self):
@@ -341,6 +343,9 @@ class FixedMeasurement:
         except (ValueError,OSError,asyncio.TimeoutError) as e:
             # Standalone performance remains available without the optional FSR observer.
             observation_error=observer_reason(e)
+        # Always collect the read-only ABI evidence, even for an immediate stop.
+        # Subsequent mapped-module probes can still improve it during gameplay.
+        await self.native_route()
         root=self.checkpoint_path(run);root.mkdir(mode=0o700,exist_ok=False)
         self.store=Store(root)
         # Unique absent capture preference in the dedicated run directory.
