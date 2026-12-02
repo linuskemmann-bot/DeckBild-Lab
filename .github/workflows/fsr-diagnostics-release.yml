@@ -1,0 +1,122 @@
+name: Lab 0.4.24 FSR failure diagnostics
+on:
+  push:
+    branches: [experimental/fsr-diagnostics]
+    paths: ['.github/workflows/fsr-diagnostics-release.yml','fsr_diagnostics.py','fsr_report.py','fsr_benchmark_child.py','hardware_benchmark.py','src/index.tsx','test_fsr_diagnostics.py','package.json','plugin.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-fsr-diagnostics-0424
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test existing and FSR backend
+        run: |
+          python -m py_compile fsr_diagnostics.py fsr_report.py benchmark_upload.py fsr_benchmark_child.py hardware_benchmark.py main.py
+          python -m unittest -v test_fsr_diagnostics test_fsr_upload test_fsr_benchmark test_worker_lifecycle test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup test_architecture_quick
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build native Gaming Mode UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+          node --check dist/index.js
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: upstream-updater
+          persist-credentials: false
+      - name: Restore verified 0.4.23 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.23 --repo "$GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.23.zip
+          echo 'cc7cd43dc8e1b5cfc8c01643edd1aba717a395ea75152c820600d56d61ce1d2c  DeckBild-Lab-0.4.23.zip' | sha256sum -c
+      - name: Assemble and verify with actual Direct Updater validator
+        env:
+          PYTHONPATH: upstream-updater
+        run: |
+          python - <<'PY'
+          import json,os,stat,zipfile
+          from pathlib import Path
+          from direct_updater.package_validation import validate_package
+          from fsr_benchmark_child import stage
+          target=Path('release');target.mkdir()
+          prefix='DeckBild Lab/'
+          replacements={prefix+n:Path(n).read_bytes() for n in ('hardware_benchmark.py','fsr_report.py','fsr_benchmark_child.py','package.json','plugin.json','dist/index.js')}
+          replacements[prefix+'COMMIT.txt']=(os.environ['GITHUB_SHA']+'\n').encode()
+          additions={prefix+'fsr_diagnostics.py':Path('fsr_diagnostics.py').read_bytes()}
+          base=Path('DeckBild-Lab-0.4.23.zip')
+          new=target/'DeckBild-Lab-0.4.24.zip'
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(new,'w',zipfile.ZIP_DEFLATED) as b:
+              assert a.testzip() is None and len(set(a.namelist()))==len(a.namelist())
+              assert set(replacements)<=set(a.namelist()) and not set(additions)&set(a.namelist())
+              assert all(n.startswith(prefix) for n in a.namelist())
+              for i in a.infolist():
+                  assert '..' not in Path(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16)
+                  b.writestr(i,replacements.get(i.filename,a.read(i)))
+              for n,d in additions.items():
+                  i=zipfile.ZipInfo(n);i.create_system=3;i.external_attr=0o100644<<16;i.compress_type=zipfile.ZIP_DEFLATED;b.writestr(i,d)
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(new) as b:
+              assert b.testzip() is None and set(b.namelist())==set(a.namelist())|set(additions)
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n not in replacements)
+              p=json.loads(b.read(prefix+'package.json'));m=json.loads(b.read(prefix+'plugin.json'))
+              assert p['version']==m['version']=='0.4.24'
+              assert m['name']=='DeckBild Lab' and p['name']=='deckbild-lab'
+              assert b'FSR-GitHub-Upload' in b.read(prefix+'dist/index.js')
+              b.extractall('verified-install')
+          r=validate_package(new,'DeckBild Lab','0.4.24',expected_root='DeckBild Lab',expected_package_name='deckbild-lab')
+          assert r['version']=='0.4.24'
+          stage(Path('verified-install/DeckBild Lab/fsr-benchmark').resolve(),Path('verified-payload'))
+          print('PASS: actual Direct Updater validator; immutable model/exe and previous upload code preserved')
+          PY
+          python -m compileall -q 'verified-install/DeckBild Lab'
+          node --check 'verified-install/DeckBild Lab/dist/index.js'
+          cd release
+          sha256sum DeckBild-Lab-0.4.24.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.24-FSR-Diagnostics
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/experimental/fsr-diagnostics'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.24-FSR-Diagnostics
+          path: release
+      - name: Publish only tested immutable regular update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.4.23
+          if gh release view v0.4.24 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.4.24 DeckBild-Lab-0.4.24.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild Lab 0.4.24 – FSR-Fehlerdiagnose" --notes "Erweiterte strukturierte Proton/D3D12/FSR-Diagnose und kontrollierte Benutzerumgebung für den isolierten Test. Automatische private Übertragung ausschließlich freigegebener technischer Felder, keine Rohlogs oder Pfade. Beide Versionsfelder synchronisiert; tatsächlicher Direct Updater Validator geprüft. Neuronales Modell, FSR-Testexe und Spielkonfiguration unverändert. Konkrete Ursache des vorherigen Gerätefehlers noch offen."
