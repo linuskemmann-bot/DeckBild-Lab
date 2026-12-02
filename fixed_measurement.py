@@ -483,7 +483,7 @@ class FixedMeasurement:
                 from native_render_evidence import canonical as canonical_native
                 receipt=(await asyncio.wait_for(self.bridge.request(run,"native_snapshot"),8))["evidence"]
                 data["native_render_evidence"]=canonical_native(receipt,run)
-                data["native_evidence_status"]="reported" if any(receipt.get(k) for k in ("ffx","semantic","constants","histograms")) else "empty"
+                data["native_evidence_status"]="reported" if any(receipt.get(k) for k in ("ffx","semantic","constants","histograms","intervals")) else "empty"
             except asyncio.TimeoutError:data["native_evidence_status"]="timeout"
             except OSError:data["native_evidence_status"]="host_unavailable"
             except (ValueError,KeyError,TypeError):data["native_evidence_status"]="invalid_receipt"
