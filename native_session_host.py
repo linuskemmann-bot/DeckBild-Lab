@@ -10,6 +10,7 @@ import os,re,stat
 from pathlib import Path
 from native_dispatch_receipt import parse,LIMIT
 from native_render_evidence import empty,canonical
+from semantic_session_receipt import parse as parse_semantic,LIMIT as SEMANTIC_LIMIT
 MARKER=".deckbild-native-session"
 class Conflict(RuntimeError):pass
 def require(ok):
@@ -21,6 +22,7 @@ class HostSession:
         self.folder=Path(folder);self.run=run;self.uid=uid;self.verify=verified_host
         self.fd=None;self.marker_identity=None;self.frozen=None
         self.filename=".deckbild-native-"+run+".jsonl"
+        self.semantic_filename=".deckbild-semantic-"+run+".jsonl"
     def __enter__(self):
         self.fd=os.open(self.folder,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
         st=os.fstat(self.fd)
@@ -47,7 +49,7 @@ class HostSession:
             return raw,(s.st_dev,s.st_ino)
     def begin(self,authorized=False):
         self.guard();require(authorized is True and self.marker_identity is None and self.frozen is None)
-        require(self.read(self.filename,LIMIT)==(None,None))
+        require(self.read(self.filename,LIMIT)==(None,None) and self.read(self.semantic_filename,SEMANTIC_LIMIT)==(None,None))
         raw=(self.run+"\n").encode("ascii")
         fd=os.open(MARKER,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
         with os.fdopen(fd,"wb") as f:
@@ -72,6 +74,8 @@ class HostSession:
         data=empty(self.run)
         raw,_=self.read(self.filename,LIMIT)
         if raw is not None:data["ffx"]=parse(raw,self.run)
+        raw,_=self.read(self.semantic_filename,SEMANTIC_LIMIT)
+        if raw is not None:data["intervals"]=parse_semantic(raw,self.run)
         return canonical(data,self.run)
     def stop(self):
         if self.frozen is not None:return self.frozen
@@ -89,5 +93,5 @@ class HostSession:
         except (OSError,ValueError,TypeError,Conflict):
             if before is None:raise
             self.frozen=before
-        if before is not None and len(before["ffx"])>len(self.frozen["ffx"]):self.frozen=before
+        if before is not None and any(self.frozen.get(k,[])[:len(before.get(k,[]))]!=before.get(k,[]) for k in ("ffx","intervals")):self.frozen=before
         return self.frozen
