@@ -153,7 +153,7 @@ function Content() {
         {metric("VRAM / RAM",fmt(h?.vram_used_mib," MiB")+" / "+fmt(h?.ram_used_mib," MiB"))}
       </PanelSection>
       <PanelSection title="Realism · FSR-Hardwaretest">
-        {info("Spiele schließen und Messung stoppen. Lädt die offiziellen AMD-Bibliotheken, nutzt einen separaten Proton-Prefix. Kein Spiel wird verändert. Stufenweise Prüfung von Proton, DirectX 12 und FSR; technische Testergebnisse werden über die bestehende private GitHub-Verbindung übertragen. Keine vollständigen Logs.")}
+        {info("Spiele schließen und Messung stoppen. Lädt die offiziellen AMD-Bibliotheken, nutzt einen separaten Proton-Prefix. Kein Spiel wird verändert. Automatische Prüfung verfügbarer Proton-Startvarianten, DirectX 12 und FSR; technische Testergebnisse werden über die bestehende private GitHub-Verbindung übertragen. Keine vollständigen Logs.")}
         {metric("Status",({idle:"Bereit",running:"Läuft",complete:"Bestanden",failed:"Fehlgeschlagen",cancelled:"Abgebrochen"} as Record<string,string>)[s?.fsr_benchmark?.state??"idle"]??"Unbekannt")}
         {s?.fsr_benchmark?.progress&&info(s.fsr_benchmark.progress)}
         {metric("FSR-GitHub-Upload",({idle:"Noch kein Bericht",waiting_connection:"Warte auf private Verbindung",pending:"Ausstehend",retry:"Erneuter Versuch",uploaded:"Bestätigt"} as Record<string,string>)[s?.fsr_benchmark?.upload_state??"idle"]??"Unbekannt")}
