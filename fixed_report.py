@@ -1,0 +1,119 @@
+"""Versioned fixed measurement envelope; explicit stage slots, strict allowlists.
+Never permits model execution. No raw image, log, path, launch string, or credential.
+"""
+import json,math,re,time
+from pathlib import Path
+from hardware import RANGES,safe_metrics
+from benchmark_upload import canonical as canonical_hardware
+from fsr_report import canonical as canonical_fsr
+from observation_sync import ObservationOutbox,encode as encode_observation,LIMIT
+from render_bridge import NUMBERS,ENUMS,BUFFERS
+SCHEMA="deckbild-fixed-measurement-v1"
+STAGES=("environment","hardware","fsr","gameplay")
+TERMINAL={"passed","partial","failed","blocked","cancelled"}
+REASONS={"ok","missing_sensors","missing_stage","not_started","interrupted","cancelled","game_running","idle_unknown","package_missing","benchmark_failed","incomplete_timing","bridge_unavailable","profile_prepare_failed","launch_not_confirmed","game_timeout","short_session","performance_missing","observation_missing","gameplay_incomplete","save_failed"}
+def require(ok):
+    if not ok:raise ValueError("invalid fixed report")
+def num(x,lo,hi,nullable=False):
+    if x is None and nullable:return None
+    require(type(x) in (float,int) and math.isfinite(x) and lo<=x<=hi);return x
+def integer(x,lo,hi):
+    require(type(x) is int and lo<=x<=hi);return x
+def keys(d,k):
+    require(type(d) is dict and set(d)==set(k));return d
+def scalar_metrics(data):
+    require(type(data) is dict and safe_metrics(data)==data)
+    return data
+def stats(data):
+    require(type(data) is dict and set(data)<=RANGES.keys())
+    for k,row in data.items():
+        keys(row,("n","min","mean","max"));lo,hi=RANGES[k]
+        integer(row["n"],1,10**7)
+        for t in ("min","mean","max"):num(row[t],lo,hi)
+        require(row["min"]<=row["mean"]<=row["max"])
+    return data
+def adapter(p):
+    require(type(p) is dict)
+    out={}
+    for k,(lo,hi) in NUMBERS.items():
+        if k in p:out[k]=num(p[k],lo,hi)
+    for k,options in ENUMS.items():
+        if k in p:require(p[k] in options);out[k]=p[k]
+    for k in ("hdr_active","pre_ui","depth_candidate_bound","output_hdr_encoding"):
+        if k in p:require(type(p[k]) is bool);out[k]=p[k]
+    if "buffers" in p:
+        b=p["buffers"];require(type(b) is dict and set(b)<=set(BUFFERS) and all(type(v) is bool for v in b.values()));out["buffers"]=b
+    return out
+def performance(raw):
+    """Sanitize locally collected segment. Revalidate exact canonical form on upload."""
+    metrics=("sample_count","duration_s","mean_frametime_ms","fps_from_mean","max_ms","over_33ms","over_50ms","p95_ms_upper_bin","p99_ms_upper_bin")
+    out={}
+    for k in metrics:
+        v=raw.get(k)
+        if k in ("sample_count","duration_s","over_33ms","over_50ms"):out[k]=integer(v,0,10**9)
+        else:out[k]=num(v,0,10**9,True)
+    require(out["over_50ms"]<=out["over_33ms"]<=out["sample_count"])
+    out["hardware"]=stats(raw.get("hardware",{}))
+    graphics=raw.get("graphics",{})
+    display=graphics.get("display",{})
+    d={}
+    for k in ("internal_display","hdr_supported","vrr_supported"):
+        if type(display.get(k)) is bool:d[k]=display[k]
+    if "supported_refresh_hz" in display:
+        values=display["supported_refresh_hz"];require(type(values) is list and len(values)<=64)
+        d["supported_refresh_hz"]=[integer(x,10,360) for x in values]
+    out["display"]=d
+    packets=graphics.get("adapter_samples",[])
+    require(type(packets) is list and len(packets)<=20)
+    out["adapter_samples"]=[adapter(p["data"]) for p in packets]
+    return out
+def check_performance(p):
+    keys(p,("sample_count","duration_s","mean_frametime_ms","fps_from_mean","max_ms","over_33ms","over_50ms","p95_ms_upper_bin","p99_ms_upper_bin","hardware","display","adapter_samples"))
+    require(performance({**p,"graphics":{"display":p["display"],"adapter_samples":[{"data":v} for v in p["adapter_samples"]]}})==p)
+    return p
+def environment(data):
+    keys(data,("lab_version","bridge_protocol","requested_profile","hardware"))
+    require(data["lab_version"]=="0.4.30" and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
+    require(data["requested_profile"]=={"app_id":292030,"api":"dx12","scale":"fsr3","fg":"off"})
+    scalar_metrics(data["hardware"]);return data
+def gameplay(data):
+    keys(data,("duration_s","segments","segments_total","performance_status","observation_status","observation"))
+    integer(data["duration_s"],0,3600);integer(data["segments_total"],0,100)
+    require(type(data["segments"]) is list and len(data["segments"])<=20 and len(data["segments"])<=data["segments_total"])
+    for p in data["segments"]:check_performance(p)
+    require(data["performance_status"] in ("passed","missing","partial") and data["observation_status"] in ("passed","missing","partial"))
+    if data["observation"] is not None:encode_observation(data["observation"])
+    else:require(data["observation_status"]=="missing")
+    require((data["performance_status"]!="missing")==bool(any(p["sample_count"] for p in data["segments"])))
+    return data
+def canonical(report):
+    keys(report,("schema","run_id","started_unix","finished_unix","stages","runtime_approved","execution","summary"))
+    require(report["schema"]==SCHEMA and type(report["run_id"]) is str and re.fullmatch(r"[a-f0-9]{32}",report["run_id"]))
+    integer(report["started_unix"],1,2**40);integer(report["finished_unix"],report["started_unix"],2**40)
+    require(report["runtime_approved"] is False and report["execution"] is False)
+    stages=keys(report["stages"],STAGES)
+    clean={}
+    validators={"environment":environment,"hardware":canonical_hardware,"fsr":canonical_fsr,"gameplay":gameplay}
+    for name in STAGES:
+        row=keys(stages[name],("status","reason","data"))
+        require(row["status"] in TERMINAL and row["reason"] in REASONS)
+        require((row["status"]=="passed")== (row["reason"]=="ok"))
+        data=row["data"]
+        if data is not None:data=validators[name](data)
+        if row["status"]=="passed":
+            require(data is not None)
+            if name=="fsr":require(data["status"]=="passed" and data.get("timing",{}).get("status")=="passed")
+            if name=="gameplay":require(data["duration_s"]>=120 and data["performance_status"]==data["observation_status"]=="passed")
+        clean[name]={"status":row["status"],"reason":row["reason"],"data":data}
+    summary={name:clean[name]["status"] for name in STAGES}
+    require(report["summary"]==summary)
+    return {**report,"stages":clean}
+def encode(report):
+    raw=json.dumps(canonical(report),sort_keys=True,allow_nan=False,separators=(",",":")).encode()
+    require(len(raw)<=LIMIT);return raw
+class FixedOutbox(ObservationOutbox):
+    encode=staticmethod(encode)
+    folder="/contents/deckbild-lab/fixed-measurement/"
+    message="DeckBild Lab fixed measurement v1 receipt"
+    def __init__(self,settings):
+        super().__init__(settings);self.path=Path(settings)/"fixed-measurement-outbox"
