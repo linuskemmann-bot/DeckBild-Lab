@@ -1,0 +1,226 @@
+name: Lab 0.4.28 precompiled shaders and render isolation
+on:
+  push:
+    branches: [experimental/fsr-precompiled-shaders]
+    paths: ['.github/workflows/fsr-precompiled-release.yml','fsr_compile_shaders.cpp','fsr_patch_fixture.py','fsr_full_test.py','fsr_render_diag.py','fsr_compare_outputs.py','fsr_report.py','fsr_benchmark_child.py','test_fsr_render_diag.py','package.json','plugin.json','src/index.tsx']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-fsr-precompiled-0428
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          path: pinned-source
+          sparse-checkout: experiments/realism-lite/d3d12
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore exact release and baseline
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.27 --repo "$env:GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.27.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash DeckBild-Lab-0.4.27.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '01476b15fce4a8387899a0862b16b3c6064abb7cebb471003280942c864aa32f') { throw 'base hash mismatch' }
+          Expand-Archive DeckBild-Lab-0.4.27.zip -DestinationPath 'smoke base'
+          python fsr_windows_smoke.py 'smoke base/DeckBild Lab/fsr-preflight.exe' 'smoke base/DeckBild Lab/fsr-benchmark' ffx-sdk/Kits/FidelityFX/signedbin original
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path probe
+          Copy-Item 'smoke base/DeckBild Lab/fsr-benchmark' patched -Recurse
+          python fsr_patch_fixture.py pinned-source/experiments/realism-lite/d3d12/runway-ffx-fixture.cpp pinned-source/experiments/realism-lite/d3d12/deckbild-patched.cpp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile exact embedded shader variants and new fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT fsr_compile_shaders.cpp /Fe:probe\compile-shaders.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          pushd patched
+          ..\probe\compile-shaders.exe
+          if errorlevel 1 exit /b 1
+          popd
+          copy /y patched\deckbild-precompiled.h pinned-source\experiments\realism-lite\d3d12\deckbild-precompiled.h
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include pinned-source\experiments\realism-lite\d3d12\deckbild-patched.cpp /Fe:probe\direct-fsr.exe /link d3d12.lib dxgi.lib
+          if errorlevel 1 exit /b 1
+          dumpbin /imports probe\direct-fsr.exe > probe\imports.txt
+          findstr /i "d3dcompiler D3DCompile" probe\imports.txt
+          if not errorlevel 1 exit /b 1
+          exit /b 0
+      - name: Update fixture manifest and verify both profiles against baseline
+        shell: pwsh
+        run: |
+          Copy-Item probe/direct-fsr.exe patched/direct-fsr.exe -Force
+          $m = Get-Content patched/manifest.json -Raw | ConvertFrom-Json
+          $old = $m.files.'direct-fsr.exe'
+          $m.files.'direct-fsr.exe' = (Get-FileHash patched/direct-fsr.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $m | Add-Member -NotePropertyName fixture_revision -NotePropertyValue 'precompiled-dxbc-v1'
+          $m | Add-Member -NotePropertyName fixture_base_exe_sha256 -NotePropertyValue $old
+          $json = $m | ConvertTo-Json -Depth 10 -Compress
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'patched/manifest.json'),$json,[Text.UTF8Encoding]::new($false))
+          Copy-Item patched/manifest.json probe/manifest.json
+          $env:DECKBILD_SHADER_PROFILE = 'sm51'
+          python fsr_windows_smoke.py 'smoke base/DeckBild Lab/fsr-preflight.exe' patched ffx-sdk/Kits/FidelityFX/signedbin sm51
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DECKBILD_SHADER_PROFILE = 'sm50'
+          python fsr_windows_smoke.py 'smoke base/DeckBild Lab/fsr-preflight.exe' patched ffx-sdk/Kits/FidelityFX/signedbin sm50
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:DECKBILD_SHADER_PROFILE
+          python fsr_compare_outputs.py original sm51 sm50
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fsr-precompiled-native
+          path: |
+            probe/direct-fsr.exe
+            probe/manifest.json
+          if-no-files-found: error
+  build:
+    needs: probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test existing and FSR backend
+        run: |
+          python -m py_compile fsr_render_diag.py fsr_graphics_env.py fsr_launch_matrix.py fsr_full_test.py fsr_preflight.py fsr_diagnostics.py fsr_report.py benchmark_upload.py fsr_benchmark_child.py hardware_benchmark.py main.py
+          python -m unittest -v test_fsr_render_diag test_fsr_graphics_env test_fsr_launch_matrix test_fsr_preflight test_fsr_diagnostics test_fsr_upload test_fsr_benchmark test_worker_lifecycle test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup test_architecture_quick
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build native Gaming Mode UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+          node --check dist/index.js
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: upstream-updater
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: fsr-precompiled-native
+          path: probe
+      - name: Restore verified 0.4.27 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.27 --repo "$GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.27.zip
+          echo '01476b15fce4a8387899a0862b16b3c6064abb7cebb471003280942c864aa32f  DeckBild-Lab-0.4.27.zip' | sha256sum -c
+      - name: Assemble and verify with actual Direct Updater validator
+        env:
+          PYTHONPATH: upstream-updater
+        run: |
+          python - <<'PY'
+          import json,os,stat,zipfile
+          from pathlib import Path
+          from direct_updater.package_validation import validate_package
+          from fsr_benchmark_child import stage
+          target=Path('release');target.mkdir()
+          prefix='DeckBild Lab/'
+          replacements={prefix+n:Path(n).read_bytes() for n in ('fsr_full_test.py','fsr_report.py','fsr_benchmark_child.py','package.json','plugin.json','dist/index.js')}
+          replacements[prefix+'COMMIT.txt']=(os.environ['GITHUB_SHA']+'\n').encode()
+          additions={prefix+'fsr_render_diag.py':Path('fsr_render_diag.py').read_bytes()}
+          for n in ('direct-fsr.exe','manifest.json'):
+              replacements[prefix+'fsr-benchmark/'+n]=Path('probe',n).read_bytes()
+          base=Path('DeckBild-Lab-0.4.27.zip')
+          new=target/'DeckBild-Lab-0.4.28.zip'
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(new,'w',zipfile.ZIP_DEFLATED) as b:
+              assert a.testzip() is None and len(set(a.namelist()))==len(a.namelist())
+              assert set(replacements)<=set(a.namelist()) and not set(additions)&set(a.namelist())
+              assert all(n.startswith(prefix) for n in a.namelist())
+              for i in a.infolist():
+                  assert '..' not in Path(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16)
+                  b.writestr(i,replacements.get(i.filename,a.read(i)))
+              for n,d in additions.items():
+                  i=zipfile.ZipInfo(n);i.create_system=3;i.external_attr=0o100644<<16;i.compress_type=zipfile.ZIP_DEFLATED;b.writestr(i,d)
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(new) as b:
+              assert b.testzip() is None and set(b.namelist())==set(a.namelist())|set(additions)
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n not in replacements)
+              p=json.loads(b.read(prefix+'package.json'));m=json.loads(b.read(prefix+'plugin.json'))
+              assert p['version']==m['version']=='0.4.28'
+              assert m['name']=='DeckBild Lab' and p['name']=='deckbild-lab'
+              assert b'FSR-GitHub-Upload' in b.read(prefix+'dist/index.js')
+              b.extractall('verified-install')
+          r=validate_package(new,'DeckBild Lab','0.4.28',expected_root='DeckBild Lab',expected_package_name='deckbild-lab')
+          assert r['version']=='0.4.28'
+          manifest=stage(Path('verified-install/DeckBild Lab/fsr-benchmark').resolve(),Path('verified-payload'))
+          assert manifest['fixture_revision']=='precompiled-dxbc-v1'
+          import hashlib
+          with zipfile.ZipFile(base) as a:
+              old=json.loads(a.read(prefix+'fsr-benchmark/manifest.json'))
+              assert manifest['fixture_base_exe_sha256']==hashlib.sha256(a.read(prefix+'fsr-benchmark/direct-fsr.exe')).hexdigest()
+              assert all(manifest['files'][n]==h for n,h in old['files'].items() if n!='direct-fsr.exe')
+          from fsr_preflight import stage_probe
+          stage_probe(Path('verified-install/DeckBild Lab/fsr-preflight.exe'),Path('verified-probe.exe'))
+          print('PASS: actual Direct Updater validator; immutable model, shaders, data and prior upload code preserved; fixture revision verified')
+          PY
+          python -m compileall -q 'verified-install/DeckBild Lab'
+          node --check 'verified-install/DeckBild Lab/dist/index.js'
+          cd release
+          sha256sum DeckBild-Lab-0.4.28.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.28-FSR-Precompiled-Shaders
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/experimental/fsr-precompiled-shaders'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.28-FSR-Precompiled-Shaders
+          path: release
+      - name: Publish only tested immutable regular update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.4.27
+          if gh release view v0.4.28 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.4.28 DeckBild-Lab-0.4.28.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild Lab 0.4.28 – Vorcompilierte FSR-Shader" --notes "Der isolierte FSR-Hardwaretest verwendet vorcompilierte originale HLSL-Shader (DXBC SM5.1 mit automatisch erprobtem SM5.0-PSO-Fallback), keine Laufzeit-HLSL-Compilierung. Unabhängiger echter FSR-Bypass zuerst, danach sichere separate Render-Modi und präzise strukturierte D3D12-Diagnose. Windows-WARP: 24/24 originale Frames, 24/24 SM5.1 bitgenau und 24/24 SM5.0 innerhalb der unveränderten Toleranz, Direct-Updater-Prüfung bestanden. Keine Spielintegration, keine geänderten Spielprofile, kein Rohlog-Upload. Physischer Render-Nachweis unter SteamOS noch offen."
