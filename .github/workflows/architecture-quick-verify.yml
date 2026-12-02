@@ -1,0 +1,38 @@
+name: Lab architecture quick-test verification
+on:
+  push:
+    branches: [experimental/architecture-quick-test]
+    paths:
+      - '.github/workflows/architecture-quick-verify.yml'
+      - 'hardware_benchmark*.py'
+      - 'benchmark_upload.py'
+      - 'test_architecture_quick.py'
+      - 'src/index.tsx'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m compileall -q -f -x '(^|/)(\.git)/' .
+          python -m unittest -v test_worker_lifecycle test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup test_architecture_quick
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
