@@ -1,0 +1,120 @@
+name: Lab architecture quick-test package
+on:
+  push:
+    branches: [experimental/architecture-quick-test]
+    paths:
+      - '.github/workflows/architecture-quick-package.yml'
+      - 'hardware_benchmark*.py'
+      - 'benchmark_upload.py'
+      - 'test_architecture_quick.py'
+      - 'src/index.tsx'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  adapter:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: crosire/reshade
+          ref: ebc5773aa55f01b7d483a3b3d36f21913a28511b
+          path: reshade-sdk
+          persist-credentials: false
+      - name: Compile x64 metadata add-on
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          mkdir adapter-build
+          cl /nologo /LD /std:c++17 /EHsc /O2 /MT /Ireshade-sdk\include adapter\reshade-metadata.cpp /link /OUT:adapter-build\DeckBildLabMetadata.addon64
+          if errorlevel 1 exit /b 1
+          copy /Y reshade-sdk\LICENSE.md adapter-build\ReShade-LICENSE.md
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-adapter-x64
+          path: adapter-build/
+          if-no-files-found: error
+  review:
+    needs: adapter
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m compileall -q -f -x '(^|/)(\.git|reshade-sdk)/' .
+          python -m unittest -v test_worker_lifecycle test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup test_architecture_quick
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+      - name: Fetch exact successful four-model hardware artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=linuskemmann-bot/DeckBild
+          run=46836409165
+          gh api "repos/$repo/actions/runs/$run" | jq -e '.head_sha=="711105a313d8aa64fdcb9d4de0ba45b2cf1b57e2" and .conclusion=="success"'
+          gh api "repos/$repo/actions/runs/$run/artifacts" > receipt.json
+          jq -e '[.artifacts[] | select(.name=="DeckBild-Realism-Factorial-Quick-Hardware" and .expired==false)] | length==1' receipt.json
+          id="$(jq -er '.artifacts[] | select(.name=="DeckBild-Realism-Factorial-Quick-Hardware") | .id' receipt.json)"
+          digest="$(jq -er '.artifacts[] | select(.name=="DeckBild-Realism-Factorial-Quick-Hardware") | .digest | select(test("^sha256:[a-f0-9]{64}$")) | sub("^sha256:";"")' receipt.json)"
+          gh api "repos/$repo/actions/artifacts/$id/zip" > compare.zip
+          echo "$digest  compare.zip" | sha256sum -c
+          python - <<'PY'
+          import zipfile,pathlib,re
+          from hardware_benchmark_child import ARCH_FILES,stage_architecture
+          with zipfile.ZipFile('compare.zip') as z:
+              assert set(z.namelist()) == ARCH_FILES | {'SHA256SUMS'}
+              assert all(re.fullmatch(r'[A-Za-z0-9_.-]+',n) for n in z.namelist())
+              assert all(i.file_size<=16*1024*1024 for i in z.infolist())
+              assert z.testzip() is None
+              z.extractall('realism-benchmark')
+          stage_architecture(pathlib.Path('realism-benchmark'),pathlib.Path('verified-staging'))
+          PY
+          cd realism-benchmark
+          sha256sum -c SHA256SUMS
+          test "$(cat COMMIT.txt)" = '711105a313d8aa64fdcb9d4de0ba45b2cf1b57e2'
+          chmod u+x factorial-bench
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab-adapter-x64
+          path: adapter
+      - name: Assemble complete opt-in test ZIP
+        run: |
+          mkdir -p 'review/DeckBild Lab/dist'
+          cp main.py launch_plan.py adapter_package.py adapter_discovery.py adapter_install.py optiscaler_setup.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py device_auth.py hardware_benchmark.py hardware_benchmark_child.py benchmark_upload.py realism_evidence.py worker_lifecycle.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'review/DeckBild Lab/'
+          cp -r adapter realism-benchmark 'review/DeckBild Lab/'
+          cp dist/index.js 'review/DeckBild Lab/dist/'
+          git rev-parse HEAD > 'review/DeckBild Lab/COMMIT.txt'
+          python -c "from adapter_package import package_status; assert package_status('review/DeckBild Lab') == 'bundled'"
+          cd review
+          zip -qr DeckBild-Lab-0.4.20-architecture-test.zip 'DeckBild Lab'
+          unzip -t DeckBild-Lab-0.4.20-architecture-test.zip
+          unzip -Z1 DeckBild-Lab-0.4.20-architecture-test.zip | grep -Fx 'DeckBild Lab/realism-benchmark/factorial-bench'
+          unzip -Z1 DeckBild-Lab-0.4.20-architecture-test.zip | grep -Fx 'DeckBild Lab/hardware_benchmark_child.py'
+          sha256sum DeckBild-Lab-0.4.20-architecture-test.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-Architecture-Quick-Test-0.4.20
+          path: |
+            review/DeckBild-Lab-0.4.20-architecture-test.zip
+            review/SHA256SUMS
+          if-no-files-found: error
