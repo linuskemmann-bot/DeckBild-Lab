@@ -114,13 +114,16 @@ class LabConnection:
 
 
 class ObservationOutbox:
+    encode=staticmethod(encode)
+    folder=FOLDER
+    message='DeckBild passive FSR game diagnostic receipt'
     def __init__(self, settings):
         self.path=Path(settings)/'fsr-game-outbox'; self.sync=LabConnection(settings)
     def directory(self):
         self.path.mkdir(mode=0o700,parents=True,exist_ok=True)
         st=self.path.lstat(); require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and not st.st_mode&0o077,'unsafe outbox')
     def enqueue(self,report):
-        raw=encode(report); key=hashlib.sha256(raw).hexdigest(); self.directory()
+        raw=self.encode(report); key=hashlib.sha256(raw).hexdigest(); self.directory()
         for suffix in ('.sent','.json'):
             p=self.path/(key+suffix)
             if p.exists() or p.is_symlink():
@@ -141,15 +144,15 @@ class ObservationOutbox:
             require(KEY.fullmatch(key),'invalid key')
             if (self.path/(key+'.sent')).exists():
                 raw=read_private(self.path/(key+'.sent'),LIMIT)
-                require(hashlib.sha256(raw).hexdigest()==key and encode(json.loads(raw,object_pairs_hook=unique))==raw,'invalid receipt')
+                require(hashlib.sha256(raw).hexdigest()==key and self.encode(json.loads(raw,object_pairs_hook=unique))==raw,'invalid receipt')
                 return 'uploaded'
             items=[p for p in items if p.stem==key]
         if not items:return 'idle'
         cfg=self.sync.config()
         if not cfg:return 'waiting_connection'
         p=items[0]; raw=read_private(p,LIMIT)
-        require(hashlib.sha256(raw).hexdigest()==p.stem and encode(json.loads(raw,object_pairs_hook=unique))==raw,'invalid queued report')
-        branch=self.sync.verify_private(cfg); suffix=FOLDER+p.name
+        require(hashlib.sha256(raw).hexdigest()==p.stem and self.encode(json.loads(raw,object_pairs_hook=unique))==raw,'invalid queued report')
+        branch=self.sync.verify_private(cfg); suffix=self.folder+p.name
         try:
             existing=self.sync.request(cfg,'GET',suffix+'?ref='+urllib.parse.quote(branch,safe=''))
             require(existing.get('type')=='file' and base64.b64decode(existing.get('content',''))==raw,'existing report conflict')
@@ -157,7 +160,7 @@ class ObservationOutbox:
             if e.code!=404:raise
             # Re-read authorization before transmitting; never use another repo.
             require(self.sync.config()==cfg,'authorization changed')
-            result=self.sync.request(cfg,'PUT',suffix,{'message':'DeckBild passive FSR game diagnostic receipt','content':base64.b64encode(raw).decode(),'branch':branch})
+            result=self.sync.request(cfg,'PUT',suffix,{'message':self.message,'content':base64.b64encode(raw).decode(),'branch':branch})
             content=result.get('content'); blob=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
             require(type(content) is dict and content.get('path')==suffix.removeprefix('/contents/') and content.get('sha')==blob,'upload not confirmed')
         os.replace(p,p.with_suffix('.sent'))
