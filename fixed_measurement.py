@@ -61,7 +61,7 @@ class FixedMeasurement:
         self.box=FixedOutbox(settings);self.bridge=Bridge(settings);self.lock=asyncio.Lock()
         self.report=None;self.phase="idle";self.task=None;self.benchmark=None;self.store=None;self.process=None
         self.options=None;self.error=None;self.elapsed=0;self.receipt=None;self.release_pending=None
-        self.live_start=False;self.stop_requested=False
+        self.live_start=False;self.stop_requested=False;self.cleanup_error=None
     @property
     def busy(self):return self.phase not in ("idle","finished","save_failed")
     def persist(self):
@@ -75,14 +75,38 @@ class FixedMeasurement:
         except (ValueError,OSError):pending=uploaded=0
         return {"active":self.busy,"phase":self.phase,"stages":slots,"elapsed_s":self.elapsed,"progress":self.benchmark.progress if self.benchmark else "",
                 "pending":pending,"uploaded":uploaded,"connected":bool(self.box.sync.config()),"error":self.error,"run_id":self.report["run_id"] if self.report else None,
+                "cleanup_pending":bool(self.release_pending),"cleanup_error":self.cleanup_error,
                 "delivery":"uploaded" if self.receipt and (self.box.path/(self.receipt+".sent")).is_file() else "pending" if self.receipt else "idle"}
     async def release(self):
         if not self.release_pending:return
-        try:await self.bridge.request(self.release_pending,"release")
+        try:
+            result=await self.bridge.request(self.release_pending,"release")
+            if result.get("phase")!="released":return
         except ValueError as e:
-            if str(e)!="session_missing":return
-        except (OSError,asyncio.TimeoutError):return
-        self.release_pending=None;self.persist()
+            if str(e)!="session_missing":
+                self.cleanup_error=self.cleanup_reason(e);return
+        except (OSError,asyncio.TimeoutError) as e:
+            self.cleanup_error=self.cleanup_reason(e);return
+        self.release_pending=None;self.cleanup_error=None;self.persist()
+    def cleanup_reason(self,e):
+        if isinstance(e,(OSError,asyncio.TimeoutError)):return "bridge_unavailable"
+        code=str(e)
+        return code if code in ("game_running","profile_changed","profile_recovery_required","launch_not_confirmed","bridge_unavailable") else "profile_recovery_required"
+    async def restore(self,options,confirm=False):
+        async with self.lock:
+            if self.busy or not self.release_pending:return {"phase":"idle"}
+            if type(options) is not str or len(options.encode())>16384:return {"error":"launch_not_confirmed"}
+            try:
+                result=await self.bridge.request(self.release_pending,"restore_confirm" if confirm else "restore_plan",options=options)
+                if result.get("phase")=="released":
+                    self.release_pending=None;self.cleanup_error=None;self.persist()
+                return result
+            except ValueError as e:
+                if str(e)=="session_missing":
+                    self.release_pending=None;self.cleanup_error=None;self.persist();return {"phase":"released"}
+                self.cleanup_error=self.cleanup_reason(e);return {"error":self.cleanup_error}
+            except (OSError,asyncio.TimeoutError) as e:
+                self.cleanup_error=self.cleanup_reason(e);return {"error":self.cleanup_error}
     async def recover(self):
         try:
             from observation_sync import read_private
@@ -107,7 +131,7 @@ class FixedMeasurement:
                 except (ValueError,OSError,asyncio.TimeoutError):return {"error":"profile_prepare_failed"}
             if self.busy or self.phase=="save_failed":return {"error":"measurement_busy"}
             await self.release()
-            if self.release_pending:return {"error":"bridge_unavailable"}
+            if self.release_pending:return {"error":"cleanup_pending"}
             if any(b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark)):
                 return {"error":"measurement_busy"}
             self.live_start=not await self.idle();self.stop_requested=False
