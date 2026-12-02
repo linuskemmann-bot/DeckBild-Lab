@@ -387,7 +387,7 @@ class FixedMeasurement:
     async def measure_game(self):
         self.phase="waiting_game";self.slot("gameplay","running","not_started")
         run=self.report["run_id"]
-        attached=False;observation_error=None
+        attached=False;observation_error=None;native_protocol=False
         try:
             if self.live_start:
                 # Journal the ownership before IPC; an ambiguous response must not strand a session.
@@ -397,6 +397,7 @@ class FixedMeasurement:
             elif self.standalone:raise ValueError("bridge_unavailable")
             else:result=await self.bridge.request(run,"arm",options=self.options)
             attached=True
+            native_protocol=type(result.get("native_evidence_protocol")) is int and result["native_evidence_protocol"]==1
             if result.get("passive"):observation_error=observer_reason(ValueError(result.get("observer_reason") or "observer_not_loaded"))
         except (ValueError,OSError,asyncio.TimeoutError) as e:
             # Standalone performance remains available without the optional FSR observer.
@@ -473,6 +474,15 @@ class FixedMeasurement:
         ostatus="missing" if obs is None else "passed" if obs["full_sample_coverage"] else "partial"
         data={"duration_s":min(3600,self.elapsed),"segments":retained,"segments_total":total,"performance_status":pstatus,"observation_status":ostatus,"observation":obs}
         data["render_inputs"]=render_inputs(data)
+        # Backwards compatible: old hosts do not advertise this protocol.
+        # Neither the UI nor Lab installs a new adapter, creates a marker or
+        # trusts an arbitrary game-folder file. The verified host owns collection.
+        if attached and native_protocol and (ended or self.stop_requested):
+            try:
+                from native_render_evidence import canonical as canonical_native
+                receipt=(await asyncio.wait_for(self.bridge.request(run,"native_snapshot"),8))["evidence"]
+                data["native_render_evidence"]=canonical_native(receipt,run)
+            except (ValueError,OSError,asyncio.TimeoutError,KeyError,TypeError):pass
         finished=ended or self.stop_requested
         ok=finished and self.elapsed>=120 and pstatus==ostatus=="passed"
         reason=("ok" if ok else observation_error if obs is None and observation_error else
