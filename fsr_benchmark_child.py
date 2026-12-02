@@ -88,7 +88,7 @@ def main():
         except (OSError,ValueError,KeyError,TypeError):return fail("payload_invalid")
         out=root/"result"
         def idle():return not active_steam_app() and enough_memory()
-        print("fsr_progress=Proton-Startvarianten und FSR-Loader separat prüfen",flush=True)
+        print("fsr_progress=Proton-Grafikumgebung, Vulkan und FSR separat prüfen",flush=True)
         try:
             attempts,route,sdk=matrix(root,Path(sys.argv[1]).resolve(strict=True).parent/"fsr-preflight.exe",home,env,idle)
         except (OSError,ValueError,TypeError):return fail("payload_invalid")
