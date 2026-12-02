@@ -7,6 +7,7 @@ from fsr_diagnostics import diagnose,canonical_diagnostic
 from fsr_preflight import canonical_preflight
 from fsr_launch_matrix import matrix,canonical_matrix
 from fsr_full_test import run_full
+from fsr_render_diag import canonical_attempts,REVISION
 COMMIT="6065518d46ddf91fc18b90dfc6baddd883a0bc55"
 MODEL="02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
 FILES={"direct-fsr.exe","standalone-fsr-test.py","README.txt","runway-scene-pool.hlsl","runway-cnn.hlsl","runway-linear-texture.hlsl","scene-linear-compose.hlsl","runway-texture-read.hlsl","data/weights.f32","data/frame-0-old-color.f32","data/frame-0-old-depth.f32",*(f"data/frame-{i}-{n}.f32" for i in range(6) for n in ("color","depth","motion"))}
@@ -16,6 +17,7 @@ def stage(src,dst):
     if len(raw)>16384:raise ValueError("manifest size")
     m=json.loads(raw)
     if m["source_commit"]!=COMMIT or m["model_sha256"]!=MODEL or m["runtime_approved"] is not False or set(m["files"])!=FILES:raise ValueError("wrong pinned bundle")
+    if "fixture_revision" in m and (m["fixture_revision"]!=REVISION or not re.fullmatch(r"[a-f0-9]{64}",m.get("fixture_base_exe_sha256",""))):raise ValueError("fixture revision")
     dst.mkdir(mode=0o700)
     for n,h in m["files"].items():
         p=src/n
@@ -24,6 +26,7 @@ def stage(src,dst):
         if hashlib.sha256(data).hexdigest()!=h:raise ValueError("hash mismatch")
         t=dst/n;t.parent.mkdir(exist_ok=True,parents=True);t.write_bytes(data)
     (dst/"manifest.json").write_bytes(raw)
+    return m
 def proton(home):
     roots=(home/".local/share/Steam",home/".steam/steam")
     for steam in roots:
@@ -44,11 +47,12 @@ def clean_report(r):
     for i,v in enumerate(rows):
         if v.get("frame")!=i or any(type(v.get(k)) not in (int,float) or not 0<=v[k]<=2e-5 for k in ("off_vs_bypass_max","same_vs_two_list_max")):raise ValueError("parity")
     return {"status":"passed","source_commit":COMMIT,"model_sha256":MODEL,"adapter":a,"parity":rows,"changed_pixels":changes,"frames":24,"runtime_approved":False,"physical_amd_requested":True,"physical_device_reported":True,"actual_game_route":False}
-def fail(code,diagnostic=None,preflight=None,attempts=None):
+def fail(code,diagnostic=None,preflight=None,attempts=None,render_attempts=None):
     report={"status":"failed","failure_code":code,"runtime_approved":False}
     if diagnostic is not None:report["diagnostic"]=canonical_diagnostic(diagnostic)
     if preflight is not None:report["preflight"]=canonical_preflight(preflight)
     if attempts:report["launch_matrix"]=canonical_matrix(attempts)
+    if render_attempts:report.update(fixture_revision=REVISION,render_attempts=canonical_attempts(render_attempts))
     print("fsr_report_json="+json.dumps(report,separators=(",",":")),flush=True)
 
 def classify(r):
@@ -84,7 +88,9 @@ def main():
     # receipts and the pinned payload. No game prefix or system configuration.
     with tempfile.TemporaryDirectory(prefix=".deckbild-fsr-",dir=home) as tmp:
         root=Path(tmp);payload=root/"payload"
-        try:stage(Path(sys.argv[1]).resolve(strict=True),payload)
+        try:
+            manifest=stage(Path(sys.argv[1]).resolve(strict=True),payload)
+            if manifest.get("fixture_revision")!=REVISION:raise ValueError("fixture revision required")
         except (OSError,ValueError,KeyError,TypeError):return fail("payload_invalid")
         out=root/"result"
         def idle():return not active_steam_app() and enough_memory()
@@ -100,7 +106,7 @@ def main():
         try:raw=run_full(out,payload,sdk,route,idle)
         except (OSError,ValueError,TypeError):return fail("invalid_result",preflight=rows,attempts=attempts)
         raw.update(source_commit=COMMIT,model_sha256=MODEL,runtime_approved=False,actual_game_route=False,physical_amd_requested=True)
-        if not idle():return fail("idle_or_memory",preflight=rows,attempts=attempts)
+        if not idle():return fail("idle_or_memory",preflight=rows,attempts=attempts,render_attempts=raw.get("render_attempts"))
         try:r=clean_report(raw)
         except (OSError,ValueError,KeyError,TypeError):return fail("invalid_result",preflight=rows,attempts=attempts)
         if r["status"]=="failed":
@@ -116,7 +122,7 @@ def main():
                     elif b"actual SDK dispatch rejected" in sample or b"bypass FSR dispatch failed" in sample:code="dispatch_failed"
             diagnostic=diagnose(out,raw,raw.get("launch_exit") if type(raw.get("launch_exit")) is int else -1,kind)
             if type(raw.get("child_exit")) is int:diagnostic["child_exit"]=raw["child_exit"]
-            return fail(code,diagnostic,rows,attempts)
-        r["preflight"]=rows;r["launch_matrix"]=attempts
+            return fail(code,diagnostic,rows,attempts,raw.get("render_attempts"))
+        r["preflight"]=rows;r["launch_matrix"]=attempts;r["fixture_revision"]=REVISION;r["render_attempts"]=canonical_attempts(raw["render_attempts"])
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()
