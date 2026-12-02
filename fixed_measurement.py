@@ -64,7 +64,7 @@ class FixedMeasurement:
         self.box=FixedOutbox(settings);self.bridge=Bridge(settings);self.lock=asyncio.Lock()
         self.report=None;self.phase="idle";self.task=None;self.benchmark=None;self.store=None;self.process=None
         self.options=None;self.error=None;self.elapsed=0;self.receipt=None;self.release_pending=None
-        self.live_start=False;self.stop_requested=False;self.cleanup_error=None
+        self.live_start=False;self.stop_requested=False;self.cleanup_error=None;self.standalone=False
     @property
     def busy(self):return self.phase not in ("idle","finished","save_failed") or bool(self.task and not self.task.done() and self.task is not asyncio.current_task())
     def persist(self):
@@ -200,7 +200,7 @@ class FixedMeasurement:
             except (OSError,ValueError):return {"error":"save_failed"}
             if any(b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark)):
                 return {"error":"measurement_busy"}
-            self.live_start=not await self.idle();self.stop_requested=False
+            self.live_start=not await self.idle();self.stop_requested=False;self.standalone=False
             await self.plugin.set_recording(False,persist=False)
             self.report={"schema":SCHEMA,"run_id":uuid.uuid4().hex,"started_unix":int(time.time()),"finished_unix":0,
                          "runtime_approved":False,"execution":False,"stages":{s:{"status":"pending","reason":"not_started","data":None} for s in STAGES},"summary":{}}
@@ -219,7 +219,16 @@ class FixedMeasurement:
                     self.phase="gameplay";self.persist()
                     self.task=asyncio.create_task(self.run())
                     return {"phase":"gameplay","live":True}
-                result=await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
+                try:
+                    result=await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
+                except FileNotFoundError:
+                    if before is not None:raise
+                    # Missing local socket: no remote preparation could take place.
+                    # Standalone Gamescope telemetry needs no graphics adapter.
+                    self.release_pending=None;self.standalone=True;self.options=None
+                    self.phase="hardware";self.persist()
+                    self.task=asyncio.create_task(self.run())
+                    return {"phase":"hardware","no_options":True,"standalone":True}
                 self.record_selection(result)
                 if result.get("no_options") is True:
                     confirmed=await self.bridge.request(self.report["run_id"],"confirm",options=None)
@@ -323,6 +332,7 @@ class FixedMeasurement:
                 self.release_pending=run;self.persist()
                 result=await self.bridge.request(run,"attach")
                 self.record_selection(result)
+            elif self.standalone:raise ValueError("bridge_unavailable")
             else:result=await self.bridge.request(run,"arm",options=self.options)
             attached=True
             if result.get("passive"):observation_error=observer_reason(ValueError(result.get("observer_reason") or "observer_not_loaded"))
