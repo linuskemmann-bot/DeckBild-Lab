@@ -49,3 +49,29 @@ jobs:
           if errorlevel 1 exit /b 1
           provider-fixture.exe experiments\native-render-probe\BufferStatistics.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll
           if errorlevel 1 exit /b 1
+  abi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - name: Validate bounded PE inspection and genuine SDK loader exports
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/experiments/native-render-probe"
+          python3 -m unittest discover -s experiments/native-render-probe -p test_native_abi.py -v
+          python3 - <<'PY'
+          from native_abi import inspect_file,EXPORTS,LOADER
+          from pathlib import Path
+          exports=inspect_file(Path("ffx-sdk/Kits/FidelityFX/signedbin")/LOADER,lambda p:p.named_exports())
+          assert EXPORTS<=exports, sorted(EXPORTS-exports)
+          print("PASS: official x64 FidelityFX loader exports verified; no game ABI assertion")
+          PY
