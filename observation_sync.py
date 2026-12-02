@@ -113,6 +113,12 @@ class LabConnection:
         return branch
 
 
+def sync_directory(path):
+    fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:os.fsync(fd)
+    finally:os.close(fd)
+
+
 class ObservationOutbox:
     encode=staticmethod(encode)
     folder=FOLDER
@@ -133,6 +139,7 @@ class ObservationOutbox:
         try:
             with os.fdopen(fd,'wb') as f: f.write(raw); f.flush(); os.fsync(f.fileno())
             os.replace(tmp,p)
+            sync_directory(self.path)
         finally: tmp.unlink(missing_ok=True)
         return key
     def pending(self):
@@ -164,4 +171,5 @@ class ObservationOutbox:
             content=result.get('content'); blob=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
             require(type(content) is dict and content.get('path')==suffix.removeprefix('/contents/') and content.get('sha')==blob,'upload not confirmed')
         os.replace(p,p.with_suffix('.sent'))
+        sync_directory(self.path)
         return 'uploaded'
