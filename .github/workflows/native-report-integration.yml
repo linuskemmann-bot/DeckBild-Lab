@@ -1,0 +1,42 @@
+name: Qualify native render report integration
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['.github/workflows/native-report-integration.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin latest actual tested release and overlay research changes
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.36/DeckBild-Lab-0.4.36.zip
+          echo 'b53329f1819c63ea65f8c1b53bd56a8c9bbfbf216942572dfee9d797f04a94be  /tmp/lab.zip' | sha256sum -c
+          unzip -q /tmp/lab.zip -d fixture
+          for n in fixed_measurement.py fixed_report.py render_inventory.py native_render_evidence.py semantic_evidence.py native_dispatch_receipt.py native_session_host.py forwarder_abi.py analyze_measurement.py; do cp "$n" "fixture/DeckBild Lab/$n"; done
+          python3 -m compileall -q fixture
+      - name: Native ABI, runtime metadata and private report integration
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
+          cd /tmp
+          python3 -m unittest -v test_forwarder_abi test_native_session_host test_native_loader_transaction test_native_dispatch_receipt test_native_render_evidence test_semantic_evidence test_native_report_integration test_render_inventory test_material_inventory test_interface_catalog test_native_abi test_render_inputs test_fixed_measurement test_stability_run test_native_route test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee "$GITHUB_WORKSPACE/native-report-tests.log"
+      - name: Legacy regression suite
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
+          cd /tmp
+          python3 -m unittest -v test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup 2>&1 | tee "$GITHUB_WORKSPACE/legacy-tests.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: research-native-report-test-logs
+          path: '*-tests.log'
+          if-no-files-found: warn
