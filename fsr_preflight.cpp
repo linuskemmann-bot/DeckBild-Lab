@@ -10,6 +10,7 @@
 #include <ffx_api.h>
 #include <ffx_upscale.h>
 #include <ffx_api_loader.h>
+#include <vulkan/vulkan_core.h>
 // Explicit Windows application path, no shell. Capture the actual executable's
 // output and process exit independently of Proton's stdout/steam.exe.
 static std::wstring quote(const wchar_t* s){
@@ -47,6 +48,36 @@ static int execute(int argc,wchar_t**argv){
  CloseHandle(pi.hThread);CloseHandle(pi.hProcess);CloseHandle(output);
  return rc==0?0:25;
 }
+// Read-only enumeration of Vulkan from inside the same Windows process.
+static void probe_vulkan(){
+ HMODULE lib=LoadLibraryW(L"vulkan-1.dll");printf("probe_vk_loaded=%d\n",!!lib);if(!lib)return;
+ auto get=reinterpret_cast<PFN_vkGetInstanceProcAddr>(GetProcAddress(lib,"vkGetInstanceProcAddr"));
+ if(!get){FreeLibrary(lib);return;}
+ auto create=reinterpret_cast<PFN_vkCreateInstance>(get(nullptr,"vkCreateInstance"));
+ if(!create){FreeLibrary(lib);return;}
+ VkApplicationInfo app{};app.sType=VK_STRUCTURE_TYPE_APPLICATION_INFO;app.apiVersion=VK_API_VERSION_1_0;
+ VkInstanceCreateInfo ci{};ci.sType=VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;ci.pApplicationInfo=&app;
+ VkInstance instance=VK_NULL_HANDLE;VkResult result=create(&ci,nullptr,&instance);
+ printf("probe_vk_instance_rc=%u\n",static_cast<unsigned>(result));
+ if(result!=VK_SUCCESS||!instance){FreeLibrary(lib);return;}
+ auto enumerate=reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(get(instance,"vkEnumeratePhysicalDevices"));
+ auto props=reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(get(instance,"vkGetPhysicalDeviceProperties"));
+ auto destroy=reinterpret_cast<PFN_vkDestroyInstance>(get(instance,"vkDestroyInstance"));
+ if(enumerate&&props){
+   uint32_t count=0;result=enumerate(instance,&count,nullptr);printf("probe_vk_enum_rc=%u\n",static_cast<unsigned>(result));
+   if(result==VK_SUCCESS&&count>0&&count<=32){
+     VkPhysicalDevice devices[32]{};result=enumerate(instance,&count,devices);
+     printf("probe_vk_enum_rc=%u\n",static_cast<unsigned>(result));printf("probe_vk_devices=%u\n",count);
+     if(result==VK_SUCCESS)for(uint32_t i=0;i<count;i++){
+       VkPhysicalDeviceProperties p{};props(devices[i],&p);
+       if(p.vendorID==0x1002&&p.deviceType!=VK_PHYSICAL_DEVICE_TYPE_CPU&&p.deviceID<=65535){
+         printf("probe_vk_amd=1 probe_vk_device=%u\n",p.deviceID);break;
+       }
+     }
+   }
+ }
+ if(destroy)destroy(instance,nullptr);FreeLibrary(lib);
+}
 int wmain(int argc,wchar_t**argv){
  if(argc>=2&&!wcscmp(argv[1],L"exec"))return execute(argc,argv);
  // Fresh path created by caller; file is written even when Wine redirects stdout.
@@ -59,6 +90,7 @@ int wmain(int argc,wchar_t**argv){
  if(!wcscmp(argv[1],L"hello")){puts("probe_hello=1");return 0;}
  bool fsr=!wcscmp(argv[1],L"fsr");
  if(!fsr&&wcscmp(argv[1],L"d3d12"))return 2;
+ probe_vulkan();
  HMODULE dxgi=LoadLibraryW(L"dxgi.dll"),d3d=LoadLibraryW(L"d3d12.dll");
  printf("probe_dxgi_loaded=%d probe_d3d12_loaded=%d\n",!!dxgi,!!d3d);
  if(!dxgi||!d3d)return 3;
@@ -66,7 +98,15 @@ int wmain(int argc,wchar_t**argv){
  auto device=reinterpret_cast<decltype(&D3D12CreateDevice)>(GetProcAddress(d3d,"D3D12CreateDevice"));
  if(!factory||!device)return 4;
  IDXGIFactory1*f=nullptr;HRESULT h=factory(__uuidof(IDXGIFactory1),reinterpret_cast<void**>(&f));
- printf("probe_factory_hr=%lu\n",(unsigned long)h);if(FAILED(h))return 5;
+ printf("probe_factory_hr=%lu\n",(unsigned long)h);
+ if(FAILED(h)){
+   // Diagnostic alternatives only; the original full fixture still requires factory1.
+   auto factory2=reinterpret_cast<decltype(&CreateDXGIFactory2)>(GetProcAddress(dxgi,"CreateDXGIFactory2"));
+   if(factory2){IDXGIFactory1* alt=nullptr;HRESULT hr=factory2(0,__uuidof(IDXGIFactory1),reinterpret_cast<void**>(&alt));printf("probe_factory2_hr=%lu\n",(unsigned long)hr);if(alt)alt->Release();}
+   ID3D12Device* fallback=nullptr;HRESULT hr=device(nullptr,D3D_FEATURE_LEVEL_11_0,__uuidof(ID3D12Device),reinterpret_cast<void**>(&fallback));
+   printf("probe_default_device_hr=%lu\n",(unsigned long)hr);if(fallback)fallback->Release();
+   return 5;
+ }
  ID3D12Device*d=nullptr;
  for(UINT i=0;i<32;i++){
    IDXGIAdapter1*a=nullptr;h=f->EnumAdapters1(i,&a);if(FAILED(h))break;
