@@ -16,7 +16,7 @@ PATTERNS=(
  ("wine_dll",rb"err:module:import_dll|c0000135|Library .* not found"),
  ("wine_exception",rb"Unhandled exception|unhandled page fault|c0000005"),
  ("wine_loader",rb"wine: could not load|wine: failed to open|wine: cannot find"),
- ("vulkan_init",rb"VK_ERROR_INCOMPATIBLE_DRIVER|VK_ERROR_INITIALIZATION_FAILED|Failed to create Vulkan instance|no Vulkan devices"),
+ ("vulkan_init",rb"VK_ERROR_INCOMPATIBLE_DRIVER|VK_ERROR_INITIALIZATION_FAILED|Failed to create Vulkan instance|no Vulkan devices|Failed to create instance|Failed to enumerate physical devices"),
  ("vkd3d_init",rb"Failed to create.*[Dd]3[Dd]12|vkd3d.*[Ff]ailed to initialize"),
  ("shader_compile",rb"error X[0-9]{4}|D3DCompile.*failed"),
  ("proton_runtime",rb"pressure-vessel.*[Ee]rror|Proton:.*[Ee]rror|Traceback.*proton"),
