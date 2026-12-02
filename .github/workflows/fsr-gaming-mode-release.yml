@@ -1,0 +1,129 @@
+name: Lab 0.4.21 Gaming Mode FSR hardware test
+on:
+  push:
+    branches: [experimental/fsr-gaming-mode]
+    paths: ['.github/workflows/fsr-gaming-mode-release.yml','fsr_benchmark_child.py','hardware_benchmark.py','main.py','src/index.tsx','test_fsr_benchmark.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-fsr-gaming-mode-0421
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test existing and FSR backend
+        run: |
+          python -m py_compile fsr_benchmark_child.py hardware_benchmark.py main.py
+          python -m unittest -v test_fsr_benchmark test_worker_lifecycle test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup test_architecture_quick
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build native Gaming Mode UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+          node --check dist/index.js
+      - name: Restore exact previously tested payload and published base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=linuskemmann-bot/DeckBild
+          gh api "repos/$repo/actions/runs/46874551800" | jq -e '.head_sha=="6065518d46ddf91fc18b90dfc6baddd883a0bc55" and .conclusion=="success"'
+          gh api "repos/$repo/actions/artifacts/15598558742" | jq -e '.expired==false and .digest=="sha256:d7efb6496139a10480225eaec5d250b6ddda98f95ca6c42b6ad27004bdfc6085"'
+          gh api "repos/$repo/actions/artifacts/15598558742/zip" > fsr.zip
+          echo 'd7efb6496139a10480225eaec5d250b6ddda98f95ca6c42b6ad27004bdfc6085  fsr.zip' | sha256sum -c
+          gh release download v0.4.20 --repo "$GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.20.zip
+          echo '06a0190287eeeb54b9e2cd8784e3055cae1dda6e9dd71069cb8d7f882f44715a  DeckBild-Lab-0.4.20.zip' | sha256sum -c
+      - name: Assemble minimal updater-compatible package
+        run: |
+          python - <<'PY'
+          import hashlib,io,json,os,stat,zipfile
+          from pathlib import Path
+          from fsr_benchmark_child import stage,FILES
+          with zipfile.ZipFile('fsr.zip') as z:
+              hits=[n for n in z.namelist() if n.endswith('DeckBild-FSR-compatibility.zip')]
+              assert len(hits)==1 and z.testzip() is None
+              data=z.read(hits[0]);assert len(data)<16*1024*1024
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              files=[i for i in z.infolist() if not i.is_dir()]
+              prefix='standalone-fsr/'
+              assert len(files)==len(FILES)+1 and set(i.filename for i in files)=={prefix+n for n in FILES|{'manifest.json'}}
+              root=Path('fsr-payload');root.mkdir()
+              for i in files:
+                  assert not stat.S_ISLNK(i.external_attr>>16) and i.file_size<=16*1024*1024
+                  p=root/i.filename[len(prefix):];p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(z.read(i))
+          stage(root,Path('verified-payload'))
+          target=Path('release');target.mkdir()
+          prefix='DeckBild Lab/'
+          replacements={prefix+n:Path(n).read_bytes() for n in ('main.py','hardware_benchmark.py','package.json','dist/index.js')}
+          replacements[prefix+'COMMIT.txt']=(os.environ['GITHUB_SHA']+'\n').encode()
+          additions={prefix+'fsr_benchmark_child.py':Path('fsr_benchmark_child.py').read_bytes()}
+          additions.update({prefix+'fsr-benchmark/'+f.relative_to('verified-payload').as_posix():f.read_bytes() for f in Path('verified-payload').rglob('*') if f.is_file()})
+          with zipfile.ZipFile('DeckBild-Lab-0.4.20.zip') as a,zipfile.ZipFile(target/'DeckBild-Lab-0.4.21.zip','w',zipfile.ZIP_DEFLATED) as b:
+              assert a.testzip() is None and len(set(a.namelist()))==len(a.namelist())
+              assert set(replacements)<=set(a.namelist()) and not set(additions)&set(a.namelist())
+              assert all(n.startswith(prefix) for n in a.namelist())
+              for i in a.infolist():
+                  assert '..' not in Path(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16)
+                  b.writestr(i,replacements.get(i.filename,a.read(i)))
+              for n,d in additions.items():
+                  i=zipfile.ZipInfo(n);i.create_system=3;i.external_attr=0o100644<<16;i.compress_type=zipfile.ZIP_DEFLATED;b.writestr(i,d)
+          with zipfile.ZipFile('DeckBild-Lab-0.4.20.zip') as a,zipfile.ZipFile(target/'DeckBild-Lab-0.4.21.zip') as b:
+              assert b.testzip() is None and set(b.namelist())==set(a.namelist())|set(additions)
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n not in replacements)
+              p=json.loads(b.read(prefix+'package.json'));assert p['version']=='0.4.21' and p['repository']['url']=='https://github.com/linuskemmann-bot/DeckBild-Lab'
+              assert json.loads(b.read(prefix+'plugin.json'))['name']=='DeckBild Lab'
+              assert b'FSR-Hardwaretest starten' in b.read(prefix+'dist/index.js')
+              assert b'factorial-bench' in b.read(prefix+'hardware_benchmark_child.py')
+              assert prefix+'realism-benchmark/factorial-bench' in b.namelist()
+              b.extractall('verified-install')
+          print('existing game adapter, hardware benchmark and upload code preserved')
+          PY
+          python -m compileall -q 'verified-install/DeckBild Lab'
+          node --check 'verified-install/DeckBild Lab/dist/index.js'
+          cd release
+          sha256sum DeckBild-Lab-0.4.21.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.21-FSR-Gaming-Mode
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/experimental/fsr-gaming-mode'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.21-FSR-Gaming-Mode
+          path: release
+      - name: Publish only tested immutable regular update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.4.20
+          if gh release view v0.4.21 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.4.21 DeckBild-Lab-0.4.21.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild Lab 0.4.21 – FSR Hardwaretest im Gaming-Modus" --notes "Neuer eigenständiger FSR-Kompatibilitätstest (qualifiziertes neuronales Modell, offizielles FSR 3.1.6). Alle Spiele schließen, laufende Lab-Messung stoppen, FSR-Hardwaretest starten. Offizielle AMD-DLLs werden nach explizitem Start heruntergeladen und SHA256-geprüft. Separater temporärer Proton-Prefix, kein Spiel- oder DeckBild-Profilwechsel, keine automatische Übertragung dieses Testberichts. Bestehende Modellvergleichs- und Messfunktionen bleiben erhalten. Software-Funktionstest und Paketprüfung bestanden; SteamOS/Proton-Kompatibilität ist noch nicht praktisch bestätigt. Kein spielbarer Realism-Alpha-Effekt."
