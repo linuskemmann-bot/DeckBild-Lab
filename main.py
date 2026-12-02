@@ -13,6 +13,7 @@ from launch_plan import plan_launch
 from adapter_discovery import inspect_witcher
 from private_sync import GitHubSync,error_code,pending_reports
 from device_auth import DeviceLogin,refresh_config,TARGET_REPO
+from fixed_measurement import FixedMeasurement
 class Plugin:
     SYNC_INTERVAL=30
     async def _main(self):
@@ -25,14 +26,15 @@ class Plugin:
         self.sync=GitHubSync(Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'private-upload.json')
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
-        self.synced=set();self.device=DeviceLogin();self.device_task=asyncio.create_task(self._device_loop());self.sync_task=asyncio.create_task(self._sync_loop())
+        self.synced=set();self.device=DeviceLogin()
+        self.fixed=FixedMeasurement(self,decky.DECKY_PLUGIN_SETTINGS_DIR,decky.DECKY_PLUGIN_RUNTIME_DIR,getattr(decky,'DECKY_USER',None))
         self.pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'recording-enabled.json'
         self.capture_pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'image-analysis.json'
         self.bridge=Path(decky.DECKY_PLUGIN_RUNTIME_DIR)/'render-bridge.json'
         self.live_snapshot=self.bridge.with_name('live-metrics.json');self.live_written=0.
-        try: enabled=json.loads(self.pref.read_text()) is True
-        except (OSError,ValueError):enabled=False
-        if enabled:await self.set_recording(True)
+        # New fixed protocol is explicit; never resume legacy continuous capture.
+        await self.fixed.recover()
+        self.device_task=asyncio.create_task(self._device_loop());self.sync_task=asyncio.create_task(self._sync_loop())
     async def _sync_loop(self):
         while not self.closing:
             await self._sync_once()
@@ -45,7 +47,14 @@ class Plugin:
                 if cfg.get('auth')=='device':
                     refreshed=await asyncio.to_thread(refresh_config,cfg)
                     if refreshed!=cfg:self.sync.save_config(refreshed)
-                # Prioritize the explicit synthetic report; normal telemetry retains its existing behavior.
+                # New runs have one canonical receipt. Old pending receipts still drain.
+                fixed=getattr(self,'fixed',None)
+                if fixed:
+                    try:
+                        if fixed.phase=='save_failed' and fixed.report:await fixed.finish('interrupted')
+                        if fixed.box.pending():await asyncio.to_thread(fixed.box.send_one)
+                    except Exception:fixed.error='sync_failed'
+                # Preserve earlier pending synthetic reports.
                 box=getattr(self,'benchmark_outbox',None)
                 if box and box.pending():
                     try:await asyncio.to_thread(box.send_one,self.sync)
@@ -176,6 +185,7 @@ class Plugin:
     async def set_recording(self,enabled:bool,persist=True):
         if not isinstance(enabled,bool):raise ValueError('boolean required')
         async with self.lock:
+            if enabled and getattr(self,'fixed',None) and self.fixed.busy:return await self.status()
             if enabled and (self.realism_benchmark.status()['state']=='running' or (hasattr(self,'fsr_benchmark') and self.fsr_benchmark.status()['state']=='running')):return await self.status()
             if persist:
                 self.pref.parent.mkdir(parents=True,exist_ok=True)
@@ -194,23 +204,18 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
                 self.live_snapshot.unlink(missing_ok=True)
         return await self.status()
-    async def start_measurement(self):
-        # One explicit Lab action. No DLL replacement, no launch-option changes.
-        # Missing or unavailable adapter never prevents standalone measurements.
-        result=await self.set_recording(True)
-        if not result.get('recording'):return dict(result,adapter_setup='benchmark_running')
-        state='unavailable'
-        try:
-            state=await self.optiscaler_adapter('check',False)
-            if state=='ready':
-                state=await self.optiscaler_adapter('connect',True)
-        except Exception:
-            state='unavailable'
-        return dict(await self.status(),adapter_setup=state)
+    async def start_measurement(self,before:str,confirmed:bool=False):
+        if confirmed is not True:return {'error':'confirmation_required'}
+        return await self.fixed.begin(before)
+    async def confirm_measurement(self,options:str):
+        return await self.fixed.confirm(options)
+    async def cancel_measurement(self):
+        return await self.fixed.cancel()
     async def start_realism_benchmark(self,confirmed:bool):
         # Serialize against measurement start; an active recording is never
         # an idle benchmark environment, even if no game is focused.
         async with self.lock:
+            if getattr(self,'fixed',None) and self.fixed.busy:return 'measurement_running'
             if confirmed is not True or self.enabled or self.store.active:return 'close_games'
             # Require positive Gamescope idle evidence, not a missing/stale session.
             try:
@@ -221,6 +226,7 @@ class Plugin:
             return self.realism_benchmark.start(True,False)
     async def start_fsr_benchmark(self,confirmed:bool):
         async with self.lock:
+            if getattr(self,'fixed',None) and self.fixed.busy:return 'measurement_running'
             if confirmed is not True or self.enabled or self.store.active:return 'close_games'
             if self.realism_benchmark.status()['state']=='running':return 'already_running'
             try:
@@ -236,7 +242,7 @@ class Plugin:
     async def export_realism_benchmark(self):
         return self.realism_benchmark.export()
     async def status(self):
-        return {'fsr_benchmark':dict(self.fsr_benchmark.status(),**self.fsr_outbox.status(bool(self.sync.config() and self.sync.config()['repo'].lower()==TARGET_REPO.lower()))) if hasattr(self,'fsr_benchmark') else {'state':'idle','ready':False},'realism_benchmark':dict(self.realism_benchmark.status(),**self.benchmark_outbox.status(bool(self.sync.config() and self.sync.config()['repo'].lower()==TARGET_REPO.lower()))),'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','realism_evidence':self.store.realism_status(),'upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_total':getattr(self,'sync_total',None),'sync_other':getattr(self,'sync_other',None),'sync_worker_active':bool(getattr(self,'sync_task',None) and not self.sync_task.done()),'sync_last_attempt':getattr(self,'sync_last_attempt',None),'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
+        return {'fixed':self.fixed.state() if hasattr(self,'fixed') else None,'fsr_benchmark':dict(self.fsr_benchmark.status(),**self.fsr_outbox.status(bool(self.sync.config() and self.sync.config()['repo'].lower()==TARGET_REPO.lower()))) if hasattr(self,'fsr_benchmark') else {'state':'idle','ready':False},'realism_benchmark':dict(self.realism_benchmark.status(),**self.benchmark_outbox.status(bool(self.sync.config() and self.sync.config()['repo'].lower()==TARGET_REPO.lower()))),'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','realism_evidence':self.store.realism_status(),'upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_total':getattr(self,'sync_total',None),'sync_other':getattr(self,'sync_other',None),'sync_worker_active':bool(getattr(self,'sync_task',None) and not self.sync_task.done()),'sync_last_attempt':getattr(self,'sync_last_attempt',None),'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
     def capture_enabled(self):
         try:return json.loads(self.capture_pref.read_text()) is True
         except (OSError,ValueError):return False
@@ -312,6 +318,7 @@ class Plugin:
     async def export_reports(self):
         self.store.checkpoint();return self.store.export()
     async def _unload(self):
+        if hasattr(self,'fixed'):await self.fixed.cancel()
         if hasattr(self,'fsr_benchmark'):await self.fsr_benchmark.stop()
         if hasattr(self,'realism_benchmark'):await self.realism_benchmark.stop()
         if hasattr(self,'lock'):await self.set_recording(False,persist=False)
