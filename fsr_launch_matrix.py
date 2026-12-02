@@ -69,8 +69,12 @@ def canonical_matrix(rows):
         for a,b in zip(stages,base):
             if "receipt" in a:
                 if type(a["receipt"]) is not bool:raise ValueError("receipt")
-                if b["passed"] and not a["receipt"]:raise ValueError("missing receipt")
                 b["receipt"]=a["receipt"]
+            if b["passed"] and b["stage"]!="sdk_download":
+                m=b.get("markers",{})
+                required={"hello":"hello","d3d12":"d3d12","fsr":"fsr316"}[b["stage"]]
+                if b.get("receipt") is not True or b.get("exit")!=0 or m.get("entered")!=1 or m.get(required)!=1:raise ValueError("missing independent receipt")
+                if b["stage"]!="hello" and (m.get("adapter_vendor")!=4098 or not 0<m.get("adapter_device",0)<=65535):raise ValueError("missing AMD adapter")
         clean.append(dict(proton=kind,strategy=strategy,init_exit=init,stages=base))
     return clean
 def matrix(root,source,home,env,idle):
