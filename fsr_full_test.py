@@ -42,8 +42,10 @@ def run_full(root,payload,sdk,route,idle):
         rc,raw,actual=full_launch(payload,steam,exe,strategy,probe,env,args,root/(mode+".log"))
         # Preserve only local bounded diagnostics for the existing parser.
         (root/(mode+".log")).write_bytes(raw)
-        report["child_exit"]=actual
-        if rc!=0 or actual!=0:return report
+        report["child_exit"]=actual;report["launch_exit"]=rc
+        if rc!=0 or actual!=0:
+            if rc==-124:report["error"]="timed out"
+            return report
         try:
             a=verify_mode(mode,raw)
             if identity is not None and a!=identity:raise ValueError("adapter_changed")
