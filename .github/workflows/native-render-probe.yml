@@ -103,8 +103,8 @@ jobs:
       - name: Validate bounded PE inspection and genuine SDK loader exports
         run: |
           set -euo pipefail
-          export PYTHONPATH="$PWD/experiments/native-render-probe"
-          python3 -m unittest discover -s experiments/native-render-probe -p test_native_abi.py -v
+          export PYTHONPATH="$PWD"
+          python3 -m unittest -v test_native_abi
           python3 - <<'PY'
           from native_abi import inspect_file,EXPORTS,LOADER
           from pathlib import Path
