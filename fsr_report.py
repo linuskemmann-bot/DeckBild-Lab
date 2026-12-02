@@ -14,7 +14,11 @@ def canonical(r):
     if status=="failed":
         code=r["failure_code"]
         if code not in CODES:raise ValueError("unknown failure")
-        return dict(out,failure_code=code,physical_device_reported=False)
+        out.update(failure_code=code,physical_device_reported=False)
+        if "diagnostic" in r:
+            from fsr_diagnostics import canonical_diagnostic
+            out["diagnostic"]=canonical_diagnostic(r["diagnostic"])
+        return out
     if status!="passed" or r.get("physical_device_reported") is not True or r.get("frames")!=24:raise ValueError("incomplete test")
     a=r["adapter"]
     if not isinstance(a,list) or len(a)!=3 or any(type(x) is not int for x in a) or a[0]!=4098 or a[2]!=1 or not 0<a[1]<=65535:raise ValueError("adapter")
