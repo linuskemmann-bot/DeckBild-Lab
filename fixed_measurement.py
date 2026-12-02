@@ -168,10 +168,16 @@ class FixedMeasurement:
         self.slot("environment",row["status"],row["reason"],data)
     async def begin(self,before):
         async with self.lock:
-            if type(before) is not str or len(before.encode())>16384:return {"error":"launch_not_confirmed"}
+            if before is not None and (type(before) is not str or len(before.encode())>16384):return {"error":"launch_not_confirmed"}
             if self.phase=="prepared" and self.report:
-                try:return await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
-                except (ValueError,OSError,asyncio.TimeoutError):return {"error":"profile_prepare_failed"}
+                if before is None:return {"error":"measurement_busy"}
+                try:
+                    result=await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
+                    self.record_selection(result)
+                    return result
+                except (ValueError,OSError,asyncio.TimeoutError):
+                    await self.finish("profile_prepare_failed")
+                    return {"error":"profile_prepare_failed"}
             if self.busy or self.phase=="save_failed":return {"error":"measurement_busy"}
             await self.release()
             if self.release_pending:return {"error":"cleanup_pending"}
@@ -192,8 +198,14 @@ class FixedMeasurement:
                     self.task=asyncio.create_task(self.run())
                     return {"phase":"gameplay","live":True}
                 result=await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
-                if type(result.get("launch")) is not str:raise ValueError("profile_prepare_failed")
                 self.record_selection(result)
+                if result.get("no_options") is True:
+                    confirmed=await self.bridge.request(self.report["run_id"],"confirm",options=None)
+                    if confirmed.get("phase")!="confirmed":raise ValueError("profile_prepare_failed")
+                    self.options=None;self.phase="hardware";self.persist()
+                    self.task=asyncio.create_task(self.run())
+                    return {"phase":"hardware","no_options":True}
+                if result.get("phase")!="needs_options" and type(result.get("launch")) is not str:raise ValueError("profile_prepare_failed")
                 self.phase="prepared";self.persist();return result
             except (ValueError,OSError,asyncio.TimeoutError) as e:
                 self.error="bridge_unavailable" if isinstance(e,(OSError,asyncio.TimeoutError)) or str(e)=="bridge_unavailable" else "profile_prepare_failed"
