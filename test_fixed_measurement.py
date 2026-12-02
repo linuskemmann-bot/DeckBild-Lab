@@ -128,6 +128,30 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.assertIn("snapshot",self.peer.ops)
         self.assertNotIn("prepare",self.peer.ops)
         self.assertEqual(len(self.c.box.pending()),1)
+    async def test_missing_observer_preserves_live_performance(self):
+        async def busy():return False
+        self.c.idle=busy
+        ready=asyncio.Event()
+        async def collector():
+            self.c.store.focus(292030)
+            self.c.store.ingest({"kind":"sample","app":292030,"ms":[20,22,18]})
+            self.c.store.checkpoint()
+            ready.set()
+            await asyncio.sleep(100)
+        async def bridge(run,op,**kw):
+            if op=="attach":raise ValueError("profile_not_confirmed")
+            raise AssertionError("Unexpected bridge call")
+        self.c.bridge.request=bridge
+        with patch.object(self.c,"collector",collector):
+            result=await self.c.begin("%command%")
+            self.assertTrue(result["live"])
+            await asyncio.wait_for(ready.wait(),5)
+            await asyncio.wait_for(self.c.cancel(),10)
+        row=self.c.report["stages"]["gameplay"]
+        self.assertEqual(row["reason"],"observer_not_loaded")
+        self.assertEqual(row["status"],"partial")
+        self.assertGreater(sum(x["sample_count"] for x in row["data"]["segments"]),0)
+        self.assertEqual(len(self.c.box.pending()),1)
     async def test_private_upload_retry(self):
         p=await self.c.begin("%command%");await self.c.cancel()
         box=self.c.box;key=self.c.receipt
