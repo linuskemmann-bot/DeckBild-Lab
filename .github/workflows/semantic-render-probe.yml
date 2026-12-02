@@ -50,6 +50,16 @@ jobs:
           semantic-constants.exe > semantic-constants.log
           if errorlevel 1 exit /b 1
           type semantic-constants.log
+      - name: Validate generation-isolated multi-pass semantic session
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /Istreamline-sdk\include experiments\native-render-probe\SemanticSessionFixture.cpp /link /OUT:semantic-session.exe
+          if errorlevel 1 exit /b 1
+          semantic-session.exe > semantic-session.log
+          if errorlevel 1 exit /b 1
+          type semantic-session.log
       - name: Execute actual semantic GPU statistics in isolated D3D12 WARP
         shell: cmd
         run: |
@@ -65,7 +75,7 @@ jobs:
         run: |
           python -m unittest -v test_semantic_evidence
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -c "from pathlib import Path; import json; from semantic_evidence import read_fixture,summarize_tags; a=read_fixture(Path('semantic-tags.log').read_text(),'tags'); b=read_fixture(Path('semantic-gpu.log').read_text(),'hist'); c=read_fixture(Path('semantic-constants.log').read_text(),'constants'); assert len(a)==1 and len(b)==7 and len(c)==1 and c[0]['matrices'][2] is None; summary=summarize_tags(a,'synthetic_sdk_fixture'); assert len(summary['roles'])==73 and sum(x['counters'][0] for x in b)==28672; Path('semantic-fixture.json').write_text(json.dumps({'tags':a,'histograms':b,'constants':c},indent=2)); print('PASS: 73 roles and 28,672 synthetic GPU grid samples validated by Lab protocol')"
+          python -c "from pathlib import Path; import json; from semantic_evidence import read_fixture,summarize_tags; a=read_fixture(Path('semantic-tags.log').read_text(),'tags'); b=read_fixture(Path('semantic-gpu.log').read_text(),'hist'); c=read_fixture(Path('semantic-constants.log').read_text(),'constants'); v=read_fixture(Path('semantic-session.log').read_text(),'interval'); assert len(v)==1 and len(v[0]['roles'])==73 and v[0]['camera_samples']==2 and v[0]['successful_calls']==74; assert len(a)==1 and len(b)==7 and len(c)==1 and c[0]['matrices'][2] is None; summary=summarize_tags(a,'synthetic_sdk_fixture'); assert len(summary['roles'])==73 and sum(x['counters'][0] for x in b)==28672; Path('semantic-fixture.json').write_text(json.dumps({'tags':a,'histograms':b,'constants':c,'intervals':v},indent=2)); print('PASS: 73 roles and 28,672 synthetic GPU grid samples validated by Lab protocol')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
@@ -73,6 +83,7 @@ jobs:
           path: |
             semantic-tags.log
             semantic-constants.log
+            semantic-session.log
             semantic-gpu.log
             semantic-fixture.json
           if-no-files-found: error
