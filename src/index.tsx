@@ -9,8 +9,11 @@ function DeviceQR(){return <svg role="img" aria-label="GitHub Geräteanmeldung Q
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
 type DeviceLogin = {available:boolean;state:string;user_code:string|null;verification_uri:string;expires_in:number};
-type Status = {realism_evidence?:{state:string;samples?:number;mean_ms?:number;min_ms?:number;max_ms?:number;reason?:string;historical?:string;route?:string};realism_benchmark?:{state:string;ready:boolean;progress:string;report_available:boolean;upload_state:string;pending:number;uploaded:number};adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_total?:number|null; sync_other?:number|null; sync_worker_active?:boolean; sync_last_attempt?:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;render_width?:number;render_height?:number;upscale_width?:number;upscale_height?:number;buffers?:Record<string,boolean>;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = {fsr_benchmark?:{state:string;ready:boolean;progress:string;report_available:boolean};realism_evidence?:{state:string;samples?:number;mean_ms?:number;min_ms?:number;max_ms?:number;reason?:string;historical?:string;route?:string};realism_benchmark?:{state:string;ready:boolean;progress:string;report_available:boolean;upload_state:string;pending:number;uploaded:number};adapter_package?:string;device_login:DeviceLogin; recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; sync_pending:number|null; sync_total?:number|null; sync_other?:number|null; sync_worker_active?:boolean; sync_last_attempt?:number|null; sync_last_ok:number|null; sync_verified:boolean; hardware:Record<string,number>; image_analysis:boolean; graphics:{adapter_state?:string;adapter_age_s?:number|null;display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;render_width?:number;render_height?:number;upscale_width?:number;upscale_height?:number;buffers?:Record<string,boolean>;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
+const startFsrBenchmark=callable<[confirmed:boolean],string>("start_fsr_benchmark");
+const stopFsrBenchmark=callable<[],unknown>("stop_fsr_benchmark");
+const exportFsrBenchmark=callable<[],string>("export_fsr_benchmark");
 const startRealismBenchmark=callable<[confirmed:boolean],string>("start_realism_benchmark");
 const stopRealismBenchmark=callable<[],unknown>("stop_realism_benchmark");
 const exportRealismBenchmark=callable<[],string>("export_realism_benchmark");
@@ -148,6 +151,13 @@ function Content() {
         {metric("GPU-Leistung",fmt(h?.gpu_power_w," W",1))}
         {metric("Akkuleistung",fmt(h?.battery_power_w," W",1))}
         {metric("VRAM / RAM",fmt(h?.vram_used_mib," MiB")+" / "+fmt(h?.ram_used_mib," MiB"))}
+      </PanelSection>
+      <PanelSection title="Realism · FSR-Hardwaretest">
+        {info("Spiele schließen und Messung stoppen. Lädt die offiziellen AMD-Bibliotheken, nutzt einen separaten Proton-Prefix. Kein Spiel wird verändert. Bericht bleibt lokal.")}
+        {metric("Status",({idle:"Bereit",running:"Läuft",complete:"Bestanden",failed:"Fehlgeschlagen",cancelled:"Abgebrochen"} as Record<string,string>)[s?.fsr_benchmark?.state??"idle"]??"Unbekannt")}
+        {s?.fsr_benchmark?.progress&&info(s.fsr_benchmark.progress)}
+        {s?.fsr_benchmark?.state==="running"?btn("FSR-Test abbrechen",()=>void action(async()=>{await stopFsrBenchmark();setS(await status());}),busy):btn("FSR-Hardwaretest starten",()=>void action(async()=>{const r=await startFsrBenchmark(true);if(r!=="started")setError(r==="close_games"?"Bitte alle Spiele schließen und die Messung stoppen.":"FSR-Test nicht verfügbar.");setS(await status());}),busy||!s?.fsr_benchmark?.ready||!!s?.session||!!s?.recording||s?.realism_benchmark?.state==="running")}
+        {s?.fsr_benchmark?.report_available&&btn("FSR-Bericht kopieren",()=>void action(async()=>{const v=await exportFsrBenchmark();if(!await copy(v))setReport(v);}),busy)}
       </PanelSection>
       <PanelSection title="Realism · Modellvergleich (experimentell)">
         {info("Alle Spiele schließen und die Messung stoppen. Vier Modelle, je zwei 800p-Messungen. Kein Spiel wird verändert. Nur technische Messwerte werden wie bisher privat übertragen.")}
