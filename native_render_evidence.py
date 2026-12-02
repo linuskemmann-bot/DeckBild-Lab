@@ -13,7 +13,7 @@ def empty(run):
     return {"schema":"native-render-evidence-v1","run_id":run,"ffx":[],"semantic":[],"histograms":[]}
 def canonical(d,run):
     req(type(run) is str and re.fullmatch(r"[a-f0-9]{32}",run))
-    req(type(d) is dict and set(d)==(set(empty(run))|{k for k in ("constants","intervals") if k in d}) and d["schema"]=="native-render-evidence-v1" and d["run_id"]==run)
+    req(type(d) is dict and set(d)==(set(empty(run))|{k for k in ("constants","intervals","stream_status") if k in d}) and d["schema"]=="native-render-evidence-v1" and d["run_id"]==run)
     f=d["ffx"];s=d["semantic"];h=d["histograms"]
     req(type(f) is list and len(f)<=64 and type(s) is list and len(s)<=64 and type(h) is list and len(h)<=64)
     for i,r in enumerate(f,1):
@@ -46,6 +46,11 @@ def canonical(d,run):
         # A histogram must be associated with an observed role/extent. This
         # validates consistency, not live queue ownership or actual execution.
         req(any(r["role"]==p["role"] and r["present"] and r["size"]==p["size"] for r in s[i]["batch"]["rows"]))
+    if "stream_status" in d:
+        status=d["stream_status"];req(type(status) is dict and set(status)=={"ffx","semantic"})
+        for key,rows in (("ffx",f),("semantic",iv)):
+            value=status[key];req(value in ("reported","empty","missing","invalid"))
+            req((value=="reported")==bool(rows))
     req(len(json.dumps(d,separators=(",",":"),allow_nan=False).encode())<=MAX_BYTES)
     return d
 def summarize(d,run):
@@ -68,4 +73,4 @@ def summarize(d,run):
         r["reported_grid_points"]=r.get("reported_grid_points",0)+p["counters"][0]
     return {"ffx":summarize_dispatch(d["ffx"],run),"semantic":roles,
             "histogram_count":len(d["histograms"]),"camera_constant_samples":len(d.get("constants",[]))+sum(r["sample"]["camera_samples"] for r in d.get("intervals",[])),"raw_buffer_captured":False,
-            "independent_gpu_execution_verified":False}
+            "stream_status":d.get("stream_status"),"independent_gpu_execution_verified":False}
