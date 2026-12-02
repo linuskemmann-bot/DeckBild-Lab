@@ -67,6 +67,8 @@ class SessionReceipt {
                        CREATE_NEW,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
    if(!regular(output_)){closeOutput();return;}
    std::memcpy(active_,run,sizeof(active_));
+   // First observation only arms this run; the next sample is necessarily later.
+   return;
   }
   if(output_==INVALID_HANDLE_VALUE||count_>=MaxSamples)return;
   // Do not write after a stop or a new run replaced the marker.
