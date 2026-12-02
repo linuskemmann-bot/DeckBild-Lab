@@ -4,7 +4,9 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from hardware_benchmark_child import active_steam_app,enough_memory
 from fsr_diagnostics import diagnose,canonical_diagnostic
-from fsr_preflight import run as run_preflight,canonical_preflight
+from fsr_preflight import canonical_preflight
+from fsr_launch_matrix import matrix,canonical_matrix
+from fsr_full_test import run_full
 COMMIT="6065518d46ddf91fc18b90dfc6baddd883a0bc55"
 MODEL="02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
 FILES={"direct-fsr.exe","standalone-fsr-test.py","README.txt","runway-scene-pool.hlsl","runway-cnn.hlsl","runway-linear-texture.hlsl","scene-linear-compose.hlsl","runway-texture-read.hlsl","data/weights.f32","data/frame-0-old-color.f32","data/frame-0-old-depth.f32",*(f"data/frame-{i}-{n}.f32" for i in range(6) for n in ("color","depth","motion"))}
@@ -42,10 +44,11 @@ def clean_report(r):
     for i,v in enumerate(rows):
         if v.get("frame")!=i or any(type(v.get(k)) not in (int,float) or not 0<=v[k]<=2e-5 for k in ("off_vs_bypass_max","same_vs_two_list_max")):raise ValueError("parity")
     return {"status":"passed","source_commit":COMMIT,"model_sha256":MODEL,"adapter":a,"parity":rows,"changed_pixels":changes,"frames":24,"runtime_approved":False,"physical_amd_requested":True,"physical_device_reported":True,"actual_game_route":False}
-def fail(code,diagnostic=None,preflight=None):
+def fail(code,diagnostic=None,preflight=None,attempts=None):
     report={"status":"failed","failure_code":code,"runtime_approved":False}
     if diagnostic is not None:report["diagnostic"]=canonical_diagnostic(diagnostic)
     if preflight is not None:report["preflight"]=canonical_preflight(preflight)
+    if attempts:report["launch_matrix"]=canonical_matrix(attempts)
     print("fsr_report_json="+json.dumps(report,separators=(",",":")),flush=True)
 
 def classify(r):
@@ -77,31 +80,29 @@ def main():
     runtime=Path("/run/user")/str(user.pw_uid)
     if runtime.is_dir() and runtime.stat().st_uid==user.pw_uid:
         env["XDG_RUNTIME_DIR"]=str(runtime)
-    with tempfile.TemporaryDirectory(prefix="deckbild-fsr-") as tmp:
+    # Use the user's home so the local Steam Runtime can see both Windows
+    # receipts and the pinned payload. No game prefix or system configuration.
+    with tempfile.TemporaryDirectory(prefix=".deckbild-fsr-",dir=home) as tmp:
         root=Path(tmp);payload=root/"payload"
         try:stage(Path(sys.argv[1]).resolve(strict=True),payload)
         except (OSError,ValueError,KeyError,TypeError):return fail("payload_invalid")
         out=root/"result"
-        print("fsr_progress=Proton, DirectX 12 und FSR-Loader separat prüfen",flush=True)
+        def idle():return not active_steam_app() and enough_memory()
+        print("fsr_progress=Proton-Startvarianten und FSR-Loader separat prüfen",flush=True)
         try:
-            rows,sdk=run_preflight(root,Path(sys.argv[1]).resolve(strict=True).parent/"fsr-preflight.exe",steam,exe,env)
+            attempts,route,sdk=matrix(root,Path(sys.argv[1]).resolve(strict=True).parent/"fsr-preflight.exe",home,env,idle)
         except (OSError,ValueError,TypeError):return fail("payload_invalid")
-        if not all(row["passed"] for row in rows):return fail("preflight_failed",preflight=rows)
-        if active_steam_app() or not enough_memory():return fail("idle_or_memory",preflight=rows)
+        if not attempts:return fail("idle_or_memory" if not idle() else "proton_missing")
+        rows=attempts[-1]["stages"];kind=attempts[-1]["proton"]
+        if route is None:return fail("preflight_failed",preflight=rows,attempts=attempts)
+        if not idle():return fail("idle_or_memory",preflight=rows,attempts=attempts)
         print("fsr_progress=Vorprüfung bestanden; vollständiger FSR-Test",flush=True)
-        cmd=["/usr/bin/python3","-I","-u",str(payload/"standalone-fsr-test.py"),"--sdk-dir",str(sdk),"--proton",str(exe),"--steam-root",str(steam),"--out",str(out)]
-        try:
-            with (root/"run.log").open("wb") as log:
-                p=subprocess.run(cmd,cwd=payload,stdout=log,stderr=subprocess.STDOUT,timeout=780,env=env)
-        except subprocess.TimeoutExpired:return fail("test_timeout",diagnose(out,{},-1,kind),rows)
-        except OSError:return fail("process_failed",diagnose(out,{},-1,kind),rows)
-        if active_steam_app() or not enough_memory():return fail("idle_or_memory")
-        f=out/"report.json"
-        if not f.is_file() or f.stat().st_size>65536:return fail("invalid_result",diagnose(out,{},p.returncode,kind),rows)
-        try:
-            raw=json.loads(f.read_text());r=clean_report(raw)
-            if (p.returncode==0)!=(r["status"]=="passed"):return fail("invalid_result")
-        except (OSError,ValueError,KeyError,TypeError):return fail("invalid_result",preflight=rows)
+        try:raw=run_full(out,payload,sdk,route,idle)
+        except (OSError,ValueError,TypeError):return fail("invalid_result",preflight=rows,attempts=attempts)
+        raw.update(source_commit=COMMIT,model_sha256=MODEL,runtime_approved=False,actual_game_route=False,physical_amd_requested=True)
+        if not idle():return fail("idle_or_memory",preflight=rows,attempts=attempts)
+        try:r=clean_report(raw)
+        except (OSError,ValueError,KeyError,TypeError):return fail("invalid_result",preflight=rows,attempts=attempts)
         if r["status"]=="failed":
             code=classify(raw)
             # Inspect only known fixed test markers, without uploading stdout.
@@ -113,7 +114,9 @@ def main():
                     if b"no AMD hardware adapter" in sample:code="adapter_unavailable"
                     elif b"FSR 3.1.6 not available" in sample:code="provider_unavailable"
                     elif b"actual SDK dispatch rejected" in sample or b"bypass FSR dispatch failed" in sample:code="dispatch_failed"
-            return fail(code,diagnose(out,raw,p.returncode,kind),rows)
-        r["preflight"]=rows
+            diagnostic=diagnose(out,raw,raw.get("launch_exit") if type(raw.get("launch_exit")) is int else -1,kind)
+            if type(raw.get("child_exit")) is int:diagnostic["child_exit"]=raw["child_exit"]
+            return fail(code,diagnostic,rows,attempts)
+        r["preflight"]=rows;r["launch_matrix"]=attempts
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()
