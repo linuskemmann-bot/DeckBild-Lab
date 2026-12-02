@@ -11,6 +11,11 @@ def canonical(r):
     if not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key) or not isinstance(ts,str) or len(ts)>40 or datetime.fromisoformat(ts).utcoffset() is None:raise ValueError("receipt identity")
     status=r["status"]
     out=dict(schema="fsr-1",source_commit=COMMIT,model_sha256=MODEL,test_id=key,started_utc=ts,status=status,runtime_approved=False,actual_game_route=False,physical_amd_requested=True)
+    if "render_attempts" in r:
+        from fsr_render_diag import canonical_attempts,REVISION
+        if r.get("fixture_revision")!=REVISION:raise ValueError("fixture revision")
+        out["fixture_revision"]=REVISION;out["render_attempts"]=canonical_attempts(r["render_attempts"])
+        if status=="passed" and (len(out["render_attempts"])!=4 or any(x["reason"]!="passed" for x in out["render_attempts"])):raise ValueError("incomplete render evidence")
     if "launch_matrix" in r:
         from fsr_launch_matrix import canonical_matrix
         out["launch_matrix"]=canonical_matrix(r["launch_matrix"])
