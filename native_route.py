@@ -5,7 +5,7 @@ Steam installation are eligible. A loaded module is not proof of dispatch/versio
 import os,stat
 from pathlib import Path
 from adapter_discovery import inspect_witcher
-MAX_MAP=2*1024*1024
+MAX_MAP=8*1024*1024
 MODULES={
     "ffx_fsr2_api_x64.dll":"fsr2_api",
     "ffx_fsr2_api_dx12_x64.dll":"fsr2_dx12",
@@ -18,17 +18,30 @@ MODULES={
     "amd_fidelityfx_upscaler_vk.dll":"ffx_upscaler_vk",
     "optiscaler.dll":"optiscaler"
 }
-def parse_maps(raw,folders):
+def file_identity(path):
+    try:
+        s=path.stat()
+        if path.is_symlink() or not stat.S_ISREG(s.st_mode):return None
+        return (os.major(s.st_dev),os.minor(s.st_dev),s.st_ino)
+    except OSError:return None
+def parse_maps(raw,folders,identities=None):
     if type(raw) is not bytes or len(raw)>MAX_MAP:return None
     # Paths are compared locally only; never included in the output.
-    paths=set()
+    paths=set();mapped_ids=set()
     for line in raw.decode("utf-8","replace").splitlines():
         p=line.split(None,5)
         if len(p)==6 and p[5].startswith("/") and not p[5].endswith(" (deleted)"):
             paths.add(p[5])
+            try:
+                major,minor=(int(v,16) for v in p[3].split(":"))
+                inode=int(p[4])
+                if inode>0:mapped_ids.add((major,minor,inode))
+            except (ValueError,TypeError):continue
     matched=[]
     for mode,folder in folders:
-        if str(folder/"witcher3.exe") not in paths:continue
+        if identities is None:
+            if str(folder/"witcher3.exe") not in paths:continue
+        elif identities.get(folder/"witcher3.exe") not in mapped_ids:continue
         matched.append((mode,folder))
     if len(matched)!=1:return None
     mode,folder=matched[0]
@@ -37,6 +50,8 @@ def parse_maps(raw,folders):
         path=Path(p)
         if path.parent==folder and path.name.lower() in MODULES:
             modules.add(MODULES[path.name.lower()])
+    if identities is not None:
+        modules={label for name,label in MODULES.items() if identities.get(folder/name) in mapped_ids}
     return {"state":"mapped_game","api":mode.lower(),"modules":sorted(modules)}
 def process_candidate(comm,cmdline):
     # Proton/Wine may rename the process or its main thread; never rely solely on comm.
@@ -52,6 +67,7 @@ def probe(home,proc=Path("/proc"),uid=None):
         info=inspect_witcher(home,include_paths=True)
         if info["state"]!="found":return fallback
         folders=[(t["mode"],Path(t["folder"])) for t in info["targets"]]
+        identities={p:file_identity(p) for _,folder in folders for p in (folder/"witcher3.exe",*(folder/n for n in MODULES))}
         found=[];denied=False
         for i,p in enumerate(proc.iterdir()):
             if i>=8192:return fallback
@@ -62,7 +78,7 @@ def probe(home,proc=Path("/proc"),uid=None):
                 with (p/"cmdline").open("rb") as f:cmdline=f.read(32769)
                 if len(cmdline)>32768 or not process_candidate(comm,cmdline):continue
                 with (p/"maps").open("rb") as f:raw=f.read(MAX_MAP+1)
-                result=parse_maps(raw,folders)
+                result=parse_maps(raw,folders,identities)
                 if result:found.append(result)
             except PermissionError:denied=True
             except (OSError,ValueError):continue
@@ -70,3 +86,12 @@ def probe(home,proc=Path("/proc"),uid=None):
         if len(found)>1:return {"state":"ambiguous","api":"unknown","modules":[]}
         return {"state":"unavailable" if denied else "not_observed","api":"unknown","modules":[]}
     except (OSError,ValueError,TypeError,KeyError):return fallback
+
+def evidence(home,uid):
+    # File evidence is independent from process mapping. Exactly one DX12 install.
+    from native_abi import preflight
+    route=probe(home,uid=uid)
+    info=inspect_witcher(home,include_paths=True)
+    targets=[t for t in info.get("targets",[]) if t["mode"]=="DX12"]
+    abi=preflight(Path(targets[0]["folder"])) if info["state"]=="found" and len(targets)==1 else {"loader_import":"unknown","loader_exports":"unknown","dispatch_verified":False,"imported_symbols":[],"exported_symbols":[]}
+    return route,abi
