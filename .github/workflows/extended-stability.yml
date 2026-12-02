@@ -23,7 +23,7 @@ jobs:
           curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.31/DeckBild-Lab-0.4.31.zip
           echo 'baf52826c063243dbe03468148224c48cddbd28d94e2f0fef687b1d053a70caa  /tmp/lab.zip' | sha256sum -c
           unzip -q /tmp/lab.zip -d fixture
-          for n in fixed_measurement.py fixed_report.py observation_sync.py main.py; do cp "$n" "fixture/DeckBild Lab/$n"; done
+          for n in fixed_measurement.py fixed_report.py observation_sync.py native_route.py main.py; do cp "$n" "fixture/DeckBild Lab/$n"; done
           python3 -m compileall -q fixture
           node --check fixed-ui.js
       - name: Existing fixed measurement, native route and lifecycle regressions plus 64-run soak
