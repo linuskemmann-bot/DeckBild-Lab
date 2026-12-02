@@ -30,7 +30,7 @@ def context(base,steam,exe,strategy,env):
 def init_command(steam,exe,strategy,probe):
     cmd=command(steam,exe,strategy,probe,["hello"])
     if cmd is None:return None
-    i=cmd.index("runinprefix");cmd[i]="run";return cmd
+    cmd=list(cmd);i=cmd.index("runinprefix");cmd[i]="run";return cmd
 def launch(cmd,cwd,env,log,timeout):
     if cmd is None:return None
     try:
