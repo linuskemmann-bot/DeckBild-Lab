@@ -72,10 +72,16 @@ class HostSession:
         return self.read_evidence()
     def read_evidence(self):
         data=empty(self.run)
-        raw,_=self.read(self.filename,LIMIT)
-        if raw is not None:data["ffx"]=parse(raw,self.run)
-        raw,_=self.read(self.semantic_filename,SEMANTIC_LIMIT)
-        if raw is not None:data["intervals"]=parse_semantic(raw,self.run)
+        status={}
+        for name,path,limit,parser,key in (("ffx",self.filename,LIMIT,parse,"ffx"),("semantic",self.semantic_filename,SEMANTIC_LIMIT,parse_semantic,"intervals")):
+            try:
+                raw,_=self.read(path,limit)
+                if raw is None:status[name]="missing";continue
+                data[key]=parser(raw,self.run)
+                status[name]="reported" if data[key] else "empty"
+            except (OSError,ValueError,TypeError,Conflict):
+                status[name]="invalid"
+        data["stream_status"]=status
         return canonical(data,self.run)
     def stop(self):
         if self.frozen is not None:return self.frozen
@@ -93,5 +99,12 @@ class HostSession:
         except (OSError,ValueError,TypeError,Conflict):
             if before is None:raise
             self.frozen=before
-        if before is not None and any(self.frozen.get(k,[])[:len(before.get(k,[]))]!=before.get(k,[]) for k in ("ffx","intervals")):self.frozen=before
+        if before is not None:
+            for name,key in (("ffx","ffx"),("semantic","intervals")):
+                old=before.get(key,[])
+                new=self.frozen.get(key,[])
+                if old and new[:len(old)]!=old:
+                    self.frozen[key]=old
+                    self.frozen["stream_status"][name]="reported"
+            self.frozen=canonical(self.frozen,self.run)
         return self.frozen
