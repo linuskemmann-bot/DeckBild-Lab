@@ -15,8 +15,8 @@ def observer_reason(error):
     if isinstance(error,(OSError,asyncio.TimeoutError)):return "bridge_unavailable"
     code=str(error)
     if code in {"observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","game_not_observed"}:return code
-    if code=="profile_not_confirmed":return "observer_not_loaded"
-    if code=="profile_changed":return "observer_profile_changed"
+    if code in ("profile_not_confirmed","observer_not_loaded"):return "observer_not_loaded"
+    if code in ("profile_changed","observer_profile_changed"):return "observer_profile_changed"
     if code=="bridge_unavailable":return code
     return "observation_missing"
 
@@ -123,6 +123,15 @@ class FixedMeasurement:
     async def idle(self):
         try:return await self.plugin._helper(Path(__file__).with_name("worker.py"),"--idle-check",timeout=6)=="idle"
         except (OSError,ValueError,TypeError):return False
+    def record_selection(self,result):
+        from fixed_report import environment
+        value=result.get("selection")
+        if value is None:return
+        row=self.report["stages"]["environment"]
+        if row.get("data") is None:return
+        data={**row["data"],"requested_profile":value}
+        environment(data)
+        self.slot("environment",row["status"],row["reason"],data)
     async def begin(self,before):
         async with self.lock:
             if type(before) is not str or len(before.encode())>16384:return {"error":"launch_not_confirmed"}
@@ -142,7 +151,7 @@ class FixedMeasurement:
             self.release_pending=None if self.live_start else self.report["run_id"];self.persist()
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.31","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"dx12","scale":"fsr3","fg":"off"},"hardware":hw}
+                data={"lab_version":"0.4.31","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
@@ -150,6 +159,7 @@ class FixedMeasurement:
                     return {"phase":"gameplay","live":True}
                 result=await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
                 if type(result.get("launch")) is not str:raise ValueError("profile_prepare_failed")
+                self.record_selection(result)
                 self.phase="prepared";self.persist();return result
             except (ValueError,OSError,asyncio.TimeoutError) as e:
                 self.error="bridge_unavailable" if isinstance(e,(OSError,asyncio.TimeoutError)) or str(e)=="bridge_unavailable" else "profile_prepare_failed"
@@ -210,10 +220,13 @@ class FixedMeasurement:
         attached=False;observation_error=None
         try:
             if self.live_start:
-                await self.bridge.request(run,"attach")
+                # Journal the ownership before IPC; an ambiguous response must not strand a session.
                 self.release_pending=run;self.persist()
-            else:await self.bridge.request(run,"arm",options=self.options)
+                result=await self.bridge.request(run,"attach")
+                self.record_selection(result)
+            else:result=await self.bridge.request(run,"arm",options=self.options)
             attached=True
+            if result.get("passive"):observation_error=observer_reason(ValueError(result.get("observer_reason") or "observer_not_loaded"))
         except (ValueError,OSError,asyncio.TimeoutError) as e:
             # Standalone performance remains available without the optional FSR observer.
             observation_error=observer_reason(e)
