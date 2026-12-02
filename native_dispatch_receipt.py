@@ -66,3 +66,29 @@ def parse(data,run):
         row=canonical(json.loads(line),run);require(row["sequence"]==i)
         result.append(row)
     return result
+
+def summarize(rows,run):
+    """Sampled descriptor statistics, never infer per-frame reset counts,
+    actual camera motion, texture contents or GPU execution from these samples."""
+    require(type(rows) is list and len(rows)<=64)
+    for i,r in enumerate(rows,1):
+        canonical(r,run);require(r["sequence"]==i)
+    t=[r["temporal"] for r in rows if r["schema"]==SCHEMA_V2]
+    def scalar(values):
+        values=[v for v in values if v is not None]
+        return {"n":len(values),"min":min(values) if values else None,
+                "max":max(values) if values else None,"mean":round(sum(values)/len(values),8) if values else None}
+    def sizes(key):
+        return [list(v) for v in sorted({tuple(p[key]) for p in t})]
+    result={"dispatch_samples":len(rows),"temporal_samples":len(t),
+            "render_sizes":sizes("render_size"),"upscale_sizes":sizes("upscale_size"),
+            "color_formats":sorted({p["color_format"] for p in t}),
+            "output_formats":sorted({p["output_format"] for p in t}),
+            "dispatch_flags":sorted({p["dispatch_flags"] for p in t}),
+            "history_reset_samples":sum(p["history_reset"] for p in t),
+            "sharpening_enabled_samples":sum(p["sharpening_enabled"] for p in t),
+            "optional_buffer_samples":{k:sum(bool(p["optional_buffers_mask"]&mask) for p in t) for k,mask in (("exposure",1),("reactive",2),("transparency",4))},
+            "scalars":{k:scalar([p[k] for p in t]) for k in ("engine_frame_ms","pre_exposure","camera_near","camera_far","vertical_fov_rad","viewspace_to_meters","sharpness")},
+            "jitter_x":scalar([p["jitter"][0] for p in t]),"jitter_y":scalar([p["jitter"][1] for p in t]),
+            "gpu_contents_verified":False}
+    return result
