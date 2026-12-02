@@ -214,6 +214,8 @@ class Plugin:
         return await self.fixed.confirm(options)
     async def cancel_measurement(self):
         return await self.fixed.cancel()
+    async def restore_measurement_profile(self,options:str,confirm:bool=False):
+        return await self.fixed.restore(options,confirm is True)
     async def start_realism_benchmark(self,confirmed:bool):
         # Serialize against measurement start; an active recording is never
         # an idle benchmark environment, even if no game is focused.
