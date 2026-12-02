@@ -87,7 +87,7 @@ class HardwareBenchmark:
 
 class FSRBenchmark(HardwareBenchmark):
     CHILD='fsr_benchmark_child.py'
-    TIMEOUT=1800
+    TIMEOUT=3000
     def start(self,confirmed,active):
         from fsr_report import identity
         result=super().start(confirmed,active)
@@ -108,7 +108,9 @@ class FSRBenchmark(HardwareBenchmark):
             if len(line)>120000:raise ValueError('oversized result')
             s=line.decode('utf-8').strip()
             if s.startswith('fsr_progress='):
-                self.progress='Vorprüfung: Proton / DirectX 12 / FSR' if 'separat' in s else 'Vollständiger FSR-Test läuft.'
+                m=re.fullmatch(r'fsr_progress=timing:(1280x800|1120x1080|1600x900):(bypass|same-on)',s)
+                if m:self.progress='GPU-Zeitmessung '+m[1]+(' – FSR' if m[2]=='bypass' else ' – FSR + Modell')
+                else:self.progress='Vorprüfung: Proton / DirectX 12 / FSR' if 'separat' in s else 'Vollständiger FSR-Test läuft.'
             elif s.startswith('fsr_report_json='):
                 if report is not None:raise ValueError('duplicate report')
                 r=json.loads(s[len('fsr_report_json='):])
@@ -119,7 +121,12 @@ class FSRBenchmark(HardwareBenchmark):
         self.finish_report(receipt(report,self.ident))
         if report['status']!='passed':
             self.progress='FSR-Kompatibilität nicht bestätigt: '+self.report['failure_code']+'. Diagnose wird privat übertragen.'
-        elif not self.progress.startswith('Bericht lokal'):self.progress='24 Testframes erfolgreich. Kein Spieltest.'
+        elif not self.progress.startswith('Bericht lokal'):
+            timing=self.report.get('timing')
+            if timing:
+                n=len(timing['cases'])
+                self.progress=f'24 Kompatibilitätsframes bestanden; GPU-Zeitmessung {n}/3 Auflösungen. Kein Spieltest.'
+            else:self.progress='24 Testframes erfolgreich. Kein Spieltest.'
     async def run(self):
         await super().run()
         if self.state=='failed' and self.report is None:
