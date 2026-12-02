@@ -215,7 +215,7 @@ class FixedMeasurement:
                 return {"error":"save_failed"}
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.34","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
+                data={"lab_version":"0.4.35","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
@@ -308,6 +308,22 @@ class FixedMeasurement:
         try:await worker
         except asyncio.CancelledError:pass
         except (OSError,ValueError,TypeError):self.store.error="collector_error"
+    async def vulkan_capability_receipt(self,account):
+        from vulkan_capabilities import empty,canonical
+        p=None
+        if not account.pw_uid or os.geteuid() not in (0,account.pw_uid):return empty()
+        try:
+            kwargs={}
+            if os.geteuid()==0:
+                kwargs=dict(user=account.pw_uid,group=account.pw_gid,extra_groups=os.getgrouplist(account.pw_name,account.pw_gid))
+            p=await start_worker("/usr/bin/python3","-E","-s",str(Path(__file__).resolve().with_name("vulkan_capabilities.py")),
+                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,
+                env={"HOME":account.pw_dir,"PATH":"/usr/bin:/bin","LANG":"C","VK_LOADER_LAYERS_DISABLE":"~implicit~"},**kwargs)
+            out,_=await asyncio.wait_for(p.communicate(),8)
+            if p.returncode!=0 or len(out)>8192:return empty()
+            return canonical(json.loads(out))
+        except (OSError,ValueError,TypeError,KeyError,asyncio.TimeoutError):return empty()
+        finally:await stop_worker(p)
     async def native_route(self):
         import pwd
         from native_route import evidence
@@ -318,11 +334,18 @@ class FixedMeasurement:
         if not data or data["requested_profile"]["scale"] not in ("stock","unknown"):return
         if self.render_profiler is None:self.render_profiler=Profiler()
         inventory=data.get("render_inventory")
+        catalog=data.get("interface_catalog")
+        capabilities=data.get("vulkan_capabilities")
         if inventory is not None and len(inventory["runtime_samples"])>=5:return
         try:
             account=pwd.getpwnam(self.user) if self.user else pwd.getpwuid(os.geteuid())
             home=Path(account.pw_dir);uid=account.pw_uid
             profiler=self.render_profiler
+            if catalog is None:
+                from interface_catalog import scan as scan_catalog
+                try:catalog=await asyncio.to_thread(scan_catalog,home)
+                except (OSError,ValueError,TypeError,KeyError):pass
+            if capabilities is None:capabilities=await self.vulkan_capability_receipt(account)
             def scan():
                 base=static_inventory(home) if inventory is None else {k:v for k,v in inventory.items() if k!="runtime_samples"}
                 samples=[] if inventory is None else list(inventory["runtime_samples"])
@@ -338,6 +361,8 @@ class FixedMeasurement:
         if abi["loader_exports"]=="unknown" and "native_abi" in data:abi=data["native_abi"]
         data={**data,"native_route":result,"native_abi":abi}
         if inventory is not None:data["render_inventory"]=inventory
+        if catalog is not None:data["interface_catalog"]=catalog
+        if capabilities is not None:data["vulkan_capabilities"]=capabilities
         environment(data)
         self.slot("environment",row["status"],row["reason"],data)
     async def measure_game(self):
