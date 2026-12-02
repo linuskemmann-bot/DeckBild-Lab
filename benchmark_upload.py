@@ -6,13 +6,14 @@ import base64,hashlib,json,math,os,re,statistics,urllib.error,urllib.parse
 from datetime import datetime
 from pathlib import Path
 from device_auth import TARGET_REPO
-from hardware_benchmark_child import EXPECTED_COMMIT
+from hardware_benchmark_child import EXPECTED_COMMIT,canonical_architecture
 
 MODES=("baseline","tiled_fp32","scalar_int8","dot4","tiled_composite")
 STAGES=("downsample_including_reuse_barriers","inference","temporal","hybrid","total")
 KEYS=("min_ms","median_ms","p95_ms","max_ms")
 SKIPS={"DOT4 extension unavailable","DOT4 feature unavailable","hardware DOT4 acceleration not reported"}
 def canonical(report):
+    if report.get('schema')==2:return canonical_architecture(report)
     if report.get("complete") is not True or report.get("software_test") is not False or report.get("commit")!=EXPECTED_COMMIT or report.get("schema")!=1:
         raise ValueError("unapproved benchmark report")
     started=report["started_utc"]

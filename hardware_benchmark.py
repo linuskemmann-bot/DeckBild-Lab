@@ -10,7 +10,7 @@ class HardwareBenchmark:
         self.root=Path(root);self.user=user;self.on_complete=on_complete;self.task=None;self.process=None
         self.state="idle";self.progress="";self.report=None
     def ready(self):
-        return all((self.root/n).is_file() and not (self.root/n).is_symlink() for n in ("hardware-compare.py","chain-bench","SHA256SUMS","COMMIT.txt"))
+        return any(all((self.root/n).is_file() and not (self.root/n).is_symlink() for n in names) for names in (("hardware-compare.py","chain-bench","SHA256SUMS","COMMIT.txt"),("factorial-bench","SHA256SUMS","COMMIT.txt","previous388.f32","w32_f2.f32","w32_f4.f32")))
     def status(self):
         return {"state":self.state,"ready":self.ready(),"progress":self.progress,"report_available":self.report is not None}
     def start(self,confirmed,active):

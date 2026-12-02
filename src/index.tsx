@@ -149,8 +149,8 @@ function Content() {
         {metric("Akkuleistung",fmt(h?.battery_power_w," W",1))}
         {metric("VRAM / RAM",fmt(h?.vram_used_mib," MiB")+" / "+fmt(h?.ram_used_mib," MiB"))}
       </PanelSection>
-      <PanelSection title="Realism · Hardwaretest (experimentell)">
-        {info("Alle Spiele vorher schließen. Nur technische Messwerte werden automatisch an das verbundene private Lab-Data-Repository übertragen. Ohne Verbindung bleibt der Bericht lokal.")}
+      <PanelSection title="Realism · Modellvergleich (experimentell)">
+        {info("Alle Spiele schließen und die Messung stoppen. Vier Modelle, je zwei 800p-Messungen. Kein Spiel wird verändert. Nur technische Messwerte werden wie bisher privat übertragen.")}
         {metric("Status",({idle:"Bereit",running:"Läuft",complete:"Abgeschlossen",failed:"Fehlgeschlagen",cancelled:"Abgebrochen"} as Record<string,string>)[s?.realism_benchmark?.state??"idle"]??"Unbekannt")}
         {s?.realism_benchmark?.progress&&info(s.realism_benchmark.progress)}
         {metric("GitHub-Upload",({idle:"Noch kein Bericht",waiting_connection:"Warte auf private Verbindung",pending:"Ausstehend",retry:"Erneuter Versuch",uploaded:"Bestätigt"} as Record<string,string>)[s?.realism_benchmark?.upload_state??"idle"]??"Unbekannt")}

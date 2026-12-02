@@ -71,3 +71,6 @@ Neue Installationen ab 0.4.9 legen zusätzlich eine kleine lokale `DeckBildLabMe
 
 ## 0.4.13
 Stale OptiScaler connections can be removed after the actual Witcher process closes, even if Gamescope retains an old measurement. The non-root helper still checks the process before any change. An uninstrumented Realism library is not approved by changing its hash; only a verified telemetry producer may be connected. Basic FPS/frametime recording remains independent.
+
+## 0.4.20 architecture quick-test candidate (not a release)
+Reuses the existing explicit Hardwaretest control and idle/recording lock. The CI-bundled four-model payload is fixed to DeckBild commit 711105a313d8aa64fdcb9d4de0ba45b2cf1b57e2; manifest and model hashes verified, non-root, same physical AMD device, 800p, 20 samples per model, two passes in reverse order, 45-second per-process timeout, >=2112 MiB available RAM. No game injection, graphics effect, system changes or new upload destination. Schema 2 extends the existing private benchmark outbox and retains old schema 1 support. Only complete validated technical reports upload using the existing opt-in connection. Actual device execution not verified. Do not treat standalone timing as game budget or approval.

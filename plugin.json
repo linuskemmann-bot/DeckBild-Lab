@@ -11,5 +11,6 @@
       "research"
     ],
     "description": "Isolated local gameplay telemetry. No graphics injection or system changes."
-  }
+  },
+  "version": "0.4.20"
 }
