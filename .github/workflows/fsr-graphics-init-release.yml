@@ -1,0 +1,191 @@
+name: Lab 0.4.27 isolated native graphics initialization
+on:
+  push:
+    branches: [experimental/fsr-graphics-init]
+    paths: ['.github/workflows/fsr-graphics-init-release.yml','fsr_preflight.cpp','fsr_preflight.py','fsr_graphics_env.py','fsr_launch_matrix.py','fsr_benchmark_child.py','fsr_diagnostics.py','src/index.tsx','test_fsr_graphics_env.py','package.json','plugin.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-fsr-graphics-init-0427
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe
+          path: vk-headers
+          sparse-checkout: include
+          persist-credentials: false
+      - name: Compile minimal Windows probe
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          mkdir probe
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /I vk-headers\include /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include fsr_preflight.cpp /Fe:probe\fsr-preflight.exe
+          if errorlevel 1 exit /b 1
+          dumpbin /dependents probe\fsr-preflight.exe
+      - name: Execute actual Windows entry stage
+        shell: pwsh
+        run: |
+          $out = & ./probe/fsr-preflight.exe hello
+          if ($LASTEXITCODE -ne 0 -or $out -notcontains "probe_entered=1" -or $out -notcontains "probe_hello=1") { throw "hello stage failed" }
+          $out
+          $h=(Get-FileHash probe/fsr-preflight.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii probe/fsr-preflight.sha256 $h
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test actual Windows receipt and full unchanged FSR payload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.26 --repo "$env:GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.26.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash DeckBild-Lab-0.4.26.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'fe34d555f4c5bd321a3cd0f2e8b17c2a98903058b1063838537886a29396025c') { throw 'base hash mismatch' }
+          Expand-Archive DeckBild-Lab-0.4.26.zip -DestinationPath 'smoke base'
+          python fsr_windows_smoke.py probe/fsr-preflight.exe 'smoke base/DeckBild Lab/fsr-benchmark' ffx-sdk/Kits/FidelityFX/signedbin 'smoke evidence'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fsr-preflight-native
+          path: probe/
+          if-no-files-found: error
+  build:
+    needs: probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test existing and FSR backend
+        run: |
+          python -m py_compile fsr_graphics_env.py fsr_launch_matrix.py fsr_full_test.py fsr_preflight.py fsr_diagnostics.py fsr_report.py benchmark_upload.py fsr_benchmark_child.py hardware_benchmark.py main.py
+          python -m unittest -v test_fsr_graphics_env test_fsr_launch_matrix test_fsr_preflight test_fsr_diagnostics test_fsr_upload test_fsr_benchmark test_worker_lifecycle test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup test_architecture_quick
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build native Gaming Mode UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+          node --check dist/index.js
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: upstream-updater
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: fsr-preflight-native
+          path: probe
+      - name: Restore verified 0.4.26 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.26 --repo "$GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.26.zip
+          echo 'fe34d555f4c5bd321a3cd0f2e8b17c2a98903058b1063838537886a29396025c  DeckBild-Lab-0.4.26.zip' | sha256sum -c
+      - name: Assemble and verify with actual Direct Updater validator
+        env:
+          PYTHONPATH: upstream-updater
+        run: |
+          python - <<'PY'
+          import json,os,stat,zipfile
+          from pathlib import Path
+          from direct_updater.package_validation import validate_package
+          from fsr_benchmark_child import stage
+          target=Path('release');target.mkdir()
+          prefix='DeckBild Lab/'
+          replacements={prefix+n:Path(n).read_bytes() for n in ('fsr_preflight.py','fsr_launch_matrix.py','fsr_benchmark_child.py','fsr_diagnostics.py','package.json','plugin.json','dist/index.js')}
+          replacements[prefix+'COMMIT.txt']=(os.environ['GITHUB_SHA']+'\n').encode()
+          additions={prefix+'fsr_graphics_env.py':Path('fsr_graphics_env.py').read_bytes()}
+          for n in ('fsr-preflight.exe','fsr-preflight.sha256'):
+              replacements[prefix+n]=Path('probe',n).read_bytes()
+          base=Path('DeckBild-Lab-0.4.26.zip')
+          new=target/'DeckBild-Lab-0.4.27.zip'
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(new,'w',zipfile.ZIP_DEFLATED) as b:
+              assert a.testzip() is None and len(set(a.namelist()))==len(a.namelist())
+              assert set(replacements)<=set(a.namelist()) and not set(additions)&set(a.namelist())
+              assert all(n.startswith(prefix) for n in a.namelist())
+              for i in a.infolist():
+                  assert '..' not in Path(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16)
+                  b.writestr(i,replacements.get(i.filename,a.read(i)))
+              for n,d in additions.items():
+                  i=zipfile.ZipInfo(n);i.create_system=3;i.external_attr=0o100644<<16;i.compress_type=zipfile.ZIP_DEFLATED;b.writestr(i,d)
+          with zipfile.ZipFile(base) as a,zipfile.ZipFile(new) as b:
+              assert b.testzip() is None and set(b.namelist())==set(a.namelist())|set(additions)
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n not in replacements)
+              p=json.loads(b.read(prefix+'package.json'));m=json.loads(b.read(prefix+'plugin.json'))
+              assert p['version']==m['version']=='0.4.27'
+              assert m['name']=='DeckBild Lab' and p['name']=='deckbild-lab'
+              assert b'FSR-GitHub-Upload' in b.read(prefix+'dist/index.js')
+              b.extractall('verified-install')
+          r=validate_package(new,'DeckBild Lab','0.4.27',expected_root='DeckBild Lab',expected_package_name='deckbild-lab')
+          assert r['version']=='0.4.27'
+          stage(Path('verified-install/DeckBild Lab/fsr-benchmark').resolve(),Path('verified-payload'))
+          from fsr_preflight import stage_probe
+          stage_probe(Path('verified-install/DeckBild Lab/fsr-preflight.exe'),Path('verified-probe.exe'))
+          print('PASS: actual Direct Updater validator; immutable model/exe and previous upload code preserved')
+          PY
+          python -m compileall -q 'verified-install/DeckBild Lab'
+          node --check 'verified-install/DeckBild Lab/dist/index.js'
+          cd release
+          sha256sum DeckBild-Lab-0.4.27.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.27-FSR-Graphics-Init
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/experimental/fsr-graphics-init'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.27-FSR-Graphics-Init
+          path: release
+      - name: Publish only tested immutable regular update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.4.26
+          if gh release view v0.4.27 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.4.27 DeckBild-Lab-0.4.27.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild Lab 0.4.27 – DXGI und Vulkan-Initialisierung" --notes "Isolierter FSR-Test erzwingt die nativen DXVK/VKD3D-DLLs von Proton, prüft die DLL-Identität im eigenen Prefix und stellt ausschließlich verifizierte lokale Grafik-Sitzungsvariablen desselben Steam-Nutzers bereit. Zusätzliche Vulkan-Abfrage im Windows-Prozess sowie alternative DXGI-/D3D12-Diagnose ohne Abschwächung der eigentlichen Hardware-Abnahme. Nur strukturierte private Berichte; keine Rohlogs, Pfade oder Spielprofiländerungen. Windows-Regression mit 24 originalen FSR-Frames und Direct-Updater-Prüfung bestanden. Konkrete SteamOS-Fehlerbehebung noch nicht bestätigt."
