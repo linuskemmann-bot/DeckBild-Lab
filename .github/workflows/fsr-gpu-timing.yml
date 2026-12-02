@@ -1,0 +1,106 @@
+name: Realism GPU timing and cached PSO research
+on:
+  push:
+    branches: [experimental/fsr-gpu-timing]
+    paths: ['.github/workflows/fsr-gpu-timing.yml','fsr_patch_timing.py','fsr_gpu_timing.py','test_fsr_gpu_timing.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-fsr-gpu-timing
+  cancel-in-progress: false
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          path: pinned-source
+          sparse-checkout: experiments/realism-lite/d3d12
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore exact release and baseline
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.28 --repo "$env:GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.28.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash DeckBild-Lab-0.4.28.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a27cd4086cff8c758e92c91e47aa488d5f8754dd065853b85c78b5cfcb0a916b') { throw 'base hash mismatch' }
+          Expand-Archive DeckBild-Lab-0.4.28.zip -DestinationPath 'smoke base'
+          python fsr_windows_smoke.py 'smoke base/DeckBild Lab/fsr-preflight.exe' 'smoke base/DeckBild Lab/fsr-benchmark' ffx-sdk/Kits/FidelityFX/signedbin original
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path probe
+          Copy-Item 'smoke base/DeckBild Lab/fsr-benchmark' patched -Recurse
+          python fsr_patch_fixture.py pinned-source/experiments/realism-lite/d3d12/runway-ffx-fixture.cpp pinned-source/experiments/realism-lite/d3d12/deckbild-patched.cpp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fsr_patch_timing.py pinned-source/experiments/realism-lite/d3d12/deckbild-patched.cpp pinned-source/experiments/realism-lite/d3d12/deckbild-timed.cpp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile exact embedded shader variants and new fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT fsr_compile_shaders.cpp /Fe:probe\compile-shaders.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          pushd patched
+          ..\probe\compile-shaders.exe
+          if errorlevel 1 exit /b 1
+          popd
+          copy /y patched\deckbild-precompiled.h pinned-source\experiments\realism-lite\d3d12\deckbild-precompiled.h
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include pinned-source\experiments\realism-lite\d3d12\deckbild-timed.cpp /Fe:probe\direct-fsr.exe /link d3d12.lib dxgi.lib
+          if errorlevel 1 exit /b 1
+          dumpbin /imports probe\direct-fsr.exe > probe\imports.txt
+          findstr /i "d3dcompiler D3DCompile" probe\imports.txt
+          if not errorlevel 1 exit /b 1
+          exit /b 0
+      - name: Run timestamp parser tests and actual queue measurements
+        shell: pwsh
+        run: |
+          python -m unittest -v test_fsr_gpu_timing
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fsr_gpu_timing.py 'smoke base/DeckBild Lab/fsr-preflight.exe' probe/direct-fsr.exe patched ffx-sdk/Kits/FidelityFX/signedbin timed-small 96 64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fsr_gpu_timing.py 'smoke base/DeckBild Lab/fsr-preflight.exe' probe/direct-fsr.exe patched ffx-sdk/Kits/FidelityFX/signedbin timed-800p 640 400
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; modes={'bypass':'bypass','same-on':'queued-upscale'}; names=[f'{m}-{i}-{s}.f32' for m,s in modes.items() for i in range(6)]; assert all((Path('original')/n).read_bytes()==(Path('timed-small')/n).read_bytes() for n in names); print('PASS: timestamp and cached PSO instrumentation preserves 12/12 baseline frames bit-exactly')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $h=(Get-FileHash probe/direct-fsr.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii probe/direct-fsr.sha256 $h
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deckbild-gpu-timing-research
+          path: |
+            probe/direct-fsr.exe
+            probe/direct-fsr.sha256
+            timed-small/timing-report.json
+            timed-800p/timing-report.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timing-diagnostic-logs
+          path: |
+            timed-small/*.txt
+            timed-800p/*.txt
+          if-no-files-found: warn
