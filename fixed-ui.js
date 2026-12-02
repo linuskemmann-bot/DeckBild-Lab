@@ -72,17 +72,27 @@ function Content() {
     const primary=()=>void action(async()=>{
         if(f?.active){
             await cancelMeasurement();
-            try{await fixedCleanup();}catch{/* deferred and shown in status */}
+            const after=await status();
+            if(after?.fixed?.cleanup_pending){try{await fixedCleanup();}catch{/* deferred and shown in status */}}
             return;
         }
         if(f?.cleanup_pending){await fixedCleanup();return;}
-        const before=await fixedLaunchOptions();
-        const result=await startMeasurement(before,true);
+        let result=await startMeasurement(null,true);
         if(result?.error)throw Error(result.error);
-        if(result.live===true)return;
-        const confirmed=await fixedWriteOptions(before,result.launch);
-        const done=await confirmMeasurement(confirmed);
-        if(done?.error)throw Error(done.error);
+        if(result.live===true||result.no_options===true)return;
+        try{
+            const before=await fixedLaunchOptions();
+            if(result.phase==="needs_options")result=await startMeasurement(before,true);
+            if(result?.error)throw Error(result.error);
+            if(result.live===true||result.no_options===true)return;
+            const confirmed=await fixedWriteOptions(before,result.launch);
+            const done=await confirmMeasurement(confirmed);
+            if(done?.error)throw Error(done.error);
+        }catch(e){
+            // Preserve a terminal report and release/defer any owned temporary profile.
+            try{await cancelMeasurement();}catch{}
+            throw e;
+        }
     });
     const row=(child)=>SP_JSX.jsx(DFL.PanelSectionRow,{children:child});
     const metric=(label,value)=>row(SP_JSX.jsx(Metric,{label,value}));
@@ -98,7 +108,7 @@ function Content() {
         f?.selection&&metric("Upscaler",({stock:"Spielstandard",fsr3:"FSR 3.1",fsr4:"FSR 4",fsr2:"FSR 2",unknown:"Unbekannt"})[f.selection.scale]??f.selection.scale),
         f?.selection?.scale==="stock"&&info("Spieleigenes Upscaling bleibt unverändert. Ohne kompatible native Schnittstelle sind interne FSR-Renderdaten nicht verfügbar; Performance wird trotzdem gemessen."),
         f?.stages?.gameplay?.reason==="observer_not_loaded"&&info("Interne Renderdaten nicht verfügbar. Vorhandene Performance-Daten bleiben im Bericht."),
-        f?.cleanup_pending&&info(f.cleanup_error==="profile_changed"||f.cleanup_error==="profile_recovery_required"
+        f?.cleanup_pending&&!f?.active&&info(f.cleanup_error==="profile_changed"||f.cleanup_error==="profile_recovery_required"
             ?"Rückstellung blockiert: Grafikprofil oder Startoptionen wurden geändert. Keine fremden Einstellungen überschrieben."
             :f.cleanup_error==="game_running"?"Messung gespeichert. Profilrückstellung nach Spielende."
             :"Temporäres Messprofil wird zurückgestellt, sobald das Spiel geschlossen ist."),
