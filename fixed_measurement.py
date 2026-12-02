@@ -66,7 +66,7 @@ class FixedMeasurement:
         self.options=None;self.error=None;self.elapsed=0;self.receipt=None;self.release_pending=None
         self.live_start=False;self.stop_requested=False;self.cleanup_error=None
     @property
-    def busy(self):return self.phase not in ("idle","finished","save_failed")
+    def busy(self):return self.phase not in ("idle","finished","save_failed") or bool(self.task and not self.task.done() and self.task is not asyncio.current_task())
     def persist(self):
         atomic(self.state_path,{"phase":self.phase,"report":self.report,"release_pending":self.release_pending,"receipt":self.receipt})
     def slot(self,name,status,reason,data=None):
@@ -75,7 +75,7 @@ class FixedMeasurement:
         slots={} if not self.report else {k:{"status":v["status"],"reason":v["reason"]} for k,v in self.report["stages"].items()}
         try:
             pending=len(self.box.pending());uploaded=len(list(self.box.path.glob("*.sent")))
-        except (ValueError,OSError):pending=uploaded=0
+        except (ValueError,OSError):pending=uploaded=None
         return {"active":self.busy,"phase":self.phase,"stages":slots,"elapsed_s":self.elapsed,"progress":self.benchmark.progress if self.benchmark else "",
                 "pending":pending,"uploaded":uploaded,"connected":bool(self.box.sync.config()),"error":self.error,"run_id":self.report["run_id"] if self.report else None,
                 "cleanup_pending":bool(self.release_pending),"cleanup_error":self.cleanup_error,
@@ -148,12 +148,25 @@ class FixedMeasurement:
         except FileNotFoundError:return
         except (ValueError,OSError,TypeError):
             self.phase="save_failed";self.error="invalid_saved_run";return
-        self.report=saved.get("report");self.release_pending=saved.get("release_pending");self.receipt=saved.get("receipt")
+        # A malformed state file is retained for diagnosis, never overwritten.
+        if type(saved) is not dict or set(saved)!={"phase","report","release_pending","receipt"}:
+            self.phase="save_failed";self.error="invalid_saved_run";return
+        report=saved["report"];pending=saved["release_pending"];receipt=saved["receipt"]
+        if (saved["phase"] not in ("idle","preparing","prepared","hardware","fsr","waiting_game","gameplay","close_game","finished","save_failed")
+            or pending is not None and (type(pending) is not str or not re.fullmatch(r"[a-f0-9]{32}",pending))
+            or receipt is not None and (type(receipt) is not str or not re.fullmatch(r"[a-f0-9]{64}",receipt))
+            or type(report) is not dict or type(report.get("run_id")) is not str or not re.fullmatch(r"[a-f0-9]{32}",report["run_id"])
+            or type(report.get("stages")) is not dict or set(report["stages"])!=set(STAGES)
+            or any(type(v) is not dict or set(v)!={"status","reason","data"} for v in report["stages"].values())
+            or type(report.get("started_unix")) is not int or type(report.get("finished_unix")) is not int
+            or pending is not None and pending!=report["run_id"]):
+            self.phase="save_failed";self.error="invalid_saved_run";return
+        self.report=report;self.release_pending=pending;self.receipt=receipt
         self.phase=saved.get("phase","idle")
         if self.report and self.phase!="finished":
             # Never rerun half of a fixed workload after a plugin reload.
             await self.finish("interrupted")
-        await self.release()
+        if self.phase=="finished":await self.release()
     async def idle(self):
         try:return await self.plugin._helper(Path(__file__).with_name("worker.py"),"--idle-check",timeout=6)=="idle"
         except (OSError,ValueError,TypeError):return False
@@ -181,6 +194,10 @@ class FixedMeasurement:
             if self.busy or self.phase=="save_failed":return {"error":"measurement_busy"}
             await self.release()
             if self.release_pending:return {"error":"cleanup_pending"}
+            # Never overwrite the recovery journal when the durable queue is full.
+            try:
+                if len(self.box.pending())>=128:return {"error":"outbox_full"}
+            except (OSError,ValueError):return {"error":"save_failed"}
             if any(b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark)):
                 return {"error":"measurement_busy"}
             self.live_start=not await self.idle();self.stop_requested=False
@@ -188,7 +205,12 @@ class FixedMeasurement:
             self.report={"schema":SCHEMA,"run_id":uuid.uuid4().hex,"started_unix":int(time.time()),"finished_unix":0,
                          "runtime_approved":False,"execution":False,"stages":{s:{"status":"pending","reason":"not_started","data":None} for s in STAGES},"summary":{}}
             self.phase="preparing";self.error=None;self.elapsed=0;self.receipt=None
-            self.release_pending=None if self.live_start else self.report["run_id"];self.persist()
+            self.release_pending=None if self.live_start else self.report["run_id"]
+            try:
+                self.persist()
+            except (OSError,ValueError,TypeError):
+                self.phase="save_failed";self.error="save_failed"
+                return {"error":"save_failed"}
             try:
                 hw=Hardware().sample()
                 data={"lab_version":"0.4.31","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
@@ -385,13 +407,21 @@ class FixedMeasurement:
         if not self.report["finished_unix"]:
             self.report["finished_unix"]=max(self.report["started_unix"],int(time.time()))
         self.report["summary"]={s:r["status"] for s,r in self.report["stages"].items()}
-        self.phase="save_failed";self.persist()
+        self.phase="save_failed"
         try:
+            self.persist()
             self.receipt=self.box.enqueue(self.report)
-            if self.error=="save_failed":self.error=None
             self.phase="finished";self.persist()
-        except (OSError,ValueError,TypeError,KeyError):self.error="save_failed";self.persist()
-        await self.release()
+            if self.error=="save_failed":self.error=None
+        except (OSError,ValueError,TypeError,KeyError):
+            # Retain the report in memory and any existing on-disk recovery journal.
+            self.phase="save_failed";self.error="save_failed"
+            try:self.persist()
+            except (OSError,ValueError,TypeError):pass
+            return
+        try:await self.release()
+        except (OSError,ValueError,TypeError):
+            self.cleanup_error="profile_recovery_required"
         self.options=None;self.store=None
     async def cancel(self):
         async with self.lock:
