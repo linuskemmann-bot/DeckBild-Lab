@@ -1,0 +1,67 @@
+name: Qualify semantic render probes
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['.github/workflows/semantic-render-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  semantic:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: NVIDIA-RTX/Streamline
+          ref: 625db07d4bca5abc67d781c42af7e7fb0761f1b6
+          path: streamline-sdk
+          sparse-checkout: include
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - name: Validate semantic tag ABI using pinned public headers
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /Istreamline-sdk\include experiments\native-render-probe\SemanticTagFixture.cpp /link /OUT:semantic-tags.exe
+          if errorlevel 1 exit /b 1
+          semantic-tags.exe > semantic-tags.log
+          if errorlevel 1 exit /b 1
+          type semantic-tags.log
+      - name: Execute actual semantic GPU statistics in isolated D3D12 WARP
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /Iffx-sdk\Kits\FidelityFX\upscalers\include experiments\native-render-probe\SemanticStatisticsFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:semantic-stats.exe
+          if errorlevel 1 exit /b 1
+          semantic-stats.exe experiments\native-render-probe\SemanticStatistics.hlsl > semantic-gpu.log
+          if errorlevel 1 exit /b 1
+          type semantic-gpu.log
+      - name: Verify C++ output through Lab schema and Python regressions
+        shell: pwsh
+        run: |
+          python -m unittest -v test_semantic_evidence
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; import json; from semantic_evidence import read_fixture,summarize_tags; a=read_fixture(Path('semantic-tags.log').read_text(),'tags'); b=read_fixture(Path('semantic-gpu.log').read_text(),'hist'); assert len(a)==1 and len(b)==7; summary=summarize_tags(a,'synthetic_sdk_fixture'); assert len(summary['roles'])==73 and sum(x['counters'][0] for x in b)==28672; Path('semantic-fixture.json').write_text(json.dumps({'tags':a,'histograms':b},indent=2)); print('PASS: 73 roles and 28,672 synthetic GPU grid samples validated by Lab protocol')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-semantic-evidence
+          path: |
+            semantic-tags.log
+            semantic-gpu.log
+            semantic-fixture.json
+          if-no-files-found: error
