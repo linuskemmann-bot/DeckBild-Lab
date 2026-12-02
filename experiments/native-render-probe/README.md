@@ -20,3 +20,12 @@ Goal: collect depth and motion from actual FSR input resources while preserving 
 - Missing: a verified game-owned call/queue/lifetime producer for the native Witcher FSR path, measured physical GPU overhead, game-side report transport, and deployment/rollback. No game loader replacement or injection is provided. No new published version.
 
 The production report still summarizes available adapter statistics and observed descriptors, not actual native depth or motion arrays. Keep game-native FSR unchanged; do not ask for another full gameplay measurement until native collection is integrated.
+
+
+## Witcher native ABI evidence (2026-12-02)
+
+- SteamDB binary depot 292032 lists the native DX12 loader, upscaler and frame-generation DLLs: https://steamdb.info/depot/292032/apps/
+- An independent, limited Witcher 5.00b CrossOver compatibility experiment reported forwarding the five FFX entry points including ffxDispatch to the original loader: https://www.codeweavers.com/compatibility/crossover/forum/the-witcher-3-wild-hunt?msg=361009 . Not a Steam Deck qualification, not evidence that the actual active upscale descriptor has been captured, and no third-party proxy code is adopted.
+- Lab 0.4.33 candidate adds read-only static PE64 named import/delay-import and export evidence for the installed loader, plus live module identities (device/inode) to handle Proton mount aliases. It sends only allowlisted technical fields in the existing private report; no paths, executable data, or modifications to the game. A short measurement with confirmed stock profile and running Witcher is sufficient for this evidence.
+- Keep dispatch_verified=false in the static ABI receipt. The actual runtime call, context/provider identity, and resource state/ownership still need direct game evidence before enabling native GPU copying. Missing/unknown is an honest outcome.
+- The GPU histogram path has passed isolated provider tests for 2.3.4 and 3.1.6 (run 46981643384); not a game test. The diagnostic package is distinct from the native GPU integration.
