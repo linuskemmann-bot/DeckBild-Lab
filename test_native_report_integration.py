@@ -1,0 +1,62 @@
+import asyncio,json,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch,AsyncMock
+import fixed_measurement as fm
+from fixed_report import encode
+from test_fixed_measurement import Plugin
+from native_render_evidence import empty
+from test_native_dispatch_receipt import row
+from test_semantic_evidence import batch
+from analyze_measurement import analyze
+class NativeIntegration(unittest.IsolatedAsyncioTestCase):
+    async def run_case(self,mode):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);c=fm.FixedMeasurement(Plugin(),root/"settings",root/"runtime","deck")
+            c.idle=AsyncMock(return_value=False)
+            ready=asyncio.Event();ops=[]
+            async def collector():
+                c.store.focus(292030);c.store.ingest({"kind":"sample","app":292030,"ms":[20,21,19]})
+                ready.set();await asyncio.sleep(100)
+            async def bridge(run,op,**kw):
+                ops.append(op)
+                if op=="attach":
+                    v={"phase":"armed","passive":True,"selection":{"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}}
+                    if mode!="legacy":v["native_evidence_protocol"]=1
+                    return v
+                if op=="probe":return {"running":True,"seen_running":True}
+                if op=="snapshot":raise ValueError("observer_not_loaded")
+                if op=="native_snapshot":
+                    actual="f"*32 if mode=="foreign" else run
+                    data=empty(actual);data["ffx"]=[{**row(),"run_id":actual}];data["semantic"]=[{"offset_ms":10,"batch":batch()}]
+                    return {"evidence":data}
+                if op=="release":return {"phase":"released"}
+                raise AssertionError(op)
+            c.bridge.request=bridge
+            with patch.object(c,"collector",collector),patch.object(c,"native_route",AsyncMock()),patch.object(c,"material_inventory_receipt",AsyncMock(return_value={"status":"unavailable","archives":[],"caches":[],"declarations":[],"index_bytes_read":0})):
+                await c.begin(None)
+                await asyncio.wait_for(ready.wait(),5)
+                await asyncio.wait_for(c.cancel(),10)
+            self.assertEqual(len(c.box.pending()),1)
+            raw=c.box.pending()[0].read_bytes();report=json.loads(raw)
+            self.assertEqual(raw,encode(report))
+            self.assertEqual(report["stages"]["gameplay"]["data"]["segments"][0]["sample_count"],3)
+            return report,ops
+    async def test_native_snapshot_reaches_private_outbox(self):
+        report,ops=await self.run_case("native")
+        d=report["stages"]["gameplay"]["data"]
+        self.assertIn("native_snapshot",ops)
+        self.assertEqual(d["native_evidence_status"],"reported")
+        self.assertEqual(d["render_inputs"]["depth"]["status"],"dispatch_metadata")
+        self.assertEqual(d["render_inputs"]["motion"]["status"],"dispatch_metadata")
+        self.assertEqual(d["native_render_evidence"]["run_id"],report["run_id"])
+        a=analyze(report)
+        self.assertEqual(a["inputs"]["normals"]["status"],"tag_metadata")
+        self.assertFalse(a["gpu_execution_verified"])
+    async def test_legacy_and_foreign_host_keep_frames(self):
+        for mode,expected in (("legacy","not_advertised"),("foreign","invalid_receipt")):
+            report,ops=await self.run_case(mode);d=report["stages"]["gameplay"]["data"]
+            self.assertEqual(d["native_evidence_status"],expected)
+            self.assertNotIn("native_render_evidence",d)
+            self.assertEqual(d["render_inputs"]["depth"]["status"],"unavailable")
+            if mode=="legacy":self.assertNotIn("native_snapshot",ops)
+if __name__=="__main__":unittest.main()
