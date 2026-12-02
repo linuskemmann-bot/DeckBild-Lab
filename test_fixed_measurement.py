@@ -256,6 +256,47 @@ class Test(unittest.IsolatedAsyncioTestCase):
         data=json.loads(self.c.store.export())["reports"]
         self.assertEqual(sum(r["sample_count"] for r in data),3)
         self.assertIsNone(self.c.process)
+    async def test_stock_start_without_steam_options(self):
+        calls=[]
+        async def bridge(run,op,**kw):
+            calls.append((op,kw))
+            if op=="prepare":
+                self.assertIsNone(kw["before"])
+                return {"phase":"prepared","no_options":True,"selection":{"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}}
+            if op=="confirm":
+                self.assertIsNone(kw["options"]);return {"phase":"confirmed"}
+            if op=="release":return {"phase":"released"}
+            raise AssertionError(op)
+        self.c.bridge.request=bridge
+        ready=asyncio.Event()
+        async def run():
+            ready.set()
+            try:await asyncio.sleep(100)
+            except asyncio.CancelledError:await self.c.finish("cancelled")
+        with patch.object(self.c,"run",run):
+            p=await self.c.begin(None)
+            self.assertTrue(p["no_options"])
+            await asyncio.wait_for(ready.wait(),5)
+            await self.c.cancel()
+        self.assertEqual(self.c.report["stages"]["environment"]["data"]["requested_profile"]["scale"],"stock")
+        self.assertEqual([x[0] for x in calls],["prepare","confirm","release"])
+        self.assertFalse(self.c.state()["cleanup_pending"])
+        self.assertEqual(len(self.c.box.pending()),1)
+    async def test_managed_preflight_reuses_run(self):
+        calls=[]
+        async def bridge(run,op,**kw):
+            calls.append((run,op))
+            if op=="prepare":
+                if kw["before"] is None:return {"phase":"needs_options"}
+                return {"phase":"prepared","launch":"DIAG %command%"}
+            if op=="release":return {"phase":"released"}
+            raise AssertionError(op)
+        self.c.bridge.request=bridge
+        self.assertEqual((await self.c.begin(None))["phase"],"needs_options")
+        self.assertEqual((await self.c.begin("%command%"))["launch"],"DIAG %command%")
+        await self.c.cancel()
+        self.assertEqual(len(set(x[0] for x in calls)),1)
+        self.assertEqual(len(self.c.box.pending()),1)
     async def test_private_upload_retry(self):
         p=await self.c.begin("%command%");await self.c.cancel()
         box=self.c.box;key=self.c.receipt
