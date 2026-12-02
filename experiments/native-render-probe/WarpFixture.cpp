@@ -14,6 +14,7 @@
 #include <cstring>
 #include <cmath>
 #include <stdexcept>
+#include "NativeDispatchProbe.h"
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT h){if(FAILED(h))throw std::runtime_error("D3D12 call failed");}
 static void require(bool b){if(!b)throw std::runtime_error("probe invariant failed");}
@@ -75,6 +76,35 @@ struct Probe {
   return descriptors;
  }
 };
+// This controlled fixture owns the list and resources. A real game adapter must
+// establish the equivalent proofs independently before using this recorder.
+struct HostLease {
+ ID3D12Device* device; ID3D12GraphicsCommandList* list; Probe* probe;
+ ID3D12Resource* depth; ID3D12Resource* motion; ID3D12Resource* output;
+ Config config; ComPtr<ID3D12DescriptorHeap> descriptors;
+ unsigned observations=0,originalCalls=0; bool failed=false;
+ const ffxDispatchDescHeader* expected=nullptr;
+};
+static void observe(const deckbild::native_probe::DispatchInputs& in,void* opaque) noexcept {
+ auto& h=*static_cast<HostLease*>(opaque);
+ if(in.commandList!=h.list || in.depth->resource!=h.depth || in.motion->resource!=h.motion ||
+    in.dw!=h.config.dw || in.dh!=h.config.dh || in.mw!=h.config.mw || in.mh!=h.config.mh ||
+    in.sx!=h.config.sx || in.sy!=h.config.sy){h.failed=true;return;}
+ try{
+  h.descriptors=h.probe->record(h.device,h.list,h.depth,h.motion,h.output,h.config);++h.observations;
+ }catch(...){h.failed=true;}
+}
+static ffxReturnCode_t original(ffxContext* context,const ffxDispatchDescHeader* desc) {
+ auto& h=*static_cast<HostLease*>(*context);
+ if(desc!=h.expected)h.failed=true;
+ ++h.originalCalls;return FFX_API_RETURN_OK;
+}
+static FfxApiResource ffx_resource(ID3D12Resource* resource,UINT w,UINT h,UINT format){
+ FfxApiResource r{};r.resource=resource;r.description.type=FFX_API_RESOURCE_TYPE_TEXTURE2D;
+ r.description.format=format;r.description.width=w;r.description.height=h;r.description.depth=1;
+ r.description.mipCount=1;r.description.flags=FFX_API_RESOURCE_FLAGS_NONE;r.state=FFX_API_RESOURCE_STATE_COMPUTE_READ;
+ return r;
+}
 static std::array<UINT,35> run(ID3D12Device* d,Probe& probe,float depthValue,float mx,float my,Config c){
  D3D12_COMMAND_QUEUE_DESC qd{};qd.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;ComPtr<ID3D12CommandQueue> q;check(d->CreateCommandQueue(&qd,IID_PPV_ARGS(&q)));
  ComPtr<ID3D12CommandAllocator> a;check(d->CreateCommandAllocator(qd.Type,IID_PPV_ARGS(&a)));ComPtr<ID3D12GraphicsCommandList> l;check(d->CreateCommandList(0,qd.Type,a.Get(),nullptr,IID_PPV_ARGS(&l)));
@@ -84,7 +114,29 @@ static std::array<UINT,35> run(ID3D12Device* d,Probe& probe,float depthValue,flo
  constexpr UINT bytes=35*sizeof(UINT);
  auto zero=allocate(d,buffer(bytes),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);auto out=allocate(d,buffer(bytes,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);auto readback=allocate(d,buffer(bytes),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
  void* ptr=nullptr;D3D12_RANGE empty{0,0};check(zero->Map(0,&empty,&ptr));std::memset(ptr,0,bytes);zero->Unmap(0,nullptr);l->CopyBufferRegion(out.Get(),0,zero.Get(),0,bytes);transition(l.Get(),out.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
- auto descriptors=probe.record(d,l.Get(),depth.gpu.Get(),motion.gpu.Get(),out.Get(),c);
+ HostLease lease{d,l.Get(),&probe,depth.gpu.Get(),motion.gpu.Get(),out.Get(),c};
+ ffxDispatchDescUpscale dispatch{};dispatch.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
+ dispatch.commandList=l.Get();
+ dispatch.depth=ffx_resource(depth.gpu.Get(),c.dw,c.dh,FFX_API_SURFACE_FORMAT_R32_FLOAT);
+ dispatch.motionVectors=ffx_resource(motion.gpu.Get(),c.mw,c.mh,FFX_API_SURFACE_FORMAT_R32G32_FLOAT);
+ // Non-null distinct color/output handles suffice for the mock original; these
+ // are not submitted to a real FSR provider by the fixture.
+ dispatch.color.resource=zero.Get();dispatch.output.resource=out.Get();
+ dispatch.motionVectorScale.x=c.sx;dispatch.motionVectorScale.y=c.sy;
+ lease.expected=&dispatch.header;ffxContext context=&lease;
+ auto before=dispatch;
+ require(deckbild::native_probe::forward(original,&context,&dispatch.header,observe,&lease)==FFX_API_RETURN_OK);
+ require(!lease.failed&&lease.observations==1&&lease.originalCalls==1);
+ require(std::memcmp(&before,&dispatch,sizeof(dispatch))==0);
+ // Unknown extension must still reach original, but never schedule another probe.
+ ffxApiHeader ext{};dispatch.header.pNext=&ext;
+ require(deckbild::native_probe::forward(original,&context,&dispatch.header,observe,&lease)==FFX_API_RETURN_OK);
+ require(!lease.failed&&lease.observations==1&&lease.originalCalls==2);
+ dispatch.header.pNext=nullptr;
+ // Unsafe declared state must be rejected without affecting the original.
+ dispatch.depth.state=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS;
+ require(deckbild::native_probe::forward(original,&context,&dispatch.header,observe,&lease)==FFX_API_RETURN_OK);
+ require(!lease.failed&&lease.observations==1&&lease.originalCalls==3);
  transition(l.Get(),out.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);l->CopyBufferRegion(readback.Get(),0,out.Get(),0,bytes);check(l->Close());
  ID3D12CommandList* lists[]={l.Get()};q->ExecuteCommandLists(1,lists);ComPtr<ID3D12Fence> fence;check(d->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));check(q->Signal(fence.Get(),1));
  HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);require(event!=nullptr);
@@ -98,6 +150,6 @@ int wmain(int argc,wchar_t**argv){
   std::array<UINT,35> expected{};expected[0]=expected[1]=expected[2]=64;expected[3+4]=64;expected[19+2]=64;require(v==expected);
   v=run(device.Get(),probe,-1,20000,0,{4,4,8,8,7,5,1,1});expected={};expected[0]=35;require(v==expected);
   v=run(device.Get(),probe,1,1.5f,2,{3,5,7,9,64,64,2,2});expected={};expected[0]=expected[1]=expected[2]=4096;expected[3+15]=4096;expected[19+2]=4096;require(v==expected);
-  std::puts("WARP synthetic probe: 3/3 depth and motion histogram fixtures passed; no physical GPU or game qualification");return 0;
+  std::puts("WARP synthetic probe: 3/3 official ABI dispatch + depth/motion histogram fixtures passed; no physical GPU or game qualification");return 0;
  }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }
