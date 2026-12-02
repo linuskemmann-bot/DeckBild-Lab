@@ -124,10 +124,10 @@ static std::array<UINT,35> run(ID3D12Device* d,Probe& probe,float depthValue,flo
  dispatch.color.resource=zero.Get();dispatch.output.resource=out.Get();
  dispatch.motionVectorScale.x=c.sx;dispatch.motionVectorScale.y=c.sy;
  lease.expected=&dispatch.header;ffxContext context=&lease;
- auto before=dispatch;
+ std::array<unsigned char,sizeof(dispatch)> before{};std::memcpy(before.data(),&dispatch,sizeof(dispatch));
  require(deckbild::native_probe::forward(original,&context,&dispatch.header,observe,&lease)==FFX_API_RETURN_OK);
  require(!lease.failed&&lease.observations==1&&lease.originalCalls==1);
- require(std::memcmp(&before,&dispatch,sizeof(dispatch))==0);
+ require(std::memcmp(before.data(),&dispatch,sizeof(dispatch))==0);
  // Unknown extension must still reach original, but never schedule another probe.
  ffxApiHeader ext{};dispatch.header.pNext=&ext;
  require(deckbild::native_probe::forward(original,&context,&dispatch.header,observe,&lease)==FFX_API_RETURN_OK);
