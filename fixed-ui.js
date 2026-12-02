@@ -92,9 +92,12 @@ function Content() {
     const states={pending:"Ausstehend",running:"Läuft",passed:"Bestanden",partial:"Teilweise",failed:"Fehlgeschlagen",blocked:"Blockiert",cancelled:"Abgebrochen"};
     return SP_JSX.jsxs(SP_JSX.Fragment,{children:[
       SP_JSX.jsxs(DFL.PanelSection,{title:"Einheitliche Messung · v1",children:[
-        info("Vor oder während Witcher 3 starten. Beim Stoppen werden die bis dahin vorhandenen Daten gespeichert und automatisch privat übertragen. Hardwaretests bei laufendem Spiel werden als blockiert dokumentiert."),
+        info("Vor oder während Witcher 3 starten. Dein gewähltes Upscaling (auch Spielstandard) bleibt erhalten. Beim Stoppen werden die verfügbaren Daten automatisch privat übertragen. Isolierte Hardwaretests laufen nur bei geschlossenem Spiel."),
         btn(busy?"Messung wird verarbeitet …":f?.active?"Messung stoppen":"Messung starten",primary,busy||!f||phase==="save_failed"||!!f?.cleanup_pending&&!f?.active),
         metric("Status",fixedLabels[phase]??phase),
+        f?.selection&&metric("Upscaler",({stock:"Spielstandard",fsr3:"FSR 3.1",fsr4:"FSR 4",fsr2:"FSR 2",unknown:"Unbekannt"})[f.selection.scale]??f.selection.scale),
+        f?.selection?.scale==="stock"&&info("Spieleigenes Upscaling bleibt unverändert. Ohne kompatible native Schnittstelle sind interne FSR-Renderdaten nicht verfügbar; Performance wird trotzdem gemessen."),
+        f?.stages?.gameplay?.reason==="observer_not_loaded"&&info("Interne Renderdaten nicht verfügbar. Vorhandene Performance-Daten bleiben im Bericht."),
         f?.cleanup_pending&&info(f.cleanup_error==="profile_changed"||f.cleanup_error==="profile_recovery_required"
             ?"Rückstellung blockiert: Grafikprofil oder Startoptionen wurden geändert. Keine fremden Einstellungen überschrieben."
             :f.cleanup_error==="game_running"?"Messung gespeichert. Profilrückstellung nach Spielende."
