@@ -2,7 +2,7 @@ name: Qualify native render report integration
 on:
   push:
     branches: [experimental/stability-0.4.32]
-    paths: ['.github/workflows/native-report-integration.yml']
+    paths: ['.github/workflows/native-report-integration.yml','native_render_evidence.py','native_session_host.py','semantic_session_receipt.py','test_native_report_integration.py','test_native_session_host.py']
   workflow_dispatch:
 permissions:
   contents: read
