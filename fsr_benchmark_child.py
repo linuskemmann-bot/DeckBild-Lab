@@ -40,22 +40,57 @@ def clean_report(r):
     for i,v in enumerate(rows):
         if v.get("frame")!=i or any(type(v.get(k)) not in (int,float) or not 0<=v[k]<=2e-5 for k in ("off_vs_bypass_max","same_vs_two_list_max")):raise ValueError("parity")
     return {"status":"passed","source_commit":COMMIT,"model_sha256":MODEL,"adapter":a,"parity":rows,"changed_pixels":changes,"frames":24,"runtime_approved":False,"physical_amd_requested":True,"physical_device_reported":True,"actual_game_route":False}
+def fail(code):
+    print("fsr_report_json="+json.dumps({"status":"failed","failure_code":code,"runtime_approved":False},separators=(",",":")),flush=True)
+
+def classify(r):
+    # Only fixed diagnostic codes leave the child. Never include raw logs/paths.
+    message=r.get("error","")
+    if not isinstance(message,str):return "invalid_result"
+    if "SDK hash mismatch" in message or "SDK size limit" in message or "urlopen" in message or "HTTP Error" in message:return "sdk_download_or_hash"
+    if "on/off route mismatch" in message or "no model correction" in message:return "parity_failed"
+    if "adapter" in message or "hardware gate" in message:return "adapter_unavailable"
+    if "provider" in message:return "provider_unavailable"
+    if "timed out" in message:return "test_timeout"
+    if "failed mode" in message:return "process_failed"
+    return "unknown_backend"
+
 def main():
     if os.geteuid()==0 or len(sys.argv)!=2:raise ValueError("non-root only")
-    if active_steam_app() or not enough_memory():raise ValueError("close games / low memory")
+    if active_steam_app() or not enough_memory():return fail("idle_or_memory")
     home=Path(os.environ["HOME"]).resolve(strict=True)
-    steam,exe=proton(home)
+    try:steam,exe=proton(home)
+    except ValueError:return fail("proton_missing")
     with tempfile.TemporaryDirectory(prefix="deckbild-fsr-") as tmp:
-        root=Path(tmp);payload=root/"payload";stage(Path(sys.argv[1]).resolve(strict=True),payload)
+        root=Path(tmp);payload=root/"payload"
+        try:stage(Path(sys.argv[1]).resolve(strict=True),payload)
+        except (OSError,ValueError,KeyError,TypeError):return fail("payload_invalid")
         out=root/"result"
         print("fsr_progress=AMD-Bibliotheken prüfen und Proton-Test starten",flush=True)
         cmd=["/usr/bin/python3","-I","-u",str(payload/"standalone-fsr-test.py"),"--fetch-sdk","--proton",str(exe),"--steam-root",str(steam),"--out",str(out)]
-        with (root/"run.log").open("wb") as log:
-            p=subprocess.run(cmd,cwd=payload,stdout=log,stderr=subprocess.STDOUT,timeout=780)
-        if active_steam_app() or not enough_memory():raise ValueError("game active or low memory")
+        try:
+            with (root/"run.log").open("wb") as log:
+                p=subprocess.run(cmd,cwd=payload,stdout=log,stderr=subprocess.STDOUT,timeout=780)
+        except subprocess.TimeoutExpired:return fail("test_timeout")
+        except OSError:return fail("process_failed")
+        if active_steam_app() or not enough_memory():return fail("idle_or_memory")
         f=out/"report.json"
-        if not f.is_file() or f.stat().st_size>65536:raise ValueError("missing report")
-        r=clean_report(json.loads(f.read_text()))
-        if (p.returncode==0)!=(r["status"]=="passed"):raise ValueError("exit mismatch")
+        if not f.is_file() or f.stat().st_size>65536:return fail("invalid_result")
+        try:
+            raw=json.loads(f.read_text());r=clean_report(raw)
+            if (p.returncode==0)!=(r["status"]=="passed"):return fail("invalid_result")
+        except (OSError,ValueError,KeyError,TypeError):return fail("invalid_result")
+        if r["status"]=="failed":
+            code=classify(raw)
+            # Inspect only known fixed test markers, without uploading stdout.
+            if code=="process_failed":
+                for mode in ("same-off","same-on","on","bypass"):
+                    log=out/(mode+".log")
+                    if not log.is_file():continue
+                    with log.open("rb") as f:sample=f.read(131072)
+                    if b"no AMD hardware adapter" in sample:code="adapter_unavailable"
+                    elif b"FSR 3.1.6 not available" in sample:code="provider_unavailable"
+                    elif b"actual SDK dispatch rejected" in sample or b"bypass FSR dispatch failed" in sample:code="dispatch_failed"
+            return fail(code)
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()
