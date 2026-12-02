@@ -34,7 +34,7 @@ rep('  const auto code=compiled(name);','''  if(timingHeap)for(const auto& item:
 rep('    if(SUCCEEDED(hr))return out;','    if(SUCCEEDED(hr)){if(timingHeap)pipeCache.push_back({name,srvs,uavs,constants,out});return out;}')
 rep('check(hr);return out;\n }\n void bind','check(hr);if(timingHeap)pipeCache.push_back({name,srvs,uavs,constants,out});return out;\n }\n void bind')
 rep(' req(W>=4&&H>=4&&W<=128&&H<=128,"fixture bounds");',''' char flag[8]={};bool timed=GetEnvironmentVariableA("DECKBILD_FSR_TIMING",flag,8)==1&&flag[0]=='1';
- req(W>=4&&H>=4&&((W<=128&&H<=128)||(timed&&((W==320&&H==200)||(W==640&&H==400)))),"fixture bounds");
+ req(W>=4&&H>=4&&((W<=128&&H<=128)||(timed&&((W==320&&H==200)||(W==640&&H==400)||(W==560&&H==540)||(W==800&&H==450)))),"fixture bounds");
  req(!timed||(direct&&(sameList||directBypass)&&frames==6&&W%2==0&&H%2==0),"timing route");''')
 rep(' stage("create_device");Fixture t;',' stage("create_device");Fixture t;if(timed)t.enableTiming();')
 # Same queue only. Start timing after texture uploads and before pack.
