@@ -1,0 +1,84 @@
+name: Qualify Lab 0.4.35 test update
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['.github/workflows/qualify-interface-catalog-package.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qualify-lab-0.4.35
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build exact package preserving all GPU binaries
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.34/DeckBild-Lab-0.4.34.zip
+          python3 build_interface_catalog_package.py /tmp/lab.zip . out
+          (cd out && sha256sum -c SHA256SUMS)
+          python3 -m compileall -q out/fixture
+          node --check 'out/fixture/DeckBild Lab/dist/index.js'
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path("out/fixture/DeckBild Lab/dist/index.js").read_text()
+          assert s.count(':"Messung starten"')==1
+          assert all(x in s for x in ('Messung stoppen','startMeasurement(null,true)','Tiefendaten','Bewegungsdaten'))
+          assert all(x not in s for x in ('FSR-Hardwaretest starten','FSR-Bericht kopieren'))
+          PY
+      - name: Test actual packaged controller, 64 repeated runs, depth and motion evidence
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
+          cd /tmp
+          python3 -m unittest -v test_interface_catalog test_render_inventory test_native_abi test_render_inputs test_stability_run test_native_route test_fixed_measurement test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee "$GITHUB_WORKSPACE/out/stability-tests.log"
+      - name: Test legacy collector, adapter, authorization and current public RPC
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
+          cd /tmp
+          python3 -m unittest -v test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup 2>&1 | tee "$GITHUB_WORKSPACE/out/legacy-tests.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.35-qualified
+          path: |
+            out/DeckBild-Lab-0.4.35.zip
+            out/SHA256SUMS
+            out/*-tests.log
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/experimental/stability-0.4.32'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.35-qualified
+          path: release
+      - name: Publish only exact qualified package
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.4.35 >/dev/null 2>&1; then
+            echo 'Existing release: verify only; never overwrite.'
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.34
+            gh release create v0.4.35 release/* --target "$GITHUB_SHA" --latest --title 'DeckBild Lab 0.4.35 – Erweiterte Schnittstellenidentifikation' --notes 'Diagnoseupdate für DeckBild 0.3.78: öffentliche Grafik-API-Funktionen aus PE-Importen und Exporten, feste Shader-/Engine-Dateikandidaten, AMDGPU-Sensor- und PMU-Schnittstellen, separate Vulkan-Gerätefähigkeiten und Zeitstempel-Queues. Die bisherige Inventar- und Leistungsmessung bleibt erhalten. Die Vulkan-Abfrage erzeugt keinen logischen GPU-Device oder GPU-Auftrag. Keine Spieländerungen oder aktive native Puffererfassung. Materialsemantik und Laufzeitbindung bleiben offen. Ein Messknopf.'
+          fi
+          mkdir downloaded
+          gh release download v0.4.35 --pattern DeckBild-Lab-0.4.35.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-Lab-0.4.35.zip release/DeckBild-Lab-0.4.35.zip
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum release/DeckBild-Lab-0.4.35.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.4.35" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.35.zip" and .digest==$digest)'
