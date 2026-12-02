@@ -3,7 +3,8 @@ No game access. Physical measurements are a separate future device experiment.""
 import array,math,re,sys,json,statistics,os,subprocess
 from pathlib import Path
 from fsr_full_test import verify_mode
-SIZES={(96,64),(320,200),(640,400)}
+TARGETS=((640,400),(560,540),(800,450))
+SIZES={(96,64),(320,200),*TARGETS}
 MODES=("bypass","same-on")
 def write(p,values):
     a=array.array("f",values)
@@ -63,6 +64,7 @@ def compare(base,corrected,w,h):
         changed.append(n)
     return changed
 def smoke(probe,exe,payload,sdk,out,w,h):
+    if (w,h) not in SIZES:raise ValueError("extent")
     out.mkdir();source=payload/"data" if (w,h)==(96,64) else out/"input"
     if source!=payload/"data":inputs(source,w,h)
     env=os.environ.copy();env.pop("DECKBILD_FSR_PHYSICAL_AMD",None);env["DECKBILD_FSR_TIMING"]="1";env["DECKBILD_SHADER_PROFILE"]="sm51"
