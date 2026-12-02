@@ -225,24 +225,31 @@ class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_one_button_measurement_does_not_require_graphics_mod(self):
         from unittest.mock import AsyncMock
+        from fixed_measurement import FixedMeasurement,Bridge
+        from test_fixed_measurement import Plugin
         with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):
             backend=importlib.import_module('main')
-        for states, expected, calls in [
-            (['compatible_build_missing'],'compatible_build_missing',[('check',False)]),
-            (['ready','connected'],'connected',[('check',False),('connect',True)]),
-            (['already_configured'],'already_configured',[('check',False)]),
-            (['ready','game_running'],'game_running',[('check',False),('connect',True)]),
-        ]:
-            p=backend.Plugin()
-            p.set_image_analysis=AsyncMock()
-            p.set_recording=AsyncMock(return_value={'recording':True})
-            p.status=AsyncMock(return_value={'recording':True})
-            p.optiscaler_adapter=AsyncMock(side_effect=states)
-            result=await p.start_measurement()
-            self.assertEqual(result,{'recording':True,'adapter_setup':expected})
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);p=backend.Plugin()
+            settings=root/"DeckBild Lab";settings.mkdir()
+            p.fixed=FixedMeasurement(Plugin(),settings,root/"runtime","deck")
+            p.fixed.bridge=Bridge(settings)
+            p.optiscaler_adapter=AsyncMock(side_effect=AssertionError("must not install a graphics mod"))
+            p.set_image_analysis=AsyncMock(side_effect=AssertionError("must not enable image capture"))
+            self.assertEqual(await p.start_measurement(),{"error":"confirmation_required"})
+            ready=asyncio.Event()
+            async def simulated_run():
+                ready.set()
+                await asyncio.sleep(100)
+            with patch.object(p.fixed,"run",simulated_run):
+                result=await p.start_measurement(None,True)
+                self.assertTrue(result["standalone"])
+                await asyncio.wait_for(ready.wait(),5)
+                await p.cancel_measurement()
+            self.assertEqual(p.fixed.phase,"finished")
+            self.assertEqual(len(p.fixed.box.pending()),1)
+            p.optiscaler_adapter.assert_not_awaited()
             p.set_image_analysis.assert_not_awaited()
-            p.set_recording.assert_awaited_once_with(True)
-            self.assertEqual([x.args for x in p.optiscaler_adapter.await_args_list],calls)
 
     async def test_benchmark_and_recording_interlock(self):
         from unittest.mock import AsyncMock,Mock
@@ -261,7 +268,14 @@ class SyncFlowTests(unittest.IsolatedAsyncioTestCase):
         p.realism_benchmark.status.return_value={'state':'running'}
         p.status=AsyncMock(return_value={'recording':False})
         self.assertFalse((await p.set_recording(True))['recording'])
-        self.assertEqual((await p.start_measurement())['adapter_setup'],'benchmark_running')
+        from fixed_measurement import FixedMeasurement
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);settings=root/"DeckBild Lab";settings.mkdir()
+            p.fsr_benchmark=Mock()
+            p.fsr_benchmark.status.return_value={"state":"idle"}
+            p.fixed=FixedMeasurement(p,settings,root/"runtime","deck")
+            self.assertEqual(await p.start_measurement(None,True),{"error":"measurement_busy"})
+            self.assertIsNone(p.fixed.report)
     async def test_manual_check_and_upload(self):
         with tempfile.TemporaryDirectory() as t:
             with patch.dict(sys.modules,{'decky':types.ModuleType('decky')}):
