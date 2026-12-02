@@ -8,7 +8,7 @@ from fsr_report import canonical as canonical_fsr
 from observation_sync import encode as observation_encode
 from fixed_report import SCHEMA,STAGES,TERMINAL,FixedOutbox,performance
 from telemetry import Store
-from worker_lifecycle import start_worker,stop_worker
+from worker_lifecycle import start_worker,stop_worker,request_worker_stop
 
 def observer_reason(error):
     # Only stable, public reason codes are retained; never raw exception text.
@@ -248,6 +248,21 @@ class FixedMeasurement:
         finally:
             p=self.process;self.process=None
             await stop_worker(p);self.store.finish("stopped")
+    async def drain_collector(self,worker):
+        # Do not cancel the pipe reader until the owned worker has flushed.
+        if self.process is not None:
+            request_worker_stop(self.process)
+            try:
+                await asyncio.wait_for(asyncio.shield(worker),4)
+                return
+            except asyncio.TimeoutError:
+                self.store.error="collector_error"
+            except (OSError,ValueError,TypeError):
+                self.store.error="collector_error"
+        worker.cancel()
+        try:await worker
+        except asyncio.CancelledError:pass
+        except (OSError,ValueError,TypeError):self.store.error="collector_error"
     async def native_route(self):
         import pwd
         from native_route import probe
@@ -259,6 +274,8 @@ class FixedMeasurement:
             account=pwd.getpwnam(self.user) if self.user else pwd.getpwuid(os.geteuid())
             result=await asyncio.to_thread(probe,Path(account.pw_dir),uid=account.pw_uid)
         except (OSError,ValueError,TypeError,KeyError):result={"state":"unavailable","api":"unknown","modules":[]}
+        old=data.get("native_route")
+        if old and old["state"]=="mapped_game" and (result["state"]!="mapped_game" or not result["modules"]):return
         data={**data,"native_route":result}
         environment(data)
         self.slot("environment",row["status"],row["reason"],data)
@@ -284,7 +301,7 @@ class FixedMeasurement:
         self.process=None
         worker=asyncio.create_task(self.collector())
         first=time.monotonic() if self.live_start else None;deadline=time.monotonic()+(1800 if self.live_start else 900);ended=False
-        native_checked=False
+        native_attempts=0;native_next=0
         try:
             while time.monotonic()<deadline and not self.stop_requested:
                 if attached:
@@ -299,8 +316,8 @@ class FixedMeasurement:
                     if first is None:first=time.monotonic();deadline=first+1800
                     self.elapsed=int(time.monotonic()-first)
                     self.phase="close_game" if self.elapsed>=120 else "gameplay"
-                    if not native_checked:
-                        native_checked=True
+                    if native_attempts<3 and self.report["stages"]["environment"].get("data",{}).get("requested_profile",{}).get("scale")=="stock" and time.monotonic()>=native_next and not self.stop_requested:
+                        native_attempts+=1;native_next=time.monotonic()+10
                         await self.native_route()
                 elif p.get("seen_running") is True:
                     ended=True;break
@@ -308,9 +325,7 @@ class FixedMeasurement:
         except (ValueError,OSError,asyncio.TimeoutError) as e:observation_error=observer_reason(e)
         finally:
             if first is not None:self.elapsed=max(self.elapsed,min(3600,int(time.monotonic()-first)))
-            worker.cancel()
-            try:await worker
-            except asyncio.CancelledError:pass
+            await self.drain_collector(worker)
             self.store.finish("stopped")
         raw=json.loads(self.store.export(limit=100))["reports"]
         segments=[]
