@@ -7,7 +7,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
 from worker_lifecycle import start_worker,stop_worker
 from hardware_benchmark import HardwareBenchmark,FSRBenchmark
-from benchmark_upload import BenchmarkOutbox
+from benchmark_upload import BenchmarkOutbox,FSROutbox
 from adapter_package import package_status
 from launch_plan import plan_launch
 from adapter_discovery import inspect_witcher
@@ -20,7 +20,8 @@ class Plugin:
         self.process=None;self.task=None;self.lock=asyncio.Lock();self.enabled=False
         self.benchmark_outbox=BenchmarkOutbox(Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'realism-hardware-outbox')
         self.realism_benchmark=HardwareBenchmark(Path(__file__).resolve().parent/'realism-benchmark',getattr(decky,'DECKY_USER',None),self.benchmark_outbox.enqueue)
-        self.fsr_benchmark=FSRBenchmark(Path(__file__).resolve().parent/'fsr-benchmark',getattr(decky,'DECKY_USER',None))
+        self.fsr_outbox=FSROutbox(Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'fsr-hardware-outbox')
+        self.fsr_benchmark=FSRBenchmark(Path(__file__).resolve().parent/'fsr-benchmark',getattr(decky,'DECKY_USER',None),self.fsr_outbox.enqueue)
         self.sync=GitHubSync(Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'private-upload.json')
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
@@ -49,6 +50,10 @@ class Plugin:
                 if box and box.pending():
                     try:await asyncio.to_thread(box.send_one,self.sync)
                     except Exception as e:box.error=error_code(e)
+                fsr=getattr(self,'fsr_outbox',None)
+                if fsr and fsr.pending():
+                    try:await asyncio.to_thread(fsr.send_one,self.sync)
+                    except Exception as e:fsr.error=error_code(e)
                 retained=json.loads(self.store.export(limit=100))['reports']
                 eligible=pending_reports(retained,set())
                 self.synced=self.sync.confirmed_ids(retained)
@@ -231,7 +236,7 @@ class Plugin:
     async def export_realism_benchmark(self):
         return self.realism_benchmark.export()
     async def status(self):
-        return {'fsr_benchmark':self.fsr_benchmark.status() if hasattr(self,'fsr_benchmark') else {'state':'idle','ready':False},'realism_benchmark':dict(self.realism_benchmark.status(),**self.benchmark_outbox.status(bool(self.sync.config() and self.sync.config()['repo'].lower()==TARGET_REPO.lower()))),'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','realism_evidence':self.store.realism_status(),'upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_total':getattr(self,'sync_total',None),'sync_other':getattr(self,'sync_other',None),'sync_worker_active':bool(getattr(self,'sync_task',None) and not self.sync_task.done()),'sync_last_attempt':getattr(self,'sync_last_attempt',None),'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
+        return {'fsr_benchmark':dict(self.fsr_benchmark.status(),**self.fsr_outbox.status(bool(self.sync.config() and self.sync.config()['repo'].lower()==TARGET_REPO.lower()))) if hasattr(self,'fsr_benchmark') else {'state':'idle','ready':False},'realism_benchmark':dict(self.realism_benchmark.status(),**self.benchmark_outbox.status(bool(self.sync.config() and self.sync.config()['repo'].lower()==TARGET_REPO.lower()))),'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','realism_evidence':self.store.realism_status(),'upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'sync_pending':self.sync_pending,'sync_total':getattr(self,'sync_total',None),'sync_other':getattr(self,'sync_other',None),'sync_worker_active':bool(getattr(self,'sync_task',None) and not self.sync_task.done()),'sync_last_attempt':getattr(self,'sync_last_attempt',None),'sync_last_ok':self.sync_last_ok,'sync_verified':self.sync_verified,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled(),'adapter_package':package_status(Path(__file__).resolve().parent),'bridge_path':str(self.bridge),'device_login':self.device.status()}
     def capture_enabled(self):
         try:return json.loads(self.capture_pref.read_text()) is True
         except (OSError,ValueError):return False
