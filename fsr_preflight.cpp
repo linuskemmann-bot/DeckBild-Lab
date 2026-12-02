@@ -1,0 +1,57 @@
+// Minimal isolated Windows probe. No model, no game, no writes to game files.
+// Dynamic DLL loading keeps the hello stage independent of D3D12.
+#include <windows.h>
+#include <dxgi1_4.h>
+#include <d3d12.h>
+#include <cstdio>
+#include <cstring>
+#include <ffx_api.h>
+#include <ffx_upscale.h>
+#include <ffx_api_loader.h>
+int wmain(int argc,wchar_t**argv){
+ setvbuf(stdout,nullptr,_IONBF,0);
+ puts("probe_entered=1");
+ if(argc<2)return 2;
+ if(!wcscmp(argv[1],L"hello")){puts("probe_hello=1");return 0;}
+ bool fsr=!wcscmp(argv[1],L"fsr");
+ if(!fsr&&wcscmp(argv[1],L"d3d12"))return 2;
+ HMODULE dxgi=LoadLibraryW(L"dxgi.dll"),d3d=LoadLibraryW(L"d3d12.dll");
+ printf("probe_dxgi_loaded=%d probe_d3d12_loaded=%d\n",!!dxgi,!!d3d);
+ if(!dxgi||!d3d)return 3;
+ auto factory=reinterpret_cast<decltype(&CreateDXGIFactory1)>(GetProcAddress(dxgi,"CreateDXGIFactory1"));
+ auto device=reinterpret_cast<decltype(&D3D12CreateDevice)>(GetProcAddress(d3d,"D3D12CreateDevice"));
+ if(!factory||!device)return 4;
+ IDXGIFactory1*f=nullptr;HRESULT h=factory(__uuidof(IDXGIFactory1),reinterpret_cast<void**>(&f));
+ printf("probe_factory_hr=%lu\n",(unsigned long)h);if(FAILED(h))return 5;
+ ID3D12Device*d=nullptr;
+ for(UINT i=0;i<32;i++){
+   IDXGIAdapter1*a=nullptr;h=f->EnumAdapters1(i,&a);if(FAILED(h))break;
+   DXGI_ADAPTER_DESC1 desc{};h=a->GetDesc1(&desc);
+   if(SUCCEEDED(h)&&desc.VendorId==0x1002&&!(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)){
+     printf("probe_adapter_vendor=%u probe_adapter_device=%u\n",desc.VendorId,desc.DeviceId);
+     h=device(a,D3D_FEATURE_LEVEL_11_0,__uuidof(ID3D12Device),reinterpret_cast<void**>(&d));
+     printf("probe_device_hr=%lu\n",(unsigned long)h);
+   }
+   a->Release();if(d)break;
+ }
+ f->Release();if(!d)return 6;
+ puts("probe_d3d12=1");
+ if(!fsr){d->Release();return 0;}
+ if(argc!=3)return 2;
+ if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)){printf("probe_loader_error=%lu\n",GetLastError());return 7;}
+ // Absolute pinned SDK path. Loader directory is used for dependent DLLs.
+ HMODULE mod=LoadLibraryExW(argv[2],nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+ printf("probe_sdk_loaded=%d\n",!!mod);
+ if(!mod){printf("probe_loader_error=%lu\n",GetLastError());return 8;}
+ ffxFunctions fn{};ffxLoadFunctions(&fn,mod);if(!fn.Query)return 9;
+ uint64_t count=0;ffxQueryDescGetVersions q{};q.header.type=FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
+ q.createDescType=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;q.device=d;q.outputCount=&count;
+ auto rc=fn.Query(nullptr,&q.header);printf("probe_query_rc=%u\n",(unsigned)rc);
+ if(rc!=FFX_API_RETURN_OK||!count||count>64)return 10;
+ uint64_t ids[64]{};const char*names[64]{};auto capacity=count;q.versionIds=ids;q.versionNames=names;
+ rc=fn.Query(nullptr,&q.header);printf("probe_query_rc=%u\n",(unsigned)rc);
+ if(rc!=FFX_API_RETURN_OK||count>capacity)return 11;
+ bool found=false;for(uint64_t i=0;i<count;i++)if(names[i]&&!strcmp(names[i],"3.1.6")&&ids[i]==17700776140660019206ULL)found=true;
+ printf("probe_fsr316=%d\n",found);
+ d->Release();FreeLibrary(mod);return found?0:12;
+}
