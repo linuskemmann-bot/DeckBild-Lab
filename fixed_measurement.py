@@ -51,6 +51,7 @@ class FixedMeasurement:
         self.box=FixedOutbox(settings);self.bridge=Bridge(settings);self.lock=asyncio.Lock()
         self.report=None;self.phase="idle";self.task=None;self.benchmark=None;self.store=None;self.process=None
         self.options=None;self.error=None;self.elapsed=0;self.receipt=None;self.release_pending=None
+        self.live_start=False;self.stop_requested=False
     @property
     def busy(self):return self.phase not in ("idle","finished","save_failed")
     def persist(self):
@@ -97,17 +98,22 @@ class FixedMeasurement:
             if self.busy or self.phase=="save_failed":return {"error":"measurement_busy"}
             await self.release()
             if self.release_pending:return {"error":"bridge_unavailable"}
-            if any(b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark)) or not await self.idle():
-                return {"error":"game_running"}
+            if any(b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark)):
+                return {"error":"measurement_busy"}
+            self.live_start=not await self.idle();self.stop_requested=False
             await self.plugin.set_recording(False,persist=False)
             self.report={"schema":SCHEMA,"run_id":uuid.uuid4().hex,"started_unix":int(time.time()),"finished_unix":0,
                          "runtime_approved":False,"execution":False,"stages":{s:{"status":"pending","reason":"not_started","data":None} for s in STAGES},"summary":{}}
             self.phase="preparing";self.error=None;self.elapsed=0;self.receipt=None
-            self.release_pending=self.report["run_id"];self.persist()
+            self.release_pending=None if self.live_start else self.report["run_id"];self.persist()
             try:
                 hw=Hardware().sample()
                 data={"lab_version":"0.4.30","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"dx12","scale":"fsr3","fg":"off"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
+                if self.live_start:
+                    self.phase="gameplay";self.persist()
+                    self.task=asyncio.create_task(self.run())
+                    return {"phase":"gameplay","live":True}
                 result=await self.bridge.request(self.report["run_id"],"prepare",before=before,consent=True)
                 if type(result.get("launch")) is not str:raise ValueError("profile_prepare_failed")
                 self.phase="prepared";self.persist();return result
@@ -161,18 +167,31 @@ class FixedMeasurement:
     async def measure_game(self):
         self.phase="waiting_game";self.slot("gameplay","running","not_started")
         run=self.report["run_id"]
-        try:await self.bridge.request(run,"arm",options=self.options)
+        attached=False
+        try:
+            if self.live_start:
+                await self.bridge.request(run,"attach")
+                self.release_pending=run;self.persist()
+            else:await self.bridge.request(run,"arm",options=self.options)
+            attached=True
         except (ValueError,OSError,asyncio.TimeoutError):
-            self.slot("gameplay","blocked","bridge_unavailable");return
+            # Standalone performance remains available without the optional FSR observer.
+            pass
         root=self.runtime/"fixed-sessions"/run;root.mkdir(mode=0o700,parents=True,exist_ok=False)
         self.store=Store(root)
         # Unique absent capture preference in the dedicated run directory.
         self.process=None
         worker=asyncio.create_task(self.collector())
-        first=None;deadline=time.monotonic()+900;ended=False
+        first=time.monotonic() if self.live_start else None;deadline=time.monotonic()+(1800 if self.live_start else 900);ended=False
         try:
-            while time.monotonic()<deadline:
-                p=await self.bridge.request(run,"probe")
+            while time.monotonic()<deadline and not self.stop_requested:
+                if attached:
+                    try:p=await self.bridge.request(run,"probe")
+                    except (ValueError,OSError,asyncio.TimeoutError):attached=False;p={}
+                else:
+                    active=self.store.active
+                    running=bool(active and active.get("app_id")==292030)
+                    p={"running":running,"seen_running":first is not None and not running and await self.idle()}
                 if p.get("running") is True:
                     if first is None:first=time.monotonic();deadline=first+1800
                     self.elapsed=int(time.monotonic()-first)
@@ -194,21 +213,26 @@ class FixedMeasurement:
             except (ValueError,KeyError,TypeError):continue
         total=len(segments);retained=segments if total<=20 else segments[:10]+segments[-10:]
         obs=None
-        if ended:
+        if attached and (ended or self.stop_requested):
             try:
-                obs=(await self.bridge.request(run,"collect"))["report"];observation_encode(obs)
+                obs=(await self.bridge.request(run,"collect" if ended else "snapshot"))["report"];observation_encode(obs)
             except (ValueError,OSError,asyncio.TimeoutError,KeyError,TypeError):obs=None
         pstatus="missing" if not any(s["sample_count"] for s in retained) else "partial" if total>20 or self.store.error else "passed"
         ostatus="missing" if obs is None else "passed" if obs["full_sample_coverage"] else "partial"
         data={"duration_s":min(3600,self.elapsed),"segments":retained,"segments_total":total,"performance_status":pstatus,"observation_status":ostatus,"observation":obs}
         ok=ended and self.elapsed>=120 and pstatus==ostatus=="passed"
-        reason="ok" if ok else "game_timeout" if not ended else "short_session" if self.elapsed<120 else "gameplay_incomplete"
+        reason="ok" if ok else "cancelled" if self.stop_requested else "game_timeout" if not ended else "short_session" if self.elapsed<120 else "gameplay_incomplete"
         self.slot("gameplay","passed" if ok else "partial" if obs or retained else "failed",reason,data)
     async def run(self):
         reason="not_started"
         try:
-            await self.measure_benchmark("hardware",HardwareBenchmark,canonical_hardware)
-            await self.measure_benchmark("fsr",FSRBenchmark,canonical_fsr)
+            if self.live_start:
+                # Explicit fixed-stage results, never run synthetic workloads over a game.
+                self.slot("hardware","blocked","game_running")
+                self.slot("fsr","blocked","game_running")
+            else:
+                await self.measure_benchmark("hardware",HardwareBenchmark,canonical_hardware)
+                await self.measure_benchmark("fsr",FSRBenchmark,canonical_fsr)
             await self.measure_game()
         except asyncio.CancelledError:reason="cancelled"
         except Exception:reason="interrupted"
@@ -231,7 +255,9 @@ class FixedMeasurement:
     async def cancel(self):
         async with self.lock:
             if self.task and not self.task.done():
-                self.task.cancel()
+                if self.phase in ("waiting_game","gameplay","close_game"):
+                    self.stop_requested=True
+                else:self.task.cancel()
                 try:await self.task
                 except asyncio.CancelledError:pass
             if self.busy:await self.finish("cancelled")
