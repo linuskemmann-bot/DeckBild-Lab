@@ -2,6 +2,7 @@
 #include <iostream>
 #include <cstdlib>
 #include "SemanticTagProbe.h"
+#include "SemanticCoverage.h"
 using namespace deckbild::semantic;
 struct Frame final:sl::FrameToken{operator uint32_t()const override{return 17;}};
 static const sl::ResourceTag* expected=nullptr;
@@ -45,5 +46,19 @@ int main(){
  // A D3D resource may omit dimensions. We preserve absence, never infer them.
  tex.width=tex.height=0;Record r{};
  check(extract(tags[6],r)&&r.w==0&&r.h==0);
+ Coverage coverage;
+ // Different passes emit different roles; collecting one arbitrary call per
+ // interval would miss most resources. Accumulate all accepted roles.
+ for(uint32_t i=0;i<73;++i){
+  auto tag=sl::ResourceTag(&tex,i,sl::eValidUntilPresent);
+  coverage.ingest(inspect(&tag,1,expectedCommand));
+ }
+ auto gone=sl::ResourceTag(nullptr,7,sl::eValidUntilPresent);
+ coverage.ingest(inspect(&gone,1,expectedCommand));
+ Interval interval{};check(coverage.take(interval));check(interval.successfulCalls==74);
+ for(uint32_t i=0;i<73;++i)check(interval.roles[i].present==1&&interval.roles[i].hasLast);
+ check(interval.roles[7].removed==1);
+ check(coverage.take(interval)&&interval.successfulCalls==0&&interval.roles[7].present==0);
  std::puts("PASS: 73 public tag roles, exact pass-through, malformed tags rejected, failure and removal distinguished");
+ std::puts("PASS: multi-pass semantic coverage across 74 separate calls with interval reset");
 }
