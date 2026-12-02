@@ -94,7 +94,7 @@ def check_performance(p):
     return p
 def environment(data):
     fields=("lab_version","bridge_protocol","requested_profile","hardware")
-    keys(data,(*fields,"native_route") if "native_route" in data else fields)
+    keys(data,(*fields,*(k for k in ("native_route","native_abi") if k in data)))
     if "native_route" in data:
         from native_route import MODULES
         route=keys(data["native_route"],("state","api","modules"))
@@ -102,7 +102,16 @@ def environment(data):
         m=route["modules"]
         require(type(m) is list and all(type(v) is str and v in MODULES.values() for v in m) and m==sorted(set(m)))
         require((route["state"]=="mapped_game" and route["api"] in ("dx11","dx12")) or (route["state"]!="mapped_game" and route["api"]=="unknown" and not m))
-    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
+    if "native_abi" in data:
+        from native_abi import EXPORTS
+        abi=keys(data["native_abi"],("loader_import","loader_exports","dispatch_verified","imported_symbols","exported_symbols"))
+        require(abi["loader_import"] in ("unknown","direct","delay","not_in_import_table") and abi["loader_exports"] in ("unknown","missing","incomplete","complete") and abi["dispatch_verified"] is False)
+        for k in ("imported_symbols","exported_symbols"):
+            v=abi[k];require(type(v) is list and all(type(x) is str and x in EXPORTS for x in v) and v==sorted(set(v)))
+        require((abi["loader_exports"]=="complete")== (set(abi["exported_symbols"])==EXPORTS))
+        if abi["loader_exports"] in ("unknown","missing"):require(not abi["exported_symbols"])
+        if abi["loader_import"] in ("unknown","not_in_import_table"):require(not abi["imported_symbols"])
+    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32","0.4.33") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
     p=keys(data["requested_profile"],("app_id","api","scale","fg"))
     require(type(p["app_id"]) is int and p["app_id"]==292030 and p["api"] in ("dx12","unknown")
             and p["scale"] in ("stock","auto","fsr2","fsr3","fsr4","xess","dlss","nis","native","unknown")
