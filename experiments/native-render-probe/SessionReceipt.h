@@ -12,6 +12,9 @@ namespace deckbild::native_probe {
 struct DispatchReceipt {
  unsigned dw,dh,mw,mh,df,mf,ds,ms;
  float sx,sy;
+ unsigned rw,rh,ow,oh,cf,of,flags,mask;
+ float jx,jy,delta,exposure,nearPlane,farPlane,fov,worldScale,sharpness;
+ bool reset,sharpening;
 };
 class SessionReceipt {
  wchar_t folder_[32768]{};
@@ -74,10 +77,21 @@ class SessionReceipt {
   // Do not write after a stop or a new run replaced the marker.
   char current[33]{};if(!marker(current)||std::strcmp(current,run)!=0){closeOutput();return;}
   const auto s=sample_;
-  char line[768]{};
+  char line[1536]{};
+ // Invalid or infinite optional parameters remain explicit null, not zero.
+ auto number=[](char (&out)[32],float v,double lo,double hi) noexcept {
+  if(std::isfinite(v)&&v>=lo&&v<=hi)std::snprintf(out,sizeof(out),"%.9g",double(v));
+  else std::memcpy(out,"null",5);
+ };
+ char jx[32],jy[32],dt[32],exposure[32],np[32],fp[32],fov[32],ws[32],sh[32];
+ number(jx,s.jx,-16,16);number(jy,s.jy,-16,16);number(dt,s.delta,0,10000);
+ number(exposure,s.exposure,0.000001,100000);number(np,s.nearPlane,-1e9,1e9);
+ number(fp,s.farPlane,-1e9,1e9);number(fov,s.fov,0,3.141593);number(ws,s.worldScale,0,1e9);number(sh,s.sharpness,0,1);
   int n=std::snprintf(line,sizeof(line),
-    "{\"schema\":\"native-dispatch-metadata-v1\",\"run_id\":\"%s\",\"sequence\":%u,\"depth_size\":[%u,%u],\"motion_size\":[%u,%u],\"depth_format\":%u,\"motion_format\":%u,\"depth_state\":%u,\"motion_state\":%u,\"motion_scale\":[%.9g,%.9g],\"provider_rc\":0}\n",
-    run,count_+1,s.dw,s.dh,s.mw,s.mh,s.df,s.mf,s.ds,s.ms,double(s.sx),double(s.sy));
+    "{\"schema\":\"native-dispatch-metadata-v2\",\"run_id\":\"%s\",\"sequence\":%u,\"depth_size\":[%u,%u],\"motion_size\":[%u,%u],\"depth_format\":%u,\"motion_format\":%u,\"depth_state\":%u,\"motion_state\":%u,\"motion_scale\":[%.9g,%.9g],\"provider_rc\":0,"
+    "\"temporal\":{\"render_size\":[%u,%u],\"upscale_size\":[%u,%u],\"color_format\":%u,\"output_format\":%u,\"dispatch_flags\":%u,\"optional_buffers_mask\":%u,\"jitter\":[%s,%s],\"engine_frame_ms\":%s,\"pre_exposure\":%s,\"camera_near\":%s,\"camera_far\":%s,\"vertical_fov_rad\":%s,\"viewspace_to_meters\":%s,\"sharpness\":%s,\"history_reset\":%s,\"sharpening_enabled\":%s}}\n",
+    run,count_+1,s.dw,s.dh,s.mw,s.mh,s.df,s.mf,s.ds,s.ms,double(s.sx),double(s.sy),
+    s.rw,s.rh,s.ow,s.oh,s.cf,s.of,s.flags,s.mask,jx,jy,dt,exposure,np,fp,fov,ws,sh,s.reset?"true":"false",s.sharpening?"true":"false");
   DWORD written=0;
   if(n>0&&n<int(sizeof(line))&&WriteFile(output_,line,DWORD(n),&written,nullptr)&&written==DWORD(n)){
    ++count_;FlushFileBuffers(output_);
@@ -99,7 +113,13 @@ class SessionReceipt {
       !z.width||!z.height||!m.width||!m.height||z.width>16384||z.height>16384||m.width>16384||m.height>16384||
       !std::isfinite(d.motionVectorScale.x)||!std::isfinite(d.motionVectorScale.y)||
       std::abs(d.motionVectorScale.x)>16384||std::abs(d.motionVectorScale.y)>16384)return false;
-   out={z.width,z.height,m.width,m.height,z.format,m.format,d.depth.state,d.motionVectors.state,d.motionVectorScale.x,d.motionVectorScale.y};
+   if(!d.renderSize.width||!d.renderSize.height||d.renderSize.width>16384||d.renderSize.height>16384||
+      d.upscaleSize.width>16384||d.upscaleSize.height>16384||
+      ((d.upscaleSize.width==0)!=(d.upscaleSize.height==0)))return false;
+   const unsigned mask=(d.exposure.resource?1u:0u)|(d.reactive.resource?2u:0u)|(d.transparencyAndComposition.resource?4u:0u);
+   out={z.width,z.height,m.width,m.height,z.format,m.format,d.depth.state,d.motionVectors.state,d.motionVectorScale.x,d.motionVectorScale.y,
+        d.renderSize.width,d.renderSize.height,d.upscaleSize.width,d.upscaleSize.height,d.color.description.format,d.output.description.format,d.flags,mask,
+        d.jitterOffset.x,d.jitterOffset.y,d.frameTimeDelta,d.preExposure,d.cameraNear,d.cameraFar,d.cameraFovAngleVertical,d.viewSpaceToMetersFactor,d.sharpness,d.reset,d.enableSharpening};
    return true;
   } __except(EXCEPTION_EXECUTE_HANDLER){return false;}
  }
