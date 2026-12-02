@@ -38,7 +38,9 @@ class SessionHostTests(unittest.TestCase):
     def test_invalid_receipt_does_not_leave_marker(self):
         with self.host() as s:
             s.begin(True);(self.root/s.filename).write_bytes(b"invalid\n")
-            with self.assertRaises(ValueError):s.stop()
+            result=s.stop()
+            self.assertEqual(result["stream_status"]["ffx"],"invalid")
+            self.assertEqual(result["ffx"],[])
         self.assertFalse((self.root/MARKER).exists())
     def test_replaced_marker_protected(self):
         with self.host() as s:
@@ -50,5 +52,13 @@ class SessionHostTests(unittest.TestCase):
             p=self.root/s.filename;p.write_bytes(line(row()))
             with self.assertRaises(Conflict):s.begin(True)
             p.unlink();s.begin(True);p.symlink_to(self.root/MARKER)
-            with self.assertRaises(OSError):s.snapshot()
+            self.assertEqual(s.snapshot()["stream_status"]["ffx"],"invalid")
+    def test_bad_semantic_stream_preserves_ffx(self):
+        with self.host() as s:
+            s.begin(True)
+            (self.root/s.filename).write_bytes(line(row()))
+            (self.root/s.semantic_filename).write_bytes(b"broken\n")
+            data=s.stop()
+            self.assertEqual(data["ffx"],[row()])
+            self.assertEqual(data["stream_status"],{"ffx":"reported","semantic":"invalid"})
 if __name__=="__main__":unittest.main()
