@@ -7,13 +7,13 @@ label alone is never authorization to access the GPU.
 """
 import json,re
 from native_dispatch_receipt import canonical as dispatch,summarize as summarize_dispatch
-from semantic_evidence import tags,hist,summarize_tags,req,ROLES,constants
+from semantic_evidence import tags,hist,summarize_tags,req,ROLES,constants,interval
 MAX_BYTES=512*1024
 def empty(run):
     return {"schema":"native-render-evidence-v1","run_id":run,"ffx":[],"semantic":[],"histograms":[]}
 def canonical(d,run):
     req(type(run) is str and re.fullmatch(r"[a-f0-9]{32}",run))
-    req(type(d) is dict and set(d)==(set(empty(run))|({"constants"} if "constants" in d else set())) and d["schema"]=="native-render-evidence-v1" and d["run_id"]==run)
+    req(type(d) is dict and set(d)==(set(empty(run))|{k for k in ("constants","intervals") if k in d}) and d["schema"]=="native-render-evidence-v1" and d["run_id"]==run)
     f=d["ffx"];s=d["semantic"];h=d["histograms"]
     req(type(f) is list and len(f)<=64 and type(s) is list and len(s)<=64 and type(h) is list and len(h)<=64)
     for i,r in enumerate(f,1):
@@ -30,6 +30,13 @@ def canonical(d,run):
         req(type(row) is dict and set(row)=={"offset_ms","sample"})
         t=row["offset_ms"];req(type(t) is int and last<=t<=3600000);last=t
         constants(row["sample"])
+    iv=d.get("intervals",[])
+    req(type(iv) is list and len(iv)<=64)
+    last=-1
+    for row in iv:
+        req(type(row) is dict and set(row)=={"offset_ms","sample"})
+        t=row["offset_ms"];req(type(t) is int and last<t<=3600000);last=t
+        interval(row["sample"])
     last=-1
     for row in h:
         req(type(row) is dict and set(row)=={"offset_ms","sample","semantic_index"})
@@ -44,6 +51,15 @@ def canonical(d,run):
 def summarize(d,run):
     canonical(d,run)
     roles=summarize_tags([r["batch"] for r in d["semantic"]])
+    for row in d.get("intervals",[]):
+        for r in row["sample"]["roles"]:
+            v=roles["roles"].setdefault(ROLES[r["role"]],{"present_samples":0,"removed_samples":0,"dimensions":[],"formats":[],"lifecycles":[]})
+            v["present_samples"]+=r["present_tags"];v["removed_samples"]+=r["removed_tags"]
+            if r["last"] is not None:
+                t=r["last"]
+                for key,value in (("dimensions",t["size"]),("formats",t["format"]),("lifecycles",t["lifecycle"])):
+                    if (key!="dimensions" or value!=[0,0]) and value not in v[key]:v[key].append(value)
+    roles["intervals"]=len(d.get("intervals",[]))
     for row in d["histograms"]:
         p=row["sample"];key=ROLES[p["role"]]
         r=roles["roles"][key]
@@ -51,5 +67,5 @@ def summarize(d,run):
         r["reported_histogram_samples"]=r.get("reported_histogram_samples",0)+1
         r["reported_grid_points"]=r.get("reported_grid_points",0)+p["counters"][0]
     return {"ffx":summarize_dispatch(d["ffx"],run),"semantic":roles,
-            "histogram_count":len(d["histograms"]),"camera_constant_samples":len(d.get("constants",[])),"raw_buffer_captured":False,
+            "histogram_count":len(d["histograms"]),"camera_constant_samples":len(d.get("constants",[]))+sum(r["sample"]["camera_samples"] for r in d.get("intervals",[])),"raw_buffer_captured":False,
             "independent_gpu_execution_verified":False}
