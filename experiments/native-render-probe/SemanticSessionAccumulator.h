@@ -64,8 +64,9 @@ public:
  sl::Result tag(PFun_slSetTagForFrame* original,const sl::FrameToken& frame,
   const sl::ViewportHandle& view,const sl::ResourceTag* tags,uint32_t n,sl::CommandBuffer* cmd) {
   if(!original)return sl::Result::eErrorInvalidParameter;
-  const auto generation=current();Batch b{};
-  if(generation)b=inspect(tags,n,cmd);
+  const auto generation=current();
+  if(!generation)return original(frame,view,tags,n,cmd);
+  Batch b=inspect(tags,n,cmd);
   auto rc=original(frame,view,tags,n,cmd);
   if(rc==sl::Result::eOk&&generation)ingest(generation,b);
   return rc;
@@ -73,8 +74,10 @@ public:
  sl::Result camera(PFun_slSetConstants* original,const sl::Constants& values,
   const sl::FrameToken& frame,const sl::ViewportHandle& view) {
   if(!original)return sl::Result::eErrorInvalidParameter;
-  auto generation=current();CameraConstants c{};
-  bool available=generation&&constants(values,c);
+  auto generation=current();
+  if(!generation)return original(values,frame,view);
+  CameraConstants c{};
+  bool available=constants(values,c);
   auto rc=original(values,frame,view);
   if(available&&rc==sl::Result::eOk)ingest(generation,c);
   return rc;
