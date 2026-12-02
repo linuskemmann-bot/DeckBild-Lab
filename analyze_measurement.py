@@ -41,7 +41,9 @@ def analyze(report):
         complete+=row["status"]=="complete";total+=row["entries_read"]
     segments=game.get("segments",[])
     count=sum(s["sample_count"] for s in segments)
-    frame_ms=sum(s["sample_count"]*s["mean_frametime_ms"] for s in segments if s["sample_count"])/count if count else None
+    valid=[s for s in segments if s["sample_count"] and s["mean_frametime_ms"] is not None and s["mean_frametime_ms"]>0]
+    timing_count=sum(s["sample_count"] for s in valid)
+    frame_ms=sum(s["sample_count"]*s["mean_frametime_ms"] for s in valid)/timing_count if timing_count else None
     hw={}
     for s in segments:
         for name,row in s.get("hardware",{}).items():
@@ -73,7 +75,7 @@ def analyze(report):
     return {"schema":"deckbild-analysis-v1","lab_version":env.get("lab_version"),"routes":routes,
             "resources":{"archives":len(mat.get("archives",[])),"complete_archives":complete,"entries":total,
                          "types":dict(sorted(entries.items())),"naming_hints":dict(sorted(hints.items()))},
-            "performance":{"duration_s":game.get("duration_s"),"frames":count,"mean_frame_ms":round(frame_ms,4) if frame_ms else None,
+            "performance":{"duration_s":game.get("duration_s"),"frames":count,"timed_frames":timing_count,"mean_frame_ms":round(frame_ms,4) if frame_ms else None,
                            "fps":round(1000/frame_ms,3) if frame_ms else None,
                            "arithmetic_margin_45fps_ms":round(1000/45-frame_ms,4) if frame_ms else None,
                            "hardware_means":averages,"vram_occupancy_pct":ratio("vram_used_mib","vram_total_mib"),
