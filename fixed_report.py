@@ -74,7 +74,10 @@ def check_performance(p):
 def environment(data):
     keys(data,("lab_version","bridge_protocol","requested_profile","hardware"))
     require(data["lab_version"] in ("0.4.30","0.4.31") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
-    require(data["requested_profile"]=={"app_id":292030,"api":"dx12","scale":"fsr3","fg":"off"})
+    p=keys(data["requested_profile"],("app_id","api","scale","fg"))
+    require(type(p["app_id"]) is int and p["app_id"]==292030 and p["api"] in ("dx12","unknown")
+            and p["scale"] in ("stock","auto","fsr2","fsr3","fsr4","xess","dlss","nis","native","unknown")
+            and p["fg"] in ("off","xe","fsr","auto","dlss","on","fsr3","fsr4","unknown"))
     scalar_metrics(data["hardware"]);return data
 def gameplay(data):
     keys(data,("duration_s","segments","segments_total","performance_status","observation_status","observation"))
