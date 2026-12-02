@@ -150,6 +150,12 @@ def render_inputs(data):
                 item={"width":size[0],"height":size[1],"format_id":fmt}
                 if role=="motion":item["motion_scale"]=row["motion_scale"]
                 if item not in descriptors and len(descriptors)<16:descriptors.append(item)
+        for row in (data.get("native_render_evidence") or {}).get("ffx",[]):
+            size=row[role+"_size"];fmt=row[role+"_format"]
+            if all(size) and fmt:
+                item={"width":size[0],"height":size[1],"format_id":fmt}
+                if role=="motion":item["motion_scale"]=row["motion_scale"]
+                if item not in descriptors and len(descriptors)<16:descriptors.append(item)
         result[role]={"status":"producer_reported_statistics" if values else "dispatch_metadata" if descriptors else "candidate_only" if candidates else "unavailable",
                       "dispatch_descriptors":descriptors,"candidate_samples":candidates,
                       "statistic":metric,"statistic_samples":len(values),
@@ -159,7 +165,7 @@ def render_inputs(data):
     return result
 def gameplay(data):
     fields=("duration_s","segments","segments_total","performance_status","observation_status","observation")
-    keys(data,(*fields,*(k for k in ("render_inputs","native_render_evidence") if k in data)))
+    keys(data,(*fields,*(k for k in ("render_inputs","native_render_evidence","native_evidence_status") if k in data)))
     integer(data["duration_s"],0,3600);integer(data["segments_total"],0,100)
     require(type(data["segments"]) is list and len(data["segments"])<=20 and len(data["segments"])<=data["segments_total"])
     for p in data["segments"]:check_performance(p)
@@ -172,6 +178,12 @@ def gameplay(data):
         from native_render_evidence import canonical as canonical_native
         evidence=data["native_render_evidence"];require(type(evidence) is dict)
         canonical_native(evidence,evidence.get("run_id"))
+    if "native_evidence_status" in data:
+        status=data["native_evidence_status"]
+        require(status in ("reported","empty","not_advertised","host_unavailable","timeout","invalid_receipt","not_finalized"))
+        require((status in ("reported","empty"))==("native_render_evidence" in data))
+        if status in ("reported","empty"):
+            require((status=="reported")==any(bool(data["native_render_evidence"].get(k)) for k in ("ffx","semantic","constants","histograms")))
     return data
 def canonical(report):
     keys(report,("schema","run_id","started_unix","finished_unix","stages","runtime_approved","execution","summary"))
