@@ -40,7 +40,7 @@ class NativeABI(unittest.TestCase):
         (self.p/LOADER).symlink_to(self.p/"witcher3.exe")
         self.assertEqual(preflight(self.p),{"loader_import":"unknown","loader_exports":"unknown","dispatch_verified":False})
     def test_bounded_overlapping_sections(self):
-        d=fixture("direct");struct.pack_into("<I",d,0x98+240+12,0)
+        d=fixture("direct");struct.pack_into("<I",d,0x98+240+12,0);struct.pack_into("<I",d,0x98+112+8,0x100)
         (self.p/"witcher3.exe").write_bytes(d)
         with self.assertRaises(InvalidPE):inspect_file(self.p/"witcher3.exe",lambda p:p.imported_libraries())
 if __name__=="__main__":unittest.main()
