@@ -7,13 +7,13 @@ label alone is never authorization to access the GPU.
 """
 import json,re
 from native_dispatch_receipt import canonical as dispatch,summarize as summarize_dispatch
-from semantic_evidence import tags,hist,summarize_tags,req,ROLES
+from semantic_evidence import tags,hist,summarize_tags,req,ROLES,constants
 MAX_BYTES=512*1024
 def empty(run):
     return {"schema":"native-render-evidence-v1","run_id":run,"ffx":[],"semantic":[],"histograms":[]}
 def canonical(d,run):
     req(type(run) is str and re.fullmatch(r"[a-f0-9]{32}",run))
-    req(type(d) is dict and set(d)==set(empty(run)) and d["schema"]=="native-render-evidence-v1" and d["run_id"]==run)
+    req(type(d) is dict and set(d)==(set(empty(run))|({"constants"} if "constants" in d else set())) and d["schema"]=="native-render-evidence-v1" and d["run_id"]==run)
     f=d["ffx"];s=d["semantic"];h=d["histograms"]
     req(type(f) is list and len(f)<=64 and type(s) is list and len(s)<=64 and type(h) is list and len(h)<=64)
     for i,r in enumerate(f,1):
@@ -23,6 +23,13 @@ def canonical(d,run):
         req(type(row) is dict and set(row)=={"offset_ms","batch"})
         t=row["offset_ms"];req(type(t) is int and last<=t<=3600000);last=t
         tags(row["batch"])
+    c=d.get("constants",[])
+    req(type(c) is list and len(c)<=64)
+    last=-1
+    for row in c:
+        req(type(row) is dict and set(row)=={"offset_ms","sample"})
+        t=row["offset_ms"];req(type(t) is int and last<=t<=3600000);last=t
+        constants(row["sample"])
     last=-1
     for row in h:
         req(type(row) is dict and set(row)=={"offset_ms","sample","semantic_index"})
@@ -44,5 +51,5 @@ def summarize(d,run):
         r["reported_histogram_samples"]=r.get("reported_histogram_samples",0)+1
         r["reported_grid_points"]=r.get("reported_grid_points",0)+p["counters"][0]
     return {"ffx":summarize_dispatch(d["ffx"],run),"semantic":roles,
-            "histogram_count":len(d["histograms"]),"raw_buffer_captured":False,
+            "histogram_count":len(d["histograms"]),"camera_constant_samples":len(d.get("constants",[])),"raw_buffer_captured":False,
             "independent_gpu_execution_verified":False}
