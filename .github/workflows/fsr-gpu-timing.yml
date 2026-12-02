@@ -9,7 +9,7 @@ permissions:
   actions: read
 concurrency:
   group: lab-fsr-gpu-timing
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   probe:
     runs-on: windows-2022
@@ -83,6 +83,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python fsr_gpu_timing.py 'smoke base/DeckBild Lab/fsr-preflight.exe' probe/direct-fsr.exe patched ffx-sdk/Kits/FidelityFX/signedbin timed-800p 640 400
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fsr_gpu_timing.py 'smoke base/DeckBild Lab/fsr-preflight.exe' probe/direct-fsr.exe patched ffx-sdk/Kits/FidelityFX/signedbin timed-glasses 560 540
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fsr_gpu_timing.py 'smoke base/DeckBild Lab/fsr-preflight.exe' probe/direct-fsr.exe patched ffx-sdk/Kits/FidelityFX/signedbin timed-900p 800 450
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from pathlib import Path; modes={'bypass':'bypass','same-on':'queued-upscale'}; names=[f'{m}-{i}-{s}.f32' for m,s in modes.items() for i in range(6)]; assert all((Path('original')/n).read_bytes()==(Path('timed-small')/n).read_bytes() for n in names); print('PASS: timestamp and cached PSO instrumentation preserves 12/12 baseline frames bit-exactly')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $h=(Get-FileHash probe/direct-fsr.exe -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -95,6 +99,8 @@ jobs:
             probe/direct-fsr.sha256
             timed-small/timing-report.json
             timed-800p/timing-report.json
+            timed-glasses/timing-report.json
+            timed-900p/timing-report.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
@@ -103,4 +109,6 @@ jobs:
           path: |
             timed-small/*.txt
             timed-800p/*.txt
+            timed-glasses/*.txt
+            timed-900p/*.txt
           if-no-files-found: warn
