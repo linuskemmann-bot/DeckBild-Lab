@@ -11,6 +11,8 @@ MODULES={
     "ffx_fsr2_api_dx12_x64.dll":"fsr2_dx12",
     "ffx_fsr2_api_vk_x64.dll":"fsr2_vk",
     "amd_fidelityfx_dx12.dll":"ffx_dx12",
+    "amd_fidelityfx_loader_dx12.dll":"ffx_loader_dx12",
+    "amd_fidelityfx_loader_vk.dll":"ffx_loader_vk",
     "amd_fidelityfx_vk.dll":"ffx_vk",
     "amd_fidelityfx_upscaler_dx12.dll":"ffx_upscaler_dx12",
     "amd_fidelityfx_upscaler_vk.dll":"ffx_upscaler_vk",
@@ -36,6 +38,13 @@ def parse_maps(raw,folders):
         if path.parent==folder and path.name.lower() in MODULES:
             modules.add(MODULES[path.name.lower()])
     return {"state":"mapped_game","api":mode.lower(),"modules":sorted(modules)}
+def process_candidate(comm,cmdline):
+    # Proton/Wine may rename the process or its main thread; never rely solely on comm.
+    if comm.strip().lower()==b"witcher3.exe":return True
+    for part in cmdline.split(b"\0"):
+        name=part.replace(b"\\",b"/").rsplit(b"/",1)[-1].lower()
+        if name==b"witcher3.exe":return True
+    return False
 def probe(home,proc=Path("/proc"),uid=None):
     uid=os.geteuid() if uid is None else uid
     fallback={"state":"unavailable","api":"unknown","modules":[]}
@@ -49,8 +58,9 @@ def probe(home,proc=Path("/proc"),uid=None):
             if not p.name.isdigit():continue
             try:
                 if p.stat().st_uid!=uid:continue
-                with (p/"comm").open("rb") as f:
-                    if f.read(64).strip().lower()!=b"witcher3.exe":continue
+                with (p/"comm").open("rb") as f:comm=f.read(64)
+                with (p/"cmdline").open("rb") as f:cmdline=f.read(32769)
+                if len(cmdline)>32768 or not process_candidate(comm,cmdline):continue
                 with (p/"maps").open("rb") as f:raw=f.read(MAX_MAP+1)
                 result=parse_maps(raw,folders)
                 if result:found.append(result)
