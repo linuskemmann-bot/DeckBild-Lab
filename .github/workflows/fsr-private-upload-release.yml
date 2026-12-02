@@ -1,0 +1,109 @@
+name: Lab 0.4.22 private FSR report sync
+on:
+  push:
+    branches: [experimental/fsr-private-upload]
+    paths: ['.github/workflows/fsr-private-upload-release.yml','fsr_report.py','benchmark_upload.py','fsr_benchmark_child.py','hardware_benchmark.py','main.py','src/index.tsx','test_fsr_upload.py','test_fsr_benchmark.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-fsr-private-upload-0422
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test existing and FSR backend
+        run: |
+          python -m py_compile fsr_report.py benchmark_upload.py fsr_benchmark_child.py hardware_benchmark.py main.py
+          python -m unittest -v test_fsr_upload test_fsr_benchmark test_worker_lifecycle test_realism_evidence test_benchmark_upload test_hardware_benchmark test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup test_architecture_quick
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build native Gaming Mode UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+          node --check dist/index.js
+      - name: Restore verified 0.4.21 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.4.21 --repo "$GITHUB_REPOSITORY" --pattern DeckBild-Lab-0.4.21.zip
+          echo '1fb643e282dcdacbbcf888cb224377fdb29d2debd83f8e3025ceb10cadb70082  DeckBild-Lab-0.4.21.zip' | sha256sum -c
+      - name: Assemble minimal updater-compatible package
+        run: |
+          python - <<'PY'
+          import json,os,stat,zipfile
+          from pathlib import Path
+          from fsr_benchmark_child import stage
+          target=Path('release');target.mkdir()
+          prefix='DeckBild Lab/'
+          replacements={prefix+n:Path(n).read_bytes() for n in ('main.py','hardware_benchmark.py','benchmark_upload.py','fsr_benchmark_child.py','package.json','dist/index.js')}
+          replacements[prefix+'COMMIT.txt']=(os.environ['GITHUB_SHA']+'\n').encode()
+          additions={prefix+'fsr_report.py':Path('fsr_report.py').read_bytes()}
+          with zipfile.ZipFile('DeckBild-Lab-0.4.21.zip') as a,zipfile.ZipFile(target/'DeckBild-Lab-0.4.22.zip','w',zipfile.ZIP_DEFLATED) as b:
+              assert a.testzip() is None and len(set(a.namelist()))==len(a.namelist())
+              assert set(replacements)<=set(a.namelist()) and not set(additions)&set(a.namelist())
+              assert all(n.startswith(prefix) for n in a.namelist())
+              for i in a.infolist():
+                  assert '..' not in Path(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16)
+                  b.writestr(i,replacements.get(i.filename,a.read(i)))
+              for n,d in additions.items():
+                  i=zipfile.ZipInfo(n);i.create_system=3;i.external_attr=0o100644<<16;i.compress_type=zipfile.ZIP_DEFLATED;b.writestr(i,d)
+          with zipfile.ZipFile('DeckBild-Lab-0.4.21.zip') as a,zipfile.ZipFile(target/'DeckBild-Lab-0.4.22.zip') as b:
+              assert b.testzip() is None and set(b.namelist())==set(a.namelist())|set(additions)
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n not in replacements)
+              p=json.loads(b.read(prefix+'package.json'));assert p['version']=='0.4.22' and p['repository']['url']=='https://github.com/linuskemmann-bot/DeckBild-Lab'
+              assert json.loads(b.read(prefix+'plugin.json'))['name']=='DeckBild Lab'
+              assert b'FSR-GitHub-Upload' in b.read(prefix+'dist/index.js')
+              assert prefix+'realism-benchmark/factorial-bench' in b.namelist()
+              b.extractall('verified-install')
+          stage(Path('verified-install/DeckBild Lab/fsr-benchmark').resolve(),Path('verified-payload'))
+          print('existing FSR and Vulkan payloads and game adapter unchanged')
+          PY
+          python -m compileall -q 'verified-install/DeckBild Lab'
+          node --check 'verified-install/DeckBild Lab/dist/index.js'
+          cd release
+          sha256sum DeckBild-Lab-0.4.22.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.22-FSR-Private-Upload
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/experimental/fsr-private-upload'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Lab-0.4.22-FSR-Private-Upload
+          path: release
+      - name: Publish only tested immutable regular update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.4.21
+          if gh release view v0.4.22 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.4.22 DeckBild-Lab-0.4.22.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild Lab 0.4.22 – Automatische private FSR-Berichte" --notes "FSR-Hardwaretest überträgt erfolgreiche und fehlgeschlagene technische Testberichte automatisch über die bereits konfigurierte private GitHub-Verbindung. Dauerhafte Warteschlange und Wiederholungsversuche, sichtbarer Uploadstatus. Keine Rohlogs, Pfade, Zugangsdaten oder Bilddaten. Bei deaktivierter Verbindung bleiben Berichte lokal ausstehend. Bestehende Tests und Spielkonfiguration unverändert. Kein aktiver Realism-Spieleffekt; praktische SteamOS/Proton-Abnahme steht aus."
