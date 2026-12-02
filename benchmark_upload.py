@@ -51,13 +51,16 @@ def canonical(report):
 def encode(report):
     return json.dumps(canonical(report),sort_keys=True,allow_nan=False,separators=(",",":")).encode()
 class BenchmarkOutbox:
+    encode=staticmethod(encode)
+    folder='realism-hardware'
+    message='DeckBild Lab synthetic Realism hardware benchmark'
     def __init__(self,path):
         self.path=Path(path);self.error=None
     def _dir(self):
         self.path.mkdir(mode=0o700,parents=True,exist_ok=True)
         if self.path.is_symlink() or self.path.stat().st_mode&0o077:raise ValueError("unsafe outbox")
     def enqueue(self,report):
-        raw=encode(report)
+        raw=self.encode(report)
         if len(raw)>65536:raise ValueError("report too large")
         self._dir();key=hashlib.sha256(raw).hexdigest()
         if (self.path/(key+".sent")).exists():return key
@@ -79,15 +82,23 @@ class BenchmarkOutbox:
         p=items[0]
         if p.stat().st_size>65536:raise ValueError("report too large")
         raw=p.read_bytes()
-        if encode(json.loads(raw))!=raw or hashlib.sha256(raw).hexdigest()!=p.stem:raise ValueError("invalid queued report")
+        if self.encode(json.loads(raw))!=raw or hashlib.sha256(raw).hexdigest()!=p.stem:raise ValueError("invalid queued report")
         branch=sync.verify_private(cfg)
-        suffix="/contents/deckbild-lab/realism-hardware/"+p.stem+".json"
+        suffix="/contents/deckbild-lab/"+self.folder+"/"+p.stem+".json"
         try:
             existing=sync.request(cfg,"GET",suffix+"?ref="+urllib.parse.quote(branch,safe=""))
             if existing.get("type")!="file" or base64.b64decode(existing.get("content",""))!=raw:raise ValueError("existing report conflict")
         except urllib.error.HTTPError as e:
             if e.code!=404:raise
-            result=sync.request(cfg,"PUT",suffix,{"message":"DeckBild Lab synthetic Realism hardware benchmark","content":base64.b64encode(raw).decode(),"branch":branch})
+            result=sync.request(cfg,"PUT",suffix,{"message":self.message,"content":base64.b64encode(raw).decode(),"branch":branch})
             if not isinstance(result.get("content"),dict) or result["content"].get("path")!=suffix.removeprefix("/contents/"):raise ValueError("upload not confirmed")
         os.replace(p,p.with_suffix(".sent"));self.error=None
         return True
+
+class FSROutbox(BenchmarkOutbox):
+    folder='fsr-hardware'
+    message='DeckBild Lab synthetic FSR compatibility receipt'
+    @staticmethod
+    def encode(report):
+        from fsr_report import canonical as canonical_fsr
+        return json.dumps(canonical_fsr(report),sort_keys=True,allow_nan=False,separators=(',',':')).encode()
