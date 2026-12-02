@@ -71,6 +71,24 @@ jobs:
           Remove-Item Env:DECKBILD_NATIVE_FIXTURE_RECEIPT
           python -c "from pathlib import Path; import json; rows=[json.loads(s) for s in Path('forwarder-receipt.jsonl').read_text().splitlines()]; assert len(rows)==4, rows; assert all(r['source']=='synthetic_warp' and r['depth_size']==r['motion_size']==[96,64] and r['motion_scale']==[1,1] and r['provider_rc']==0 for r in rows); assert all(Path('direct-'+v+'.bin').read_bytes()==Path('forwarded-'+v+'.bin').read_bytes() for v in ('2.3.4','3.1.6')); print('PASS: five-export forwarding, four successful runtime dispatch receipts and two bit-identical original-provider outputs')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise session-gated asynchronous forwarding metadata
+        shell: pwsh
+        run: |
+          $vcvars = Join-Path $env:ProgramFiles 'Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c "call ""$vcvars"" && cl /nologo /std:c++17 /EHsc /O2 /MT /LD /DDECKBILD_NATIVE_SESSION_LOG /Iffx-sdk\Kits\FidelityFX\upscalers\include experiments\native-render-probe\NativeForwarder.cpp /link /OUT:NativeSessionForwarder.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item NativeSessionForwarder.dll native-forwarder/amd_fidelityfx_loader_dx12.dll -Force
+          $run = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+          [IO.File]::WriteAllText((Join-Path $PWD 'native-forwarder/.deckbild-native-session'), $run + [char]10, [Text.Encoding]::ASCII)
+          $env:DECKBILD_SESSION_FIXTURE = '1'
+          $shader = (Resolve-Path experiments/native-render-probe/BufferStatistics.hlsl).Path
+          $proxy = (Resolve-Path native-forwarder/amd_fidelityfx_loader_dx12.dll).Path
+          ./provider-fixture.exe $shader $proxy session
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item native-forwarder/.deckbild-native-session
+          Remove-Item Env:DECKBILD_SESSION_FIXTURE
+          python -c "from pathlib import Path; from native_dispatch_receipt import parse; p=Path('native-forwarder/.deckbild-native-'+'b'*32+'.jsonl'); rows=parse(p.read_bytes(),'b'*32); assert len(rows)==3, rows; assert all(r['depth_size']==r['motion_size']==[96,64] for r in rows); assert all(Path('direct-'+v+'.bin').read_bytes()==Path('session-'+v+'.bin').read_bytes() for v in ('2.3.4','3.1.6')); print('PASS: asynchronous session-gated dispatch records and identical provider output')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate actual GPU-generated receipt in Lab protocol
         shell: pwsh
         run: |
@@ -104,7 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           export PYTHONPATH="$PWD"
-          python3 -m unittest -v test_native_abi test_native_loader_transaction
+          python3 -m unittest -v test_native_abi test_native_loader_transaction test_native_dispatch_receipt
           python3 - <<'PY'
           from native_abi import inspect_file,EXPORTS,LOADER
           from pathlib import Path
