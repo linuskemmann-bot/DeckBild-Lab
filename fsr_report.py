@@ -44,6 +44,9 @@ def canonical(r):
             if type(x) not in (int,float) or not math.isfinite(x) or not 0<=x<=2e-5:raise ValueError("parity")
             row[k]=x
         clean.append(row)
+    if "timing" in r:
+        from fsr_timing_report import canonical_timing
+        out["timing"]=canonical_timing(r["timing"])
     return dict(out,physical_device_reported=True,adapter=list(a),frames=24,parity=clean,changed_pixels=list(changes))
 def identity():
     return dict(test_id=uuid.uuid4().hex,started_utc=datetime.now(timezone.utc).isoformat())
