@@ -6,8 +6,8 @@ SDK_PIN="7539ae8b6568ad29ed78a753404351daf3b5cca7"
 DLLS={"amd_fidelityfx_loader_dx12.dll":"e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb",
       "amd_fidelityfx_upscaler_dx12.dll":"aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"}
 ORDER=("hello","d3d12","sdk_download","fsr")
-NUMERIC={"factory_hr","device_hr","loader_error","query_rc"}
-BOOL={"entered","hello","dxgi_loaded","d3d12_loaded","d3d12","sdk_loaded","fsr316"}
+NUMERIC={"factory_hr","factory2_hr","default_device_hr","device_hr","loader_error","query_rc","vk_instance_rc","vk_enum_rc","vk_devices","vk_device"}
+BOOL={"entered","hello","dxgi_loaded","d3d12_loaded","d3d12","sdk_loaded","fsr316","vk_loaded","vk_amd"}
 def canonical_preflight(rows):
     if not isinstance(rows,list) or not 1<=len(rows)<=len(ORDER):raise ValueError("preflight length")
     clean=[]
