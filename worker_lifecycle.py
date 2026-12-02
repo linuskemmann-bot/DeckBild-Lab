@@ -8,6 +8,10 @@ def _signal_group(pid,sig):
     try:os.killpg(pid,sig)
     except ProcessLookupError:pass
 
+def request_worker_stop(p):
+    """Ask the owned group to finish; caller keeps draining stdout."""
+    if p is not None and p.returncode is None:_signal_group(p.pid,signal.SIGTERM)
+
 async def stop_worker(p):
     if p is None:return
     # The worker is always launched with start_new_session=True. Its children
