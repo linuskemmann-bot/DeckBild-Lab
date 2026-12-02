@@ -183,7 +183,7 @@ def gameplay(data):
         require(status in ("reported","empty","not_advertised","host_unavailable","timeout","invalid_receipt","not_finalized"))
         require((status in ("reported","empty"))==("native_render_evidence" in data))
         if status in ("reported","empty"):
-            require((status=="reported")==any(bool(data["native_render_evidence"].get(k)) for k in ("ffx","semantic","constants","histograms")))
+            require((status=="reported")==any(bool(data["native_render_evidence"].get(k)) for k in ("ffx","semantic","constants","histograms","intervals")))
     return data
 def canonical(report):
     keys(report,("schema","run_id","started_unix","finished_unix","stages","runtime_approved","execution","summary"))
