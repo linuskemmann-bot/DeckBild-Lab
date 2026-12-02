@@ -49,6 +49,9 @@ def atomic(path,data):
     try:
         with os.fdopen(fd,"w") as f:json.dump(data,f,allow_nan=False,separators=(",",":"));f.flush();os.fsync(f.fileno())
         os.replace(name,path)
+        dfd=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:os.fsync(dfd)
+        finally:os.close(dfd)
     finally:Path(name).unlink(missing_ok=True)
 
 class FixedMeasurement:
@@ -108,6 +111,36 @@ class FixedMeasurement:
                 self.cleanup_error=self.cleanup_reason(e);return {"error":self.cleanup_error}
             except (OSError,asyncio.TimeoutError) as e:
                 self.cleanup_error=self.cleanup_reason(e);return {"error":self.cleanup_error}
+    def checkpoint_path(self,run):
+        if type(run) is not str or not re.fullmatch(r"[a-f0-9]{32}",run):raise ValueError("invalid run")
+        base=self.settings/"fixed-sessions"
+        base.mkdir(mode=0o700,exist_ok=True)
+        st=base.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.geteuid() or st.st_mode&0o077:raise ValueError("unsafe checkpoints")
+        root=base/run
+        if root.exists() or root.is_symlink():
+            st=root.lstat()
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.geteuid() or st.st_mode&0o077:raise ValueError("unsafe checkpoints")
+        return root
+    def recovered_gameplay(self):
+        # A reboot or worker failure may interrupt the live controller. Recover only
+        # validated, private checkpoints belonging to this run; never invent FSR data.
+        from observation_sync import read_private
+        try:root=self.checkpoint_path(self.report["run_id"])
+        except (OSError,ValueError,TypeError):return None
+        if not root.is_dir():return None
+        segments=[]
+        for path in sorted(root.glob("*.json"))[:100]:
+            if not re.fullmatch(r"[a-f0-9]{32}",path.stem):continue
+            try:
+                raw=json.loads(read_private(path,65536))
+                if raw.get("app_id")==292030 and raw.get("session_id")==path.stem:segments.append(performance(raw))
+            except (OSError,ValueError,TypeError,KeyError):continue
+        if not segments:return None
+        total=len(segments);retained=segments if total<=20 else segments[:10]+segments[-10:]
+        return {"duration_s":min(3600,sum(s["duration_s"] for s in segments)),"segments":retained,"segments_total":total,
+                "performance_status":"partial" if any(s["sample_count"] for s in retained) else "missing",
+                "observation_status":"missing","observation":None}
     async def recover(self):
         try:
             from observation_sync import read_private
@@ -231,7 +264,7 @@ class FixedMeasurement:
         except (ValueError,OSError,asyncio.TimeoutError) as e:
             # Standalone performance remains available without the optional FSR observer.
             observation_error=observer_reason(e)
-        root=self.runtime/"fixed-sessions"/run;root.mkdir(mode=0o700,parents=True,exist_ok=False)
+        root=self.checkpoint_path(run);root.mkdir(mode=0o700,exist_ok=False)
         self.store=Store(root)
         # Unique absent capture preference in the dedicated run directory.
         self.process=None
@@ -299,6 +332,9 @@ class FixedMeasurement:
         finally:await self.finish(reason)
     async def finish(self,reason):
         if not self.report:return
+        if self.report["stages"]["gameplay"]["status"] not in TERMINAL:
+            data=self.recovered_gameplay()
+            if data is not None:self.report["stages"]["gameplay"]={"status":"partial","reason":"interrupted","data":data}
         for row in self.report["stages"].values():
             if row["status"] not in TERMINAL:row.update(status="cancelled" if reason in ("cancelled","interrupted") else "blocked",reason=reason,data=None)
         if not self.report["finished_unix"]:
