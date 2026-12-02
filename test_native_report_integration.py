@@ -28,6 +28,9 @@ class NativeIntegration(unittest.IsolatedAsyncioTestCase):
                 if op=="native_snapshot":
                     actual="f"*32 if mode=="foreign" else run
                     data=empty(actual);data["ffx"]=[{**row(),"run_id":actual}];data["semantic"]=[{"offset_ms":10,"batch":batch()}]
+                    if mode=="interval":
+                        from test_semantic_session_receipt import sample
+                        data=empty(run);data["intervals"]=[{"offset_ms":5000,"sample":sample()}]
                     return {"evidence":data}
                 if op=="release":return {"phase":"released"}
                 raise AssertionError(op)
@@ -51,6 +54,15 @@ class NativeIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(d["native_render_evidence"]["run_id"],report["run_id"])
         a=analyze(report)
         self.assertEqual(a["inputs"]["normals"]["status"],"tag_metadata")
+        self.assertFalse(a["gpu_execution_verified"])
+    async def test_interval_only_reaches_same_outbox(self):
+        report,ops=await self.run_case("interval")
+        d=report["stages"]["gameplay"]["data"]
+        self.assertEqual(d["native_evidence_status"],"reported")
+        self.assertEqual(d["render_inputs"]["depth"]["status"],"unavailable")
+        a=analyze(report)
+        self.assertEqual(a["inputs"]["albedo"]["status"],"tag_metadata")
+        self.assertEqual(a["native_evidence_summary"]["semantic"]["intervals"],1)
         self.assertFalse(a["gpu_execution_verified"])
     async def test_legacy_and_foreign_host_keep_frames(self):
         for mode,expected in (("legacy","not_advertised"),("foreign","invalid_receipt")):
