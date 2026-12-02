@@ -14,12 +14,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
       - name: Build and execute isolated depth-motion compute fixture
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /W4 experiments\native-render-probe\WarpFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:probe-fixture.exe
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /Iffx-sdk\Kits\FidelityFX\upscalers\include experiments\native-render-probe\WarpFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:probe-fixture.exe
           if errorlevel 1 exit /b 1
           probe-fixture.exe experiments\native-render-probe\BufferStatistics.hlsl
           if errorlevel 1 exit /b 1
