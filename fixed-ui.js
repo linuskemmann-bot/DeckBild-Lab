@@ -122,6 +122,7 @@ function Content() {
       ]}),
       SP_JSX.jsxs(DFL.PanelSection,{title:"Messprotokoll",children:[
         ...[["environment","Umgebung und Hardware"],["hardware","Fester Hardwaretest"],["fsr","Fester FSR-Test"],["gameplay","Spieldiagnose und Performance"]].map(([key,label])=>metric(label,states[f?.stages?.[key]?.status]??"Ausstehend")),
+        ...[["depth","Tiefendaten"],["motion","Bewegungsdaten"]].map(([key,label])=>metric(label,({producer_reported_statistics:"Adapter-Messstatistik",dispatch_metadata:"FSR-Puffer-Metadaten",candidate_only:"Nur Puffer-Kandidat",unavailable:"Nicht verfügbar"})[f?.render_inputs?.[key]]??"Noch nicht ausgewertet")),
         metric("Bericht",f?.delivery==="uploaded"?"Privat übertragen · bestätigt":f?.delivery==="pending"?"Lokal gespeichert · Übertragung ausstehend":"Noch kein Bericht"),
         metric("Offen / bestätigt",String(f?.pending??"–")+" / "+String(f?.uploaded??"–")),
         info("Jede Messung verwendet dieselben vier Messbereiche. Fehlende Daten bleiben im Bericht gekennzeichnet. Automatische private Übertragung, keine Zwischenablage.")
