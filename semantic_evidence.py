@@ -73,6 +73,27 @@ def constants(p,source="native_streamline"):
     f=p["flags"];req(type(f) is list and len(f)==7)
     for x in f:uint(x,2)
     return p
+def interval(p,source="native_streamline"):
+    req(source in ("native_streamline","synthetic_sdk_fixture"))
+    req(type(p) is dict and set(p)=={"schema","source","successful_calls","rejected_tags","contention_drops","camera_samples","camera","roles"} and p["schema"]=="semantic-tag-interval-v1" and p["source"]==source)
+    calls=uint(p["successful_calls"],2**32-1);uint(p["rejected_tags"],2**32-1)
+    req(p["contention_drops"] is None) # not counted, never falsely claim zero
+    n=uint(p["camera_samples"],2**32-1)
+    req(bool(n)==(p["camera"] is not None))
+    if n:constants(p["camera"],source)
+    rows=p["roles"];req(type(rows) is list and len(rows)<=len(ROLES))
+    previous=-1;total=0
+    for r in rows:
+        req(type(r) is dict and set(r)=={"role","present_tags","removed_tags","last"})
+        role=uint(r["role"],len(ROLES)-1);req(role>previous);previous=role
+        a=uint(r["present_tags"],2**32-1);b=uint(r["removed_tags"],2**32-1);req(a+b>0)
+        total+=a+b
+        req(bool(a)==(r["last"] is not None))
+        if a:
+            tags({"schema":"semantic-tag-batch-v1","source":source,"command_buffer_present":False,"rejected":0,"rows":[r["last"]]},source)
+            req(r["last"]["role"]==role and r["last"]["present"])
+    req(total<=calls*128)
+    return p
 def read_fixture(log,kind):
     req(type(log) is str and len(log)<=256*1024)
     if kind=="tags":
@@ -81,5 +102,7 @@ def read_fixture(log,kind):
         prefix="SEMANTIC_GPU ";fn=lambda v:hist(v,"synthetic_warp")
     elif kind=="constants":
         prefix="SEMANTIC_CONSTANTS ";fn=lambda v:constants(v,"synthetic_sdk_fixture")
+    elif kind=="interval":
+        prefix="SEMANTIC_INTERVAL ";fn=lambda v:interval(v,"synthetic_sdk_fixture")
     else:raise ValueError("unknown fixture")
     return [fn(json.loads(line[len(prefix):])) for line in log.splitlines() if line.startswith(prefix)]
