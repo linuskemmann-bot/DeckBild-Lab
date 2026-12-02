@@ -1,0 +1,109 @@
+// Real official FSR provider on synthetic owned resources (WARP). No game hook.
+#define wmain synthetic_fixture_main
+#include "WarpFixture.cpp"
+#undef wmain
+#include <iostream>
+#include <string>
+#include <filesystem>
+#include <ffx_api_loader.h>
+#include <dx12/ffx_api_dx12.h>
+#include "PrivateSnapshot.h"
+static void req(bool v,const char* s){if(!v)throw std::runtime_error(s);}
+#include "runway-fsr-provider.h"
+using deckbild::native_probe::Snapshot;
+using deckbild::native_probe::CopyLease;
+struct QueueWork {
+ ComPtr<ID3D12CommandQueue> q;
+ ComPtr<ID3D12CommandAllocator> a;
+ ComPtr<ID3D12GraphicsCommandList> l;
+ ComPtr<ID3D12Fence> fence;
+ UINT64 submitted=0;
+ explicit QueueWork(ID3D12Device* d){
+  D3D12_COMMAND_QUEUE_DESC qd{};qd.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
+  check(d->CreateCommandQueue(&qd,IID_PPV_ARGS(&q)));
+  check(d->CreateCommandAllocator(qd.Type,IID_PPV_ARGS(&a)));
+  check(d->CreateCommandList(0,qd.Type,a.Get(),nullptr,IID_PPV_ARGS(&l)));
+  check(d->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));
+ }
+ void finish(){
+  check(l->Close());ID3D12CommandList* lists[]={l.Get()};q->ExecuteCommandLists(1,lists);check(q->Signal(fence.Get(),++submitted));
+  HANDLE e=CreateEventW(nullptr,FALSE,FALSE,nullptr);require(e!=nullptr);
+  auto hr=fence->SetEventOnCompletion(submitted,e);DWORD wait=FAILED(hr)?WAIT_FAILED:WaitForSingleObject(e,30000);
+  CloseHandle(e);check(hr);require(wait==WAIT_OBJECT_0&&fence->GetCompletedValue()==submitted);
+ }
+};
+struct CaptureContext {Snapshot* snapshot;CopyLease lease;bool ok=false;};
+static void capture(const deckbild::native_probe::DispatchInputs& in,void* opaque) noexcept {
+ auto& c=*static_cast<CaptureContext*>(opaque);c.ok=c.snapshot->capture(in,c.lease);
+}
+static std::array<UINT,35> reduceSnapshot(ID3D12Device* d,Probe& probe,Snapshot& s){
+ require(s.retired);QueueWork work(d);
+ constexpr UINT bytes=35*sizeof(UINT);
+ auto zero=allocate(d,buffer(bytes),D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+ auto out=allocate(d,buffer(bytes,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+ auto rb=allocate(d,buffer(bytes),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+ void* p=nullptr;D3D12_RANGE empty{0,0};check(zero->Map(0,&empty,&p));std::memset(p,0,bytes);zero->Unmap(0,nullptr);
+ work.l->CopyBufferRegion(out.Get(),0,zero.Get(),0,bytes);
+ transition(work.l.Get(),out.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+ auto dd=s.depth->GetDesc(),md=s.motion->GetDesc();Config c{UINT(dd.Width),dd.Height,UINT(md.Width),md.Height,64,64,1,1};
+ auto descriptors=probe.record(d,work.l.Get(),s.depth.Get(),s.motion.Get(),out.Get(),c);
+ transition(work.l.Get(),out.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+ work.l->CopyBufferRegion(rb.Get(),0,out.Get(),0,bytes);work.finish();
+ std::array<UINT,35> values{};D3D12_RANGE range{0,bytes};check(rb->Map(0,&range,&p));std::memcpy(values.data(),p,bytes);rb->Unmap(0,&empty);return values;
+}
+static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& provider,Probe& probe,bool measured){
+ constexpr UINT W=96,H=64,OW=W*2,OH=H*2;
+ QueueWork work(device);
+ std::vector<float> depths(W*H,.25f),motions(W*H*2),colors(W*H*4);
+ for(UINT y=0;y<H;++y)for(UINT x=0;x<W;++x){
+  const auto i=y*W+x;motions[i*2]=3;motions[i*2+1]=4;
+  colors[i*4]=float(x)/W;colors[i*4+1]=float(y)/H;colors[i*4+2]=.25f;colors[i*4+3]=1;
+ }
+ auto depth=texture(device,work.l.Get(),W,H,DXGI_FORMAT_R32_FLOAT,depths,1);
+ auto motion=texture(device,work.l.Get(),W,H,DXGI_FORMAT_R32G32_FLOAT,motions,2);
+ auto color=texture(device,work.l.Get(),W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,colors,4);
+ auto desc=color.gpu->GetDesc();desc.Width=OW;desc.Height=OH;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+ auto target=allocate(device,desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+ D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};UINT rows=0;UINT64 rowBytes=0,bytes=0;device->GetCopyableFootprints(&desc,0,1,0,&fp,&rows,&rowBytes,&bytes);
+ require(rows==OH&&rowBytes==OW*16);
+ auto rb=allocate(device,buffer(bytes),D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+ auto context=provider.create(device,W,H);
+ ffxDispatchDescUpscale d{};d.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;d.commandList=work.l.Get();
+ d.color=ffxApiGetResourceDX12(color.gpu.Get());d.depth=ffxApiGetResourceDX12(depth.gpu.Get());d.motionVectors=ffxApiGetResourceDX12(motion.gpu.Get());
+ d.output=ffxApiGetResourceDX12(target.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+ d.renderSize={W,H};d.upscaleSize={OW,OH};d.motionVectorScale={1,1};d.jitterOffset={0,0};d.frameTimeDelta=16.667f;d.preExposure=1;d.reset=true;
+ d.cameraNear=.1f;d.cameraFar=100;d.cameraFovAngleVertical=1;d.viewSpaceToMetersFactor=1;
+ Snapshot snapshot;
+ CaptureContext c{&snapshot,{device,work.l.Get(),depth.gpu.Get(),motion.gpu.Get(),true,true,true,true}};
+ if(measured){
+  // Prove fail-closed behavior before a valid lease is used.
+  deckbild::native_probe::DispatchInputs in{};require(deckbild::native_probe::inputs(&d.header,in));
+  auto bad=c.lease;bad.stateVerified=false;require(!snapshot.capture(in,bad)&&!snapshot.recorded);
+  require(deckbild::native_probe::forward(provider.fn.Dispatch,&context,&d.header,capture,&c)==FFX_API_RETURN_OK&&c.ok);
+ }else require(provider.fn.Dispatch(&context,&d.header)==FFX_API_RETURN_OK);
+ transition(work.l.Get(),target.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+ D3D12_TEXTURE_COPY_LOCATION src{},dst{};src.pResource=target.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;dst.pResource=rb.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=fp;
+ work.l->CopyTextureRegion(&dst,0,0,0,&src,nullptr);work.finish();
+ require(provider.fn.DestroyContext(&context,nullptr)==FFX_API_RETURN_OK);
+ if(measured){
+  require(snapshot.retire(work.fence.Get(),work.submitted));
+  auto actual=reduceSnapshot(device,probe,snapshot);
+  std::array<UINT,35> expected{};expected[0]=expected[1]=expected[2]=4096;expected[3+4]=4096;expected[19+2]=4096;require(actual==expected);
+ }
+ std::vector<unsigned char> result(size_t(OH)*rowBytes);void* p=nullptr;D3D12_RANGE range{0,SIZE_T(bytes)},empty{0,0};check(rb->Map(0,&range,&p));
+ for(UINT y=0;y<OH;++y)std::memcpy(result.data()+size_t(y)*rowBytes,static_cast<unsigned char*>(p)+fp.Offset+size_t(y)*fp.Footprint.RowPitch,size_t(rowBytes));
+ rb->Unmap(0,&empty);return result;
+}
+int wmain(int argc,wchar_t**argv){
+ try{
+  require(argc==3);
+  auto dll=std::filesystem::absolute(argv[2]);require(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0);
+  auto cookie=AddDllDirectory(dll.parent_path().c_str());require(cookie!=nullptr);
+  ComPtr<IDXGIFactory4> factory;check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));ComPtr<IDXGIAdapter> warp;check(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));ComPtr<ID3D12Device> device;check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)));
+  Probe probe(device.Get(),argv[1]);Provider provider(dll.c_str());require(provider.select(device.Get()));
+  auto baseline=runProvider(device.Get(),provider,probe,false),observed=runProvider(device.Get(),provider,probe,true);
+  require(baseline==observed);check(device->GetDeviceRemovedReason());
+  std::puts("PASS: official FSR 3.1.6 with GPU depth/motion snapshots, exact output parity; isolated WARP only");
+  return 0;
+ }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
+}
