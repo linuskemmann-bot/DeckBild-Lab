@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from native_route import parse_maps,MAX_MAP
+from native_route import parse_maps,process_candidate,MAX_MAP
 from fixed_report import environment
 class NativeRouteTests(unittest.TestCase):
     def setUp(self):
@@ -12,6 +12,11 @@ class NativeRouteTests(unittest.TestCase):
         result=parse_maps(self.maps(self.folder/"witcher3.exe",self.folder/"ffx_fsr2_api_dx12_x64.dll",Path("/another/OptiScaler.dll")),self.targets)
         self.assertEqual(result,{"state":"mapped_game","api":"dx12","modules":["fsr2_dx12"]})
         self.assertNotIn("/fake",str(result))
+    def test_split_loader_and_proton_comm(self):
+        self.assertTrue(process_candidate(b"Main Thread\n",b"Z:\\home\\deck\\Witcher 3\\bin\\x64_dx12\\witcher3.exe\0"))
+        self.assertFalse(process_candidate(b"wine64",b"/tmp/witcher3.exe.backup\0"))
+        result=parse_maps(self.maps(self.folder/"witcher3.exe",self.folder/"amd_fidelityfx_loader_dx12.dll",self.folder/"amd_fidelityfx_upscaler_dx12.dll"),self.targets)
+        self.assertEqual(result["modules"],["ffx_loader_dx12","ffx_upscaler_dx12"])
     def test_no_shared_library_does_not_infer_fsr(self):
         self.assertEqual(parse_maps(self.maps(self.folder/"witcher3.exe"),self.targets)["modules"],[])
     def test_foreign_process_rejected(self):
