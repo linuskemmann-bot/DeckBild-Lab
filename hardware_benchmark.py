@@ -115,7 +115,7 @@ class FSRBenchmark(HardwareBenchmark):
         from fsr_report import receipt
         self.finish_report(receipt(report,self.ident))
         if report['status']!='passed':
-            self.progress='FSR-Kompatibilität nicht bestätigt. Bericht kopieren.'
+            self.progress='FSR-Kompatibilität nicht bestätigt: '+self.report['failure_code']+'. Diagnose wird privat übertragen.'
         elif not self.progress.startswith('Bericht lokal'):self.progress='24 Testframes erfolgreich. Kein Spieltest.'
     async def run(self):
         await super().run()
