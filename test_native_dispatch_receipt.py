@@ -1,6 +1,6 @@
 import json,os,tempfile,unittest
 from pathlib import Path
-from native_dispatch_receipt import parse,read_receipt,SCHEMA,SCHEMA_V2
+from native_dispatch_receipt import parse,read_receipt,SCHEMA,SCHEMA_V2,summarize
 RUN="b"*32
 def row(i=1):
     return {"schema":SCHEMA,"run_id":RUN,"sequence":i,"depth_size":[960,600],"motion_size":[960,600],"depth_format":41,"motion_format":34,"depth_state":2,"motion_state":2,"motion_scale":[1,-1],"provider_rc":0}
@@ -32,6 +32,17 @@ class ReceiptTests(unittest.TestCase):
     def test_unspecified_output_and_missing_optional(self):
         p=temporal_row();p["temporal"].update(upscale_size=[0,0],pre_exposure=None,camera_far=None)
         self.assertEqual(parse(line(p),RUN),[p])
+    def test_summary_does_not_infer_unsampled_resets_or_buffers(self):
+        a,b=temporal_row(1),temporal_row(2)
+        b["temporal"].update(history_reset=True,optional_buffers_mask=4,jitter=[None,0],engine_frame_ms=22)
+        result=summarize([a,b],RUN)
+        self.assertEqual(result["dispatch_samples"],2)
+        self.assertEqual(result["history_reset_samples"],1)
+        self.assertEqual(result["optional_buffer_samples"],{"exposure":1,"reactive":1,"transparency":1})
+        self.assertEqual(result["scalars"]["engine_frame_ms"],{"n":2,"min":20,"max":22,"mean":21})
+        self.assertEqual(result["scalars"]["camera_far"]["n"],0)
+        self.assertEqual(result["jitter_x"]["n"],1)
+        self.assertFalse(result["gpu_contents_verified"])
     def test_bounded_record_count(self):
         with self.assertRaises(ValueError):parse(b"".join(line(row(i)) for i in range(1,66)),RUN)
 if __name__=="__main__":unittest.main()
