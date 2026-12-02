@@ -94,7 +94,7 @@ def check_performance(p):
     return p
 def environment(data):
     fields=("lab_version","bridge_protocol","requested_profile","hardware")
-    keys(data,(*fields,*(k for k in ("native_route","native_abi") if k in data)))
+    keys(data,(*fields,*(k for k in ("native_route","native_abi","render_inventory") if k in data)))
     if "native_route" in data:
         from native_route import MODULES
         route=keys(data["native_route"],("state","api","modules"))
@@ -111,7 +111,10 @@ def environment(data):
         require((abi["loader_exports"]=="complete")== (set(abi["exported_symbols"])==EXPORTS))
         if abi["loader_exports"] in ("unknown","missing"):require(not abi["exported_symbols"])
         if abi["loader_import"] in ("unknown","not_in_import_table"):require(not abi["imported_symbols"])
-    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32","0.4.33") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
+    if "render_inventory" in data:
+        from render_inventory import canonical as canonical_inventory
+        canonical_inventory(data["render_inventory"])
+    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32","0.4.33","0.4.34") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
     p=keys(data["requested_profile"],("app_id","api","scale","fg"))
     require(type(p["app_id"]) is int and p["app_id"]==292030 and p["api"] in ("dx12","unknown")
             and p["scale"] in ("stock","auto","fsr2","fsr3","fsr4","xess","dlss","nis","native","unknown")
