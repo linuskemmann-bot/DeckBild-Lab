@@ -51,12 +51,17 @@ def diagnose(out,raw,outer_rc,proton_kind):
         d["signals"]=[name for name,pattern in PATTERNS if re.search(pattern,s,re.I|re.S)]
         if not d["signals"]:d["signals"]=["no_marker"]
         break
+    if "stage" not in d:
+        d["stage"]="launch"
+        # Python/Proton launch failures may occur before a mode log exists.
+        s=sample(out.parent/"run.log")
+        d["signals"]=[name for name,pattern in PATTERNS if re.search(pattern,s,re.I|re.S)] or ["no_marker"]
     return d
 
 def canonical_diagnostic(d):
     if not isinstance(d,dict):raise ValueError("diagnostic")
     out={}
-    for k,values in (("proton",{"ge_10_32","experimental","proton_10"}),("mode",set(MODES)),("stage",STAGES)):
+    for k,values in (("proton",{"ge_10_32","experimental","proton_10","unknown"}),("mode",set(MODES)),("stage",STAGES)):
         if k in d:
             if d[k] not in values:raise ValueError(k)
             out[k]=d[k]
