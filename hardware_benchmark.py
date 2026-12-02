@@ -87,7 +87,7 @@ class HardwareBenchmark:
 
 class FSRBenchmark(HardwareBenchmark):
     CHILD='fsr_benchmark_child.py'
-    TIMEOUT=1200
+    TIMEOUT=1800
     def start(self,confirmed,active):
         from fsr_report import identity
         result=super().start(confirmed,active)
