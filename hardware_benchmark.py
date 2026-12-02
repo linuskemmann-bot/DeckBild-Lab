@@ -7,6 +7,7 @@ from pathlib import Path
 
 class HardwareBenchmark:
     CHILD='hardware_benchmark_child.py'
+    TIMEOUT=900
     def __init__(self,root,user,on_complete=None):
         self.root=Path(root);self.user=user;self.on_complete=on_complete;self.task=None;self.process=None
         self.state="idle";self.progress="";self.report=None
@@ -58,7 +59,7 @@ class HardwareBenchmark:
                 # A cancel during spawn must not orphan the newly created child.
                 self.process=await spawning
                 raise
-            await asyncio.wait_for(self.read_result(),900)
+            await asyncio.wait_for(self.read_result(),self.TIMEOUT)
             self.state="complete" if self.report is not None else "failed"
         except asyncio.CancelledError:
             self.state="cancelled";raise
@@ -86,6 +87,7 @@ class HardwareBenchmark:
 
 class FSRBenchmark(HardwareBenchmark):
     CHILD='fsr_benchmark_child.py'
+    TIMEOUT=1200
     def start(self,confirmed,active):
         from fsr_report import identity
         result=super().start(confirmed,active)
@@ -105,7 +107,8 @@ class FSRBenchmark(HardwareBenchmark):
             if not line:break
             if len(line)>120000:raise ValueError('oversized result')
             s=line.decode('utf-8').strip()
-            if s.startswith('fsr_progress='):self.progress='AMD-Bibliotheken und Proton werden geprüft.'
+            if s.startswith('fsr_progress='):
+                self.progress='Vorprüfung: Proton / DirectX 12 / FSR' if 'separat' in s else 'Vollständiger FSR-Test läuft.'
             elif s.startswith('fsr_report_json='):
                 if report is not None:raise ValueError('duplicate report')
                 r=json.loads(s[len('fsr_report_json='):])
