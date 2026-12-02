@@ -226,6 +226,36 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(x["sample_count"] for x in row["data"]["segments"]),3)
         self.assertIsNone(row["data"]["observation"])
         self.assertEqual(len(other.box.pending()),1)
+    async def test_graceful_stop_retains_last_worker_batch(self):
+        import sys
+        root=self.c.checkpoint_path("a"*32);root.mkdir(mode=0o700)
+        self.c.store=fm.Store(root)
+        # A real owned child emits the final sample only on SIGTERM.
+        script=("import signal,time,json\n"
+                "def end(*args):\n"
+                " print(json.dumps({'kind':'sample','app':292030,'ms':[19,20,21]}),flush=True)\n"
+                " raise SystemExit(0)\n"
+                "signal.signal(signal.SIGTERM,end)\n"
+                "print(json.dumps({'kind':'focus','app':292030}),flush=True)\n"
+                "while True: time.sleep(.1)\n")
+        real_start=fm.start_worker
+        async def spawn(*args,**kw):
+            return await real_start(sys.executable,"-u","-c",script,**kw)
+        with patch.object(fm,"start_worker",spawn):
+            task=asyncio.create_task(self.c.collector())
+            try:
+                for _ in range(100):
+                    if self.c.store.active:break
+                    await asyncio.sleep(.02)
+                self.assertIsNotNone(self.c.store.active)
+                await self.c.drain_collector(task)
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task,return_exceptions=True)
+        data=json.loads(self.c.store.export())["reports"]
+        self.assertEqual(sum(r["sample_count"] for r in data),3)
+        self.assertIsNone(self.c.process)
     async def test_private_upload_retry(self):
         p=await self.c.begin("%command%");await self.c.cancel()
         box=self.c.box;key=self.c.receipt
