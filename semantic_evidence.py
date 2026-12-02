@@ -1,7 +1,7 @@
 """Strict semantic metadata and GPU histogram evidence, pinned public SL role IDs.
 Synthetic fixture and observed runtime provenance must remain separate.
 """
-import json
+import json,math
 ROLES=["Depth","MotionVectors","HUDLessColor","ScalingInputColor","ScalingOutputColor","Normals","Roughness","Albedo","SpecularAlbedo","IndirectAlbedo","SpecularMotionVectors","DisocclusionMask","Emissive","Exposure","NormalRoughness","DiffuseHitNoisy","DiffuseHitDenoised","SpecularHitNoisy","SpecularHitDenoised","ShadowNoisy","ShadowDenoised","AmbientOcclusionNoisy","AmbientOcclusionDenoised","UIColorAndAlpha","ShadowHint","ReflectionHint","ParticleHint","TransparencyHint","AnimatedTextureHint","BiasCurrentColorHint","RaytracingDistance","ReflectionMotionVectors","Position","InvalidDepthMotionHint","Alpha","OpaqueColor","ReactiveMaskHint","TransparencyAndCompositionMaskHint","ReflectedAlbedo","ColorBeforeParticles","ColorBeforeTransparency","ColorBeforeFog","SpecularHitDistance","SpecularRayDirectionHitDistance","SpecularRayDirection","DiffuseHitDistance","DiffuseRayDirectionHitDistance","DiffuseRayDirection","HiResDepth","LinearDepth","BidirectionalDistortionField","TransparencyLayer","TransparencyLayerOpacity","Backbuffer","NoWarpMask","ColorAfterParticles","ColorAfterTransparency","ColorAfterFog","ScreenSpaceSubsurfaceScatteringGuide","ColorBeforeScreenSpaceSubsurfaceScattering","ColorAfterScreenSpaceSubsurfaceScattering","ScreenSpaceRefractionGuide","ColorBeforeScreenSpaceRefraction","ColorAfterScreenSpaceRefraction","DepthOfFieldGuide","ColorBeforeDepthOfField","ColorAfterDepthOfField","ScalingOutputAlpha","ResponsivityMask","UIAlpha","UpliftInputColor","UpliftOutputColor","UpliftControlMask"]
 def req(ok):
     if not ok:raise ValueError("invalid semantic evidence")
@@ -53,11 +53,33 @@ def summarize_tags(rows,source="native_streamline"):
             if r["format"] not in v["formats"]:v["formats"].append(r["format"])
             if r["lifecycle"] not in v["lifecycles"]:v["lifecycles"].append(r["lifecycle"])
     return {"source":source,"batches":len(rows),"roles":by,"raw_buffer_captured":False,"gpu_contents_verified":False}
+def constants(p,source="native_streamline"):
+    req(source in ("native_streamline","synthetic_sdk_fixture"))
+    req(type(p) is dict and set(p)=={"schema","source","version","near","far","fov","aspect","invalid_motion","depth_separation","jitter","motion_scale","pinhole","matrices","flags"} and p["schema"]=="semantic-constants-v1" and p["source"]==source)
+    uint(p["version"],2,1)
+    def scalar(v,lo,hi):
+        req(v is None or type(v) in (int,float) and math.isfinite(v) and lo<=v<=hi)
+    for k,lo,hi in (("near",-1e9,1e9),("far",-1e9,1e9),("fov",0,3.141593),("aspect",.01,100),("invalid_motion",-1e9,1e9),("depth_separation",0,1e9)):
+        scalar(p[k],lo,hi)
+    if p["version"]==1:req(p["depth_separation"] is None)
+    for k,bound in (("jitter",16),("motion_scale",16384),("pinhole",1e6)):
+        v=p[k];req(type(v) is list and len(v)==2)
+        for x in v:scalar(x,-bound,bound)
+    m=p["matrices"];req(type(m) is list and len(m)==5)
+    for a in m:
+        if a is None:continue
+        req(type(a) is list and len(a)==16)
+        for x in a:req(x is not None);scalar(x,-1e9,1e9)
+    f=p["flags"];req(type(f) is list and len(f)==7)
+    for x in f:uint(x,2)
+    return p
 def read_fixture(log,kind):
     req(type(log) is str and len(log)<=256*1024)
     if kind=="tags":
         prefix="SEMANTIC_RECEIPT ";fn=lambda v:tags(v,"synthetic_sdk_fixture")
     elif kind=="hist":
         prefix="SEMANTIC_GPU ";fn=lambda v:hist(v,"synthetic_warp")
+    elif kind=="constants":
+        prefix="SEMANTIC_CONSTANTS ";fn=lambda v:constants(v,"synthetic_sdk_fixture")
     else:raise ValueError("unknown fixture")
     return [fn(json.loads(line[len(prefix):])) for line in log.splitlines() if line.startswith(prefix)]
