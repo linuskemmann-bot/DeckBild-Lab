@@ -5,6 +5,8 @@
 #include <d3d12.h>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
+#include <string>
 #include <ffx_api.h>
 #include <ffx_upscale.h>
 #include <ffx_api_loader.h>
@@ -40,6 +42,10 @@ int wmain(int argc,wchar_t**argv){
  if(argc!=3)return 2;
  if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)){printf("probe_loader_error=%lu\n",GetLastError());return 7;}
  // Absolute pinned SDK path. Loader directory is used for dependent DLLs.
+ std::wstring path=argv[2];auto slash=path.find_last_of(L"\\/");
+ if(slash==std::wstring::npos)return 7;
+ auto cookie=AddDllDirectory(path.substr(0,slash).c_str());
+ if(!cookie){printf("probe_loader_error=%lu\n",GetLastError());return 7;}
  HMODULE mod=LoadLibraryExW(argv[2],nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
  printf("probe_sdk_loaded=%d\n",!!mod);
  if(!mod){printf("probe_loader_error=%lu\n",GetLastError());return 8;}
@@ -53,5 +59,5 @@ int wmain(int argc,wchar_t**argv){
  if(rc!=FFX_API_RETURN_OK||count>capacity)return 11;
  bool found=false;for(uint64_t i=0;i<count;i++)if(names[i]&&!strcmp(names[i],"3.1.6")&&ids[i]==17700776140660019206ULL)found=true;
  printf("probe_fsr316=%d\n",found);
- d->Release();FreeLibrary(mod);return found?0:12;
+ d->Release();FreeLibrary(mod);RemoveDllDirectory(cookie);return found?0:12;
 }
