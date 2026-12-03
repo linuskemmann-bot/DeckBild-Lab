@@ -116,3 +116,24 @@ def run_fixed(bundle, home, route, idle):
                     result("trial_failed",version="auto",diagnostic={"mode":"setup","stage":"identity","outer_exit":None,"child_exit":None}))
     except (OSError, ValueError, TypeError, KeyError):
         return result("bundle_invalid")
+
+
+def status_text(value):
+    """Persistent privacy-safe text for the existing measurement progress field."""
+    if value is None:return ""
+    try:v=canonical(value)
+    except (ValueError,TypeError,KeyError):return "Witcher-Provider: ungueltiger Befund."
+    if v["status"]=="passed":
+        return "Witcher-Provider FSR "+v["version"]+": isolierter Vergleich bestanden; noch kein Spieltest."
+    labels={"bundle_missing":"Testpaket fehlt","bundle_invalid":"Testpaket ungueltig",
+            "idle_or_memory":"Spiel aktiv oder Speicher knapp","game_not_found":"DX12-Installation nicht gefunden",
+            "game_identity_changed":"Bibliotheken geaendert","trial_failed":"isolierter Vergleich fehlgeschlagen"}
+    stages={"launch":"Proton-Start","adapter":"GPU","shader":"Shader","loader":"Bibliothek",
+            "query":"Versionsabfrage","dispatch":"FSR-Aufruf","compare":"Bildvergleich","output":"Ausgabe",
+            "complete":"Prozessabschluss","identity":"Dateipruefung","output_missing":"Ausgabe fehlt",
+            "output_mismatch":"Bildabweichung","receipt_missing":"Quittung fehlt","receipt_invalid":"Quittung ungueltig","unknown":"unbekannt"}
+    text="Witcher-Provider: "+labels[v["reason"]]
+    if "diagnostic" in v:
+        modes={"direct":"Original","forwarded":"Beobachter","compare":"Vergleich","setup":"Vorbereitung"}
+        dg=v["diagnostic"];text+=" ("+modes[dg["mode"]]+": "+stages[dg["stage"]]+")"
+    return text+". GPU-Messdaten bleiben erhalten."

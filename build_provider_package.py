@@ -33,6 +33,21 @@ def build(base,source,payload,out):
             if name=="fixed_report.py":raw=raw.replace(b'"0.4.39"',b'"0.4.39","0.4.40","0.4.41"')
             else:raw=raw.replace(b'"0.4.39"',b'"0.4.41"')
             changes[ROOT+name]=raw
+        report=changes[ROOT+"fixed_report.py"]
+        before=b'"incomplete_timing","bridge_unavailable"'
+        require(report.count(before)==1)
+        changes[ROOT+"fixed_report.py"]=report.replace(before,b'"incomplete_timing","provider_trial_incomplete","bridge_unavailable"')
+        controller=changes[ROOT+"fixed_measurement.py"]
+        before=b'            self.slot(name,"passed" if complete else "failed","ok" if complete else "incomplete_timing" if name=="fsr" and data.get("status")=="passed" else "benchmark_failed",data)'
+        require(controller.count(before)==1)
+        controller=controller.replace(before,b'            if name=="fsr" and complete and data.get("provider_trial",{}).get("status")!="passed":\n                self.slot(name,"partial","provider_trial_incomplete",data)\n            else:\n                self.slot(name,"passed" if complete else "failed","ok" if complete else "incomplete_timing" if name=="fsr" and data.get("status")=="passed" else "benchmark_failed",data)')
+        before=b'self.benchmark.progress if self.benchmark else ""'
+        require(controller.count(before)==1)
+        controller=controller.replace(before,b'self.benchmark.progress if self.benchmark else self.provider_status_text()')
+        before=b'    async def release(self):'
+        require(controller.count(before)==1)
+        controller=controller.replace(before,b'    def provider_status_text(self):\n        from fixed_provider_trial import status_text\n        row=(self.report or {}).get("stages",{}).get("fsr",{})\n        return status_text((row.get("data") or {}).get("provider_trial"))\n    async def release(self):')
+        changes[ROOT+"fixed_measurement.py"]=controller
         for name in ("package.json","plugin.json"):
             d=json.loads(old.read(ROOT+name));require(d["version"]=="0.4.39");d["version"]="0.4.41"
             changes[ROOT+name]=(json.dumps(d,indent=2)+"\n").encode()
