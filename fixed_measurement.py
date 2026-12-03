@@ -431,6 +431,8 @@ class FixedMeasurement:
                     running=bool(active and active.get("app_id")==292030)
                     p={"running":running,"seen_running":first is not None and not running and await self.idle()}
                 if p.get("running") is True:
+                    # A producer may be qualified only after the actual game launches.
+                    if type(p.get("native_evidence_protocol")) is int and p["native_evidence_protocol"]==1:native_protocol=True
                     if first is None:first=time.monotonic();deadline=first+1800
                     self.elapsed=int(time.monotonic()-first)
                     self.phase="close_game" if self.elapsed>=120 else "gameplay"
