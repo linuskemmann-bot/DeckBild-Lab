@@ -20,25 +20,25 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TESTED_SHA: 6037d5bc6925d7d398c77b6c0182e875c4491baf
       TEST_RUN: '47185711219'
+      ARTIFACT_ID: '15766121050'
+      ARTIFACT_SHA: '703e063f5f16e3004df0687b63224e1b04bd90d9cec59e8745a29ddb48a3a633'
     steps:
       - name: Verify the exact successful workflow and download its immutable artifact
         run: |
           set -euo pipefail
-          # Wait only for this exact already-started run; never release another commit.
-          for attempt in $(seq 1 80); do
-            gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" > tested-run.json
-            jq -e --arg sha "$TESTED_SHA" '.head_sha==$sha and .head_branch=="experimental/game-provider-qualification" and .path==".github/workflows/game-provider-qualification.yml"' tested-run.json >/dev/null
-            if jq -e '.status=="completed"' tested-run.json >/dev/null; then break; fi
-            sleep 10
-          done
-          jq -e '.status=="completed" and .conclusion=="success"' tested-run.json
-          gh api "repos/$GH_REPO/actions/runs/$TEST_RUN/artifacts" > artifacts.json
-          jq -e '[.artifacts[] | select(.name=="Lab-0.4.42-device-test-qualified" and .expired==false)] | length==1' artifacts.json
-          ARTIFACT_ID="$(jq -er '.artifacts[] | select(.name=="Lab-0.4.42-device-test-qualified" and .expired==false) | .id' artifacts.json)"
-          ARTIFACT_SHA="$(jq -er '.artifacts[] | select(.id=='"$ARTIFACT_ID"') | .digest | select(test("^sha256:[a-f0-9]{64}$")) | sub("^sha256:";"")' artifacts.json)"
           gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha and .head_branch=="experimental/game-provider-qualification" and .path==".github/workflows/game-provider-qualification.yml"'
           gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$ARTIFACT_SHA" --argjson run "$TEST_RUN" '.name=="Lab-0.4.42-device-test-qualified" and .expired==false and .digest==$digest and .workflow_run.id==$run'
-          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > qualified.zip
+          # GitHub's artifact redirect returned HTTP 503 on the first attempt.
+          # Retry the exact immutable artifact; do not rebuild or bypass the digest.
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > qualified.tmp && echo "$ARTIFACT_SHA  qualified.tmp" | sha256sum -c -; then
+              mv qualified.tmp qualified.zip
+              break
+            fi
+            rm -f qualified.tmp
+            sleep "$((attempt * 3))"
+          done
+          test -f qualified.zip
           echo "$ARTIFACT_SHA  qualified.zip" | sha256sum -c -
           python3 - <<'PY'
           from pathlib import Path
