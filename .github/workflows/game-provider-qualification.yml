@@ -120,7 +120,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 371fceee4e86f143d75d2a18a2b0ebc8f8b4e570
+          ref: 7dc5854c3dbe705e2669609676d276870aed0398
           path: released-source
           persist-credentials: false
       - uses: actions/download-artifact@v4
@@ -142,12 +142,16 @@ jobs:
           assert all(x in s for x in ('Messung stoppen','startMeasurement(null,true)','Tiefendaten','Bewegungsdaten'))
           assert all(x not in s for x in ('FSR-Hardwaretest starten','FSR-Bericht kopieren'))
           PY
+      - name: Test experimental compact-cost contract separately from the release package
+        run: |
+          python3 -m unittest -v test_native_report_integration test_native_render_evidence
       - name: Test packaged one-button measurement, receipts and legacy behavior
         run: |
           set -euo pipefail
           export PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/released-source"
           cd /tmp
-          python3 -m unittest -v test_game_provider_trial test_stability_run test_fixed_measurement test_pacing_analysis test_observer_preflight test_native_report_integration test_native_render_evidence test_semantic_evidence test_native_dispatch_receipt test_material_inventory test_interface_catalog test_render_inventory test_native_abi test_render_inputs test_native_route test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee "$GITHUB_WORKSPACE/out/stability-tests.log"
+          python3 -m unittest -v test_game_provider_trial test_stability_run test_fixed_measurement test_pacing_analysis 2>&1 | tee "$GITHUB_WORKSPACE/out/stability-tests.log"
+          PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE/released-source" python3 -m unittest -v test_observer_preflight test_native_report_integration test_native_render_evidence test_semantic_evidence test_native_dispatch_receipt test_material_inventory test_interface_catalog test_render_inventory test_native_abi test_render_inputs test_native_route test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee -a "$GITHUB_WORKSPACE/out/stability-tests.log"
           python3 -m unittest -v test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup 2>&1 | tee "$GITHUB_WORKSPACE/out/legacy-tests.log"
           python3 - <<'PY'
           from fsr_report import canonical
