@@ -215,7 +215,7 @@ class FixedMeasurement:
                 return {"error":"save_failed"}
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.38","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
+                data={"lab_version":"0.4.39","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
