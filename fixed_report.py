@@ -126,7 +126,7 @@ def environment(data):
     if "observer_preflight" in data:
         from observer_preflight import canonical as canonical_preflight
         canonical_preflight(data["observer_preflight"])
-    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32","0.4.33","0.4.34","0.4.35","0.4.36","0.4.37") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
+    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32","0.4.33","0.4.34","0.4.35","0.4.36","0.4.37","0.4.38") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
     p=keys(data["requested_profile"],("app_id","api","scale","fg"))
     require(type(p["app_id"]) is int and p["app_id"]==292030 and p["api"] in ("dx12","unknown")
             and p["scale"] in ("stock","auto","fsr2","fsr3","fsr4","xess","dlss","nis","native","unknown")
