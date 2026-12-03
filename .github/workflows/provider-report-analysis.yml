@@ -2,7 +2,7 @@ name: Qualify read-only provider report analysis
 on:
   push:
     branches: [experimental/game-provider-qualification]
-    paths: ['provider_gate_analysis.py','test_provider_gate_analysis.py','qualified_device_plan.py','test_qualified_device_plan.py','observer_recovery.py','test_observer_recovery.py','native_loader_transaction.py','test_native_loader_transaction.py','analyze_measurement.py','fixed_report.py','.github/workflows/provider-report-analysis.yml']
+    paths: ['provider_gate_analysis.py','test_provider_gate_analysis.py','qualified_device_plan.py','test_qualified_device_plan.py','observer_recovery.py','test_observer_recovery.py','private_runtime_identity.py','test_private_runtime_identity.py','native_loader_transaction.py','test_native_loader_transaction.py','analyze_measurement.py','fixed_report.py','.github/workflows/provider-report-analysis.yml']
 permissions:
   contents: read
 jobs:
@@ -13,4 +13,4 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python3 -m unittest -v test_provider_gate_analysis test_qualified_device_plan test_observer_recovery test_native_loader_transaction test_observer_trial test_native_report_integration test_pacing_analysis test_observer_preflight
+      - run: python3 -m unittest -v test_provider_gate_analysis test_qualified_device_plan test_observer_recovery test_private_runtime_identity test_native_loader_transaction test_observer_trial test_native_report_integration test_pacing_analysis test_observer_preflight
