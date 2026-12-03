@@ -101,6 +101,13 @@ class Tests(unittest.TestCase):
             with patch('telemetry.time.monotonic',return_value=1035):
                 s.ingest({'kind':'hardware','app':292030,'metrics':{'gpu_busy_pct':100}})
                 r=s.report();self.assertEqual(r['hardware']['gpu_busy_pct']['mean'],75);self.assertEqual(len(r['windows']),2);self.assertEqual(r['markers'][0]['kind'],'stutter')
+                from fixed_report import performance,performance_windows
+                self.assertEqual(performance(r)['windows'][0]['p95_ms_upper_bin'],61)
+                self.assertEqual(r['windows'][0]['over33'],1)
+                old_window={k:v for k,v in r['windows'][0].items() if k not in ('p95_ms_upper_bin','over33')}
+                self.assertEqual(performance_windows([old_window])[0],old_window)
+                invalid=dict(r['windows'][0],over33=0)
+                with self.assertRaises(ValueError):performance_windows([invalid])
             with patch('telemetry.time.monotonic',return_value=1601):
                 s.ingest({'kind':'heartbeat','app':292030})
                 self.assertNotEqual(s.active['session_id'],old);self.assertEqual(s.active['app_id'],292030);self.assertEqual(json.loads((Path(t)/(old+'.json')).read_text())['status'],'interval_complete')
