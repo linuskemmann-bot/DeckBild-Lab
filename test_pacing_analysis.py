@@ -17,7 +17,8 @@ def receipt(p95=23, hardware=True):
         "gameplay": {"status": "partial", "data": {"observation_status": "missing", "segments": [{"windows": [window]}]}},
         "hardware": {"status": "passed" if hardware else "blocked",
                      "data": {"schema": 2, "complete": True, "runs": [model, model],
-                              "summary": {"w12_f2": {"total": {"worst_run_p95_ms": 2.8}}}} if hardware else None}}}
+                              "summary": {"w12_f2": {"total": {"worst_run_p95_ms": 2.8}}}} if hardware else None},
+        "fsr": {"status": "blocked", "data": None}}}
 
 
 class PacingTests(unittest.TestCase):
@@ -48,6 +49,20 @@ class PacingTests(unittest.TestCase):
         source["stages"]["gameplay"]["data"]["observation_status"] = "partial"
         with patch("pacing_analysis.canonical", side_effect=lambda r: r):
             self.assertEqual(analyze(source)["input_route"]["state"], "game_data_reported")
+
+    def test_isolated_fsr_cost_never_claims_game_qualification(self):
+        source = receipt()
+        source["stages"]["fsr"] = {"status": "passed", "data": {
+            "status": "passed", "physical_device_reported": True, "actual_game_route": False,
+            "timing": {"status": "passed", "cases": [{"output_extent": [1280, 800],
+                "modes": {"same-on": [{"model_ticks": n, "frequency": 1000000} for n in (4000, 5000, 6000)]}}]}}}
+        with patch("pacing_analysis.canonical", side_effect=lambda r: r):
+            result = analyze(source)
+        self.assertEqual(result["isolated_fsr_model_stages"][0]["isolated_model_stage_p95_ms"], 6)
+        self.assertFalse(result["isolated_fsr_model_stages"][0]["actual_game_route"])
+        source["stages"]["fsr"]["data"]["physical_device_reported"] = False
+        with patch("pacing_analysis.canonical", side_effect=lambda r: r):
+            self.assertEqual(analyze(source)["isolated_fsr_model_stages"], [])
 
 
 if __name__ == "__main__":
