@@ -30,7 +30,10 @@ def digest(path,uid):
         s=os.fstat(f.fileno())
         require((s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)==a)
         h=hashlib.sha256()
-        for data in iter(lambda:f.read(1024*1024),b""):h.update(data)
+        remaining=a[2]
+        while remaining:
+            data=f.read(min(remaining,1024*1024));require(bool(data));h.update(data);remaining-=len(data)
+        require(not f.read(1))
     require(fingerprint(path,uid)==a)
     return h.hexdigest(),a
 def mapped_ids(raw):
@@ -89,20 +92,23 @@ class QualifiedFFXProducer:
         try:
             # Hash local files only. A matching export surface is necessary,
             # never sufficient for game ABI / graphics parity qualification.
-            if self.runtime() is None:return None
+            identity=self.runtime()
+            if identity is None:return None
             self.fingerprints={}
             for n in NAMES:
                 h,f=digest(self.folder/n,self.uid)
                 require(h==self.hashes[n]);self.fingerprints[n]=f
             q=qualify(self.folder/ORIGINAL,self.folder/LOADER)
             require(q["original_sha256"]==self.hashes[ORIGINAL] and q["candidate_sha256"]==self.hashes[LOADER])
-            self.identity=self.runtime();require(self.guard())
+            self.identity=identity;require(self.guard())
             s=HostSession(self.folder,run,self.uid,self.guard)
             s.__enter__()
             try:s.begin(True)
             except BaseException:
-                if s.marker_identity is not None:s.revoke()
-                s.__exit__(None,None,None);raise
+                try:
+                    if s.marker_identity is not None:s.revoke()
+                finally:s.__exit__(None,None,None)
+                raise
             self.session=s;self.run=run
             return s
         except (OSError,ValueError,TypeError,Conflict):return None
