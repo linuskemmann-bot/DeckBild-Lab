@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <atomic>
+#include <locale.h>
 #include "ffx_upscale.h"
 namespace deckbild::native_probe {
 struct DispatchReceipt {
@@ -19,6 +20,7 @@ struct DispatchReceipt {
 class SessionReceipt {
  wchar_t folder_[32768]{};
  bool ready_=false;
+ _locale_t numericLocale_=nullptr;
  std::atomic<ULONGLONG> next_{0};
  std::atomic<bool> pending_{false};
  DispatchReceipt sample_{};
@@ -26,6 +28,9 @@ class SessionReceipt {
  char active_[33]{};
  unsigned count_=0;
  static constexpr unsigned MaxSamples=64;
+ // A dead host cannot leave measurement permanently armed. This is a hard
+ // wall-clock cap, not a proof of host liveness. No marker renewal in v1.
+ static constexpr ULONGLONG MarkerMaxAge=35ull*60ull*10000000ull;
  static bool hex(char c) noexcept{return (c>='0'&&c<='9')||(c>='a'&&c<='f');}
  bool path(wchar_t* out,const wchar_t* name) noexcept {
   size_t n=wcslen(folder_),m=wcslen(name);
@@ -42,8 +47,14 @@ class SessionReceipt {
   HANDLE f=CreateFileW(p,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,
                       OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
   if(!regular(f)){if(f!=INVALID_HANDLE_VALUE)CloseHandle(f);return false;}
+  FILETIME modified{},now{};GetSystemTimeAsFileTime(&now);
+  ULARGE_INTEGER a{},b{};
+  bool timestamp=GetFileTime(f,nullptr,nullptr,&modified)!=0;
+  a.LowPart=modified.dwLowDateTime;a.HighPart=modified.dwHighDateTime;
+  b.LowPart=now.dwLowDateTime;b.HighPart=now.dwHighDateTime;
   char raw[34]{};DWORD n=0;
-  bool ok=ReadFile(f,raw,sizeof(raw),&n,nullptr)&&n==33&&raw[32]=='\n';
+  bool ok=timestamp&&a.QuadPart<=b.QuadPart&&b.QuadPart-a.QuadPart<=MarkerMaxAge&&
+    ReadFile(f,raw,sizeof(raw),&n,nullptr)&&n==33&&raw[32]=='\n';
   CloseHandle(f);
   if(!ok)return false;
   for(unsigned i=0;i<32;++i)if(!hex(raw[i]))return false;
@@ -79,18 +90,18 @@ class SessionReceipt {
   const auto s=sample_;
   char line[1536]{};
  // Invalid or infinite optional parameters remain explicit null, not zero.
- auto number=[](char (&out)[32],float v,double lo,double hi) noexcept {
-  if(std::isfinite(v)&&v>=lo&&v<=hi)std::snprintf(out,sizeof(out),"%.9g",double(v));
+ auto number=[this](char (&out)[32],float v,double lo,double hi) noexcept {
+  if(std::isfinite(v)&&v>=lo&&v<=hi)_snprintf_l(out,sizeof(out),"%.9g",numericLocale_,double(v));
   else std::memcpy(out,"null",5);
  };
  char jx[32],jy[32],dt[32],exposure[32],np[32],fp[32],fov[32],ws[32],sh[32];
  number(jx,s.jx,-16,16);number(jy,s.jy,-16,16);number(dt,s.delta,0,10000);
  number(exposure,s.exposure,0.000001,100000);number(np,s.nearPlane,-1e9,1e9);
  number(fp,s.farPlane,-1e9,1e9);number(fov,s.fov,0,3.141593);number(ws,s.worldScale,0,1e9);number(sh,s.sharpness,0,1);
-  int n=std::snprintf(line,sizeof(line),
+  int n=_snprintf_l(line,sizeof(line),
     "{\"schema\":\"native-dispatch-metadata-v2\",\"run_id\":\"%s\",\"sequence\":%u,\"depth_size\":[%u,%u],\"motion_size\":[%u,%u],\"depth_format\":%u,\"motion_format\":%u,\"depth_state\":%u,\"motion_state\":%u,\"motion_scale\":[%.9g,%.9g],\"provider_rc\":0,"
     "\"temporal\":{\"render_size\":[%u,%u],\"upscale_size\":[%u,%u],\"color_format\":%u,\"output_format\":%u,\"dispatch_flags\":%u,\"optional_buffers_mask\":%u,\"jitter\":[%s,%s],\"engine_frame_ms\":%s,\"pre_exposure\":%s,\"camera_near\":%s,\"camera_far\":%s,\"vertical_fov_rad\":%s,\"viewspace_to_meters\":%s,\"sharpness\":%s,\"history_reset\":%s,\"sharpening_enabled\":%s}}\n",
-    run,count_+1,s.dw,s.dh,s.mw,s.mh,s.df,s.mf,s.ds,s.ms,double(s.sx),double(s.sy),
+    numericLocale_,run,count_+1,s.dw,s.dh,s.mw,s.mh,s.df,s.mf,s.ds,s.ms,double(s.sx),double(s.sy),
     s.rw,s.rh,s.ow,s.oh,s.cf,s.of,s.flags,s.mask,jx,jy,dt,exposure,np,fp,fov,ws,sh,s.reset?"true":"false",s.sharpening?"true":"false");
   DWORD written=0;
   if(n>0&&n<int(sizeof(line))&&WriteFile(output_,line,DWORD(n),&written,nullptr)&&written==DWORD(n)){
@@ -132,18 +143,27 @@ public:
   folder_[n]=0;
   HMODULE pin=nullptr;
   // A queued callback must never outlive its module.
+  numericLocale_=_create_locale(LC_NUMERIC,"C");
+  if(!numericLocale_)return;
   ready_=GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
                             reinterpret_cast<LPCWSTR>(&work),&pin)!=0;
  }
- void observe(const ffxDispatchDescHeader* h,ffxReturnCode_t rc) noexcept {
-  if(!ready_||rc!=FFX_API_RETURN_OK)return;
+ // Capture borrowed descriptor data before the original provider call.
+ // Ownership of the pending slot transfers to the worker only on success.
+ bool prepare(const ffxDispatchDescHeader* h) noexcept {
+  if(!ready_)return false;
   auto now=GetTickCount64(),next=next_.load(std::memory_order_relaxed);
-  if(now<next||!next_.compare_exchange_strong(next,now+5000,std::memory_order_relaxed))return;
-  DispatchReceipt data{};if(!extract(h,data))return;
+  if(now<next||!next_.compare_exchange_strong(next,now+5000,std::memory_order_relaxed))return false;
   bool expected=false;
-  if(!pending_.compare_exchange_strong(expected,true,std::memory_order_acq_rel))return;
-  sample_=data;
-  if(!QueueUserWorkItem(work,this,WT_EXECUTEDEFAULT))pending_.store(false,std::memory_order_release);
+  if(!pending_.compare_exchange_strong(expected,true,std::memory_order_acq_rel))return false;
+  DispatchReceipt data{};
+  if(!extract(h,data)){pending_.store(false,std::memory_order_release);return false;}
+  sample_=data;return true;
+ }
+ void complete(bool prepared,ffxReturnCode_t rc) noexcept {
+  if(!prepared)return;
+  if(rc!=FFX_API_RETURN_OK||!QueueUserWorkItem(work,this,WT_EXECUTEDEFAULT))
+   pending_.store(false,std::memory_order_release);
  }
 };
 }
