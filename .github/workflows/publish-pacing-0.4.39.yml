@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 77c15a8bf13de605f26ca5aa3e4820170a9e384d
+          ref: 7dc5854c3dbe705e2669609676d276870aed0398
           path: released-source
           persist-credentials: false
       - name: Build exact package preserving all GPU binaries and accepting new receipt version
