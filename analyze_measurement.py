@@ -11,6 +11,8 @@ from fixed_report import encode
 
 def analyze(report):
     encode(report) # existing strict envelope + privacy validation
+    from provider_gate_analysis import assess
+    provider=assess(report)
     stages=report["stages"]
     env=stages["environment"].get("data") or {}
     game=stages["gameplay"].get("data") or {}
@@ -111,7 +113,8 @@ def analyze(report):
                             "memory_budget_advertised":"VK_EXT_memory_budget" in extensions,
                             "drm_samples":len(drm),"drm_intervals":sum(r["interval_ms"] is not None for r in drm)},
             "inputs":areas,"native_evidence_summary":native,"gpu_execution_verified":False,
-            "next_gate":"runtime_semantic_and_ffx_receipt"}
+            "isolated_provider":provider,
+            "next_gate":provider["next_gate"] if not native else "runtime_semantic_and_ffx_receipt"}
 if __name__=="__main__":
     if len(sys.argv)!=2:raise SystemExit("usage: analyze_measurement.py report.json")
     path=Path(sys.argv[1])

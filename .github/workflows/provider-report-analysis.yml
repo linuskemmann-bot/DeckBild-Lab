@@ -1,0 +1,16 @@
+name: Qualify read-only provider report analysis
+on:
+  push:
+    branches: [experimental/game-provider-qualification]
+    paths: ['provider_gate_analysis.py','test_provider_gate_analysis.py','analyze_measurement.py','fixed_report.py','.github/workflows/provider-report-analysis.yml']
+permissions:
+  contents: read
+jobs:
+  analysis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v test_provider_gate_analysis test_native_report_integration test_pacing_analysis test_observer_preflight
