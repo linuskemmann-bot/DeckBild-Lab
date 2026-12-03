@@ -4,6 +4,7 @@
 #include "WarpFixture.cpp"
 #undef wmain
 #include "CompactSemanticProbe.h"
+#include "AdaptiveSemanticSession.h"
 #include <iostream>
 #include <algorithm>
 using namespace deckbild::native_probe;
@@ -85,6 +86,45 @@ int wmain(int argc,wchar_t**argv){
    for(size_t j=0;j<result.counters.size();++j){if(j)std::cout<<",";std::cout<<result.counters[j];}
    std::cout<<"]}\n";
   }
+  // Exercise the adaptive session against an actual private GPU slot, not a
+  // simulated completion. Virtual monotonic scheduling, real fence/timestamps.
+  CompactSemanticProbe adaptive;require(adaptive.initialize(d.Get(),queue.Get(),pipeline.root.Get(),pipeline.pso.Get()));
+  AdaptiveSemanticSession session(adaptive);
+  SemanticOffer offer{};offer.lease={tex.gpu.Get(),queue.Get(),0,true,true,true};
+  offer.role=7;offer.semanticIndex=0;offer.width=w;offer.height=h;offer.channels=4;offer.encoding=0;
+  offer.semanticsVerified=true;offer.budgetAvailable=true;
+  SemanticMeasurement measured{};
+  auto drain=[&](uint64_t t,bool publish){
+   const auto start=GetTickCount64();bool got=false;
+   while(session.outstanding()){
+    got=session.poll(t,measured)||got;
+    require(!adaptive.poisoned()&&GetTickCount64()-start<15000);
+    if(session.outstanding())Sleep(1);
+   }
+   require(got==publish);
+  };
+  require(session.begin(1,0));
+  offer.semanticsVerified=false;require(!session.offer(1,0,offer));offer.semanticsVerified=true;
+  offer.budgetAvailable=false;require(!session.offer(1,0,offer));offer.budgetAvailable=true;
+  require(session.offer(1,0,offer));require(!session.offer(1,0,offer));
+  drain(1,true);
+  require(measured.session==1&&measured.sequence==1&&measured.role==7&&measured.semanticIndex==0);
+  require(measured.config.gridX==16&&measured.config.gridY==16);
+  require(measured.result.counters==expected(color,measured.config,4));
+  require(measured.allocationEstimate==adaptive.bufferAllocationEstimate());
+  session.stop();
+  require(session.begin(2,2000));
+  require(session.offer(2,2000,offer));
+  session.stop();require(!session.begin(3,2001));
+  drain(2001,false);
+  require(session.begin(3,3000));
+  require(!session.offer(2,3000,offer));
+  offer.lease.source=vectors.gpu.Get();offer.role=1;offer.semanticIndex=1;offer.channels=2;offer.encoding=1;
+  require(session.offer(3,3000,offer));drain(3001,true);
+  require(measured.session==3&&measured.sequence==3&&measured.role==1&&measured.semanticIndex==1);
+  require(measured.result.counters==expected(motion,measured.config,2));
+  session.stop();require(!session.outstanding());
+  std::puts("PASS: adaptive GPU session, verified semantic admission, stopped in-flight work drained without publication, next session isolated");
   // Source readback exists only for synthetic parity verification. No readback
   // of source texture is performed by CompactSemanticProbe.
   check(a->Reset());check(l->Reset(a.Get(),nullptr));
