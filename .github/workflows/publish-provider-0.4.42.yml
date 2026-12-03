@@ -1,0 +1,87 @@
+name: Publish exact qualified Lab 0.4.42 test package
+on:
+  push:
+    branches: [experimental/game-provider-qualification]
+    paths: ['.github/workflows/publish-provider-0.4.42.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-lab-0.4.42
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 6037d5bc6925d7d398c77b6c0182e875c4491baf
+      TEST_RUN: '47185711219'
+    steps:
+      - name: Verify the exact successful workflow and download its immutable artifact
+        run: |
+          set -euo pipefail
+          # Wait only for this exact already-started run; never release another commit.
+          for attempt in $(seq 1 80); do
+            gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" > tested-run.json
+            jq -e --arg sha "$TESTED_SHA" '.head_sha==$sha and .head_branch=="experimental/game-provider-qualification" and .path==".github/workflows/game-provider-qualification.yml"' tested-run.json >/dev/null
+            if jq -e '.status=="completed"' tested-run.json >/dev/null; then break; fi
+            sleep 10
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' tested-run.json
+          gh api "repos/$GH_REPO/actions/runs/$TEST_RUN/artifacts" > artifacts.json
+          jq -e '[.artifacts[] | select(.name=="Lab-0.4.42-device-test-qualified" and .expired==false)] | length==1' artifacts.json
+          ARTIFACT_ID="$(jq -er '.artifacts[] | select(.name=="Lab-0.4.42-device-test-qualified" and .expired==false) | .id' artifacts.json)"
+          ARTIFACT_SHA="$(jq -er '.artifacts[] | select(.id=='"$ARTIFACT_ID"') | .digest | select(test("^sha256:[a-f0-9]{64}$")) | sub("^sha256:";"")' artifacts.json)"
+          gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha and .head_branch=="experimental/game-provider-qualification" and .path==".github/workflows/game-provider-qualification.yml"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$ARTIFACT_SHA" --argjson run "$TEST_RUN" '.name=="Lab-0.4.42-device-test-qualified" and .expired==false and .digest==$digest and .workflow_run.id==$run'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > qualified.zip
+          echo "$ARTIFACT_SHA  qualified.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, hashlib
+          names={"DeckBild-Lab-0.4.42.zip","SHA256SUMS","stability-tests.log","legacy-tests.log"}
+          with zipfile.ZipFile("qualified.zip") as z:
+              assert len(z.infolist())==len(names) and set(z.namelist())==names and z.testzip() is None
+              out=Path("release");out.mkdir()
+              for name in sorted(names):
+                  (out/name).write_bytes(z.read(name))
+          p=out/"DeckBild-Lab-0.4.42.zip"
+          expected=hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n"
+          assert (out/"SHA256SUMS").read_text()==expected
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+          PY
+      - name: Publish only the already qualified bytes to the ordinary updater
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.4.42 >/dev/null 2>&1; then
+            echo 'Existing release: verify only; never overwrite.'
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.41
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.4.42" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            cat > notes.md <<'EOF'
+          **Gerätetest-Update: unabhängige FSR-Zwischenberichte und Fehlertoleranz.**
+          
+          FSR-Kompatibilität und GPU-Zeitmessungen werden separat validiert und an den Supervisor übergeben, bevor der optionale Beobachtertest beginnt. Bei einem Fehler in der späteren Phase bleiben bereits bestätigte Ergebnisse erhalten; der private Bericht enthält einen begrenzten Fehlerstatus ohne Rohlogs. Absichtliches Stoppen vor Spielstart wird als Abbruch statt als Fehler erfasst. Messung bei geschlossenem Spiel starten und bis zur Spielphase durchlaufen lassen. Keine zusätzliche Schaltfläche.
+          
+          Keine Änderung der Spielinstallation, Startoptionen, Grafikprofile oder aktive Realism-Bildverarbeitung durch den neuen Test. Die isolierte Prüfung ist noch kein laufender Spielbeobachter. Abweichende Bibliotheken oder laufende Spiele blockieren den neuen Test. Alle Paket- und Forschungstests des gepinnten Builds bestanden; physische Kompatibilität der exakten Spielbibliotheken noch offen.
+          
+          Geprüfter Quellstand: https://github.com/linuskemmann-bot/DeckBild-Lab/commit/6037d5bc6925d7d398c77b6c0182e875c4491baf
+          Qualifizierung: https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/47185711219
+          EOF
+            gh release create v0.4.42 release/* --target "$TESTED_SHA" --latest --title 'DeckBild Lab 0.4.42 – Fehlertolerante FSR-Messung' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.4.42 --pattern DeckBild-Lab-0.4.42.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-Lab-0.4.42.zip release/DeckBild-Lab-0.4.42.zip
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum release/DeckBild-Lab-0.4.42.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.4.42" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.42.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.4.42" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
