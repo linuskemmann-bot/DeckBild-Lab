@@ -1,0 +1,60 @@
+name: Qualify compact GPU cost receipt
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['.github/workflows/compact-cost-receipt.yml','native_render_evidence.py','test_native_render_evidence.py','test_native_report_integration.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-compact-gpu-evidence
+          run-id: 47071677374
+          github-token: ${{ github.token }}
+          path: compact-fixture
+      - name: Validate actual isolated fixture costs without relabeling as native
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from native_render_evidence import compact_cost
+          p=list(Path("compact-fixture").rglob("compact-evidence.json"))
+          assert len(p)==1
+          rows=json.loads(p[0].read_text())
+          assert len(rows)==8 and all(r["source"]=="synthetic_warp" for r in rows)
+          keys=("generation","duration_ticks","timestamp_frequency","logical_buffer_bytes","allocation_estimate_bytes","full_texture_copy_bytes")
+          costs=[compact_cost({k:r[k] for k in keys}) for r in rows]
+          assert [c["generation"] for c in costs]==list(range(1,9))
+          assert len({c["allocation_estimate_bytes"] for c in costs})==1
+          print("PASS: eight actual synthetic GPU timing/allocation receipts validated without upgrading their provenance")
+          PY
+      - name: Verify exact released Lab package and overlay research validator
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.37/DeckBild-Lab-0.4.37.zip
+          echo '88036160cbd098b5a69e9f7ed023ce32fa6efa613c4ed3db4b5388942107ad2f  /tmp/lab.zip' | sha256sum -c
+          unzip -q /tmp/lab.zip -d fixture
+          cp native_render_evidence.py "fixture/DeckBild Lab/"
+          python3 -m compileall -q fixture
+      - name: Test timing receipt and legacy one-button report regression
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
+          cd /tmp
+          python3 -m unittest -v test_native_render_evidence test_native_report_integration test_native_dispatch_receipt test_semantic_evidence test_fixed_measurement test_stability_run test_observer_preflight 2>&1 | tee "$GITHUB_WORKSPACE/compact-cost-tests.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compact-cost-regression
+          path: compact-cost-tests.log
+          if-no-files-found: warn
