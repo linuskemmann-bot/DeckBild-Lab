@@ -2,7 +2,7 @@ name: Qualify compact GPU statistics
 on:
   push:
     branches: [experimental/stability-0.4.32]
-    paths: ['.github/workflows/compact-gpu-statistics.yml']
+    paths: ['.github/workflows/compact-gpu-statistics.yml','experiments/native-render-probe/AdaptiveSemanticSession.h','experiments/native-render-probe/CompactSemanticFixture.cpp']
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,7 +37,7 @@ jobs:
           fc /b original.log compact.log
           if errorlevel 1 exit /b 1
           type compact.log
-      - name: Reuse compact buffers, validate actual timestamps and exact source parity
+      - name: Reuse compact buffers, validate actual adaptive sessions, timestamps and exact source parity
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
