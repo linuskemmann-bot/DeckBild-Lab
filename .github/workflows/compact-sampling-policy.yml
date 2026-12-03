@@ -1,0 +1,21 @@
+name: Qualify adaptive compact sampling policy
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['.github/workflows/compact-sampling-policy.yml','experiments/native-render-probe/CompactSamplingPolicy.h','experiments/native-render-probe/CompactSamplingPolicyFixture.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and run portable policy fixture
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all experiments/native-render-probe/CompactSamplingPolicyFixture.cpp -o /tmp/compact-policy
+          /tmp/compact-policy
