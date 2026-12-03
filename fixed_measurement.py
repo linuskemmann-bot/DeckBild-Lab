@@ -215,7 +215,7 @@ class FixedMeasurement:
                 return {"error":"save_failed"}
             try:
                 hw=Hardware().sample()
-                data={"lab_version":"0.4.36","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
+                data={"lab_version":"0.4.37","bridge_protocol":1,"requested_profile":{"app_id":292030,"api":"unknown","scale":"unknown","fg":"unknown"},"hardware":hw}
                 self.slot("environment","passed" if hw else "partial","ok" if hw else "missing_sensors",data)
                 if self.live_start:
                     self.phase="gameplay";self.persist()
@@ -355,11 +355,15 @@ class FixedMeasurement:
         inventory=data.get("render_inventory")
         catalog=data.get("interface_catalog")
         capabilities=data.get("vulkan_capabilities")
+        compatibility=data.get("observer_preflight")
         if inventory is not None and len(inventory["runtime_samples"])>=5:return
         try:
             account=pwd.getpwnam(self.user) if self.user else pwd.getpwuid(os.geteuid())
             home=Path(account.pw_dir);uid=account.pw_uid
             profiler=self.render_profiler
+            if compatibility is None:
+                from observer_preflight import scan as scan_observer
+                compatibility=await asyncio.to_thread(scan_observer,home,uid)
             if catalog is None:
                 from interface_catalog import scan as scan_catalog
                 try:catalog=await asyncio.to_thread(scan_catalog,home)
@@ -382,6 +386,7 @@ class FixedMeasurement:
         if inventory is not None:data["render_inventory"]=inventory
         if catalog is not None:data["interface_catalog"]=catalog
         if capabilities is not None:data["vulkan_capabilities"]=capabilities
+        if compatibility is not None:data["observer_preflight"]=compatibility
         environment(data)
         self.slot("environment",row["status"],row["reason"],data)
     async def measure_game(self):
