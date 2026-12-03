@@ -83,6 +83,14 @@ class HostSession:
                 status[name]="invalid"
         data["stream_status"]=status
         return canonical(data,self.run)
+    def revoke(self):
+        # Cleanup is allowed even after runtime qualification is lost. Never
+        # remove a foreign marker; only the exact inode and bytes we created.
+        require(self.fd is not None and self.marker_identity is not None)
+        raw,identity=self.read(MARKER,33)
+        if raw is None:return
+        require((raw,identity)==((self.run+"\n").encode(),self.marker_identity))
+        os.unlink(MARKER,dir_fd=self.fd);os.fsync(self.fd)
     def stop(self):
         if self.frozen is not None:return self.frozen
         self.guard();require(self.marker_identity is not None)
