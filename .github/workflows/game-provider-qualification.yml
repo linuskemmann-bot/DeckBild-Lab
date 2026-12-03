@@ -10,6 +10,9 @@ on:
       - 'fsr_benchmark_child.py'
       - 'fsr_report.py'
       - 'test_game_provider_trial.py'
+      - 'test_fixed_measurement.py'
+      - 'test_pacing_analysis.py'
+      - 'pacing_analysis.py'
       - 'experiments/native-render-probe/ProviderFixture.cpp'
   workflow_dispatch:
 permissions:
@@ -142,6 +145,10 @@ jobs:
           assert all(x in s for x in ('Messung stoppen','startMeasurement(null,true)','Tiefendaten','Bewegungsdaten'))
           assert all(x not in s for x in ('FSR-Hardwaretest starten','FSR-Bericht kopieren'))
           PY
+      - name: Verify the exact pacing test revision
+        run: |
+          test "$(git hash-object pacing_analysis.py)" = 2fb3d0f4038ee67a2007745bd884218cbb87bd3c
+          test "$(git hash-object test_pacing_analysis.py)" = 4bce12f84c41adf00af22a86422677167330c084
       - name: Test experimental compact-cost contract separately from the release package
         run: |
           python3 -m unittest -v test_native_report_integration test_native_render_evidence

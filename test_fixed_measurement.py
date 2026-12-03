@@ -54,6 +54,8 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.root=Path(d.name);self.settings=self.root/"DeckBild Lab";self.settings.mkdir()
         self.c=fm.FixedMeasurement(Plugin(),self.settings,self.root/"runtime","deck");self.peer=Peer();self.c.bridge=self.peer
     async def test_fixed_order_single_receipt(self):
+        from fixed_provider_trial import result as provider_result
+        fsr_data=fsr();fsr_data["provider_trial"]=provider_result("ok",1)
         events=[]
         def benchmark(name,report):
             class Fake:
@@ -78,7 +80,7 @@ class Test(unittest.IsolatedAsyncioTestCase):
         async def instant(_):await real_sleep(0)
         tick=iter(range(0,4000,70))
         fake_time=SimpleNamespace(time=time.time,monotonic=lambda:next(tick))
-        with patch.object(fm,"HardwareBenchmark",benchmark("hardware",hardware())),patch.object(fm,"FSRBenchmark",benchmark("fsr",fsr())),patch.object(fm,"time",fake_time),patch.object(fm.asyncio,"sleep",instant),patch.object(self.c,"collector",collector),patch.object(fm.Hardware,"sample",return_value={"gpu_busy_pct":0.0}):
+        with patch.object(fm,"HardwareBenchmark",benchmark("hardware",hardware())),patch.object(fm,"FSRBenchmark",benchmark("fsr",fsr_data)),patch.object(fm,"time",fake_time),patch.object(fm.asyncio,"sleep",instant),patch.object(self.c,"collector",collector),patch.object(fm.Hardware,"sample",return_value={"gpu_busy_pct":0.0}):
             p=await self.c.begin("%command%");self.assertEqual(p["phase"],"prepared")
             await self.c.confirm(p["launch"]);await self.c.task
         self.assertEqual(events,["hardware","fsr"])
@@ -88,6 +90,7 @@ class Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.c.box.pending()),1)
         raw=self.c.box.pending()[0].read_bytes();self.assertEqual(raw,encode(json.loads(raw)))
         self.assertNotIn(b"DIAG %command%",raw);self.assertFalse(json.loads(raw)["execution"])
+        self.assertEqual(json.loads(raw)["stages"]["fsr"]["data"]["provider_trial"],fsr_data["provider_trial"])
         self.assertEqual(self.c.box.enqueue(self.c.report),self.c.receipt)
     async def test_startup_process_gap_keeps_session_until_real_frames(self):
         from unittest.mock import AsyncMock
