@@ -55,6 +55,8 @@ def fsr_isolated_cost(fsr):
         rows = case["modes"]["same-on"]
         costs = sorted(1000 * r["model_ticks"] / r["frequency"] for r in rows)
         result.append({"output_extent": case["output_extent"], "sample_count": len(costs),
+                       "model_sha256": fsr["model_sha256"],
+                       "timed_scope": "model_pack_and_processing_in_d3d12_fsr_fixture",
                        "isolated_model_stage_median_ms": round(statistics.median(costs), 4),
                        "isolated_model_stage_p95_ms": round(costs[math.ceil(.95 * len(costs)) - 1], 4),
                        "actual_game_route": False})
@@ -93,8 +95,13 @@ def analyze(raw):
         for name, row in hw["summary"].items():
             repeats = [v for v in hw["runs"] if v["model"] == name]
             models.append({"model": name, "output_extent": [1280, 800],
+                           "model_sha256": repeats[0]["model_sha256"],
+                           "timed_scope": "standalone_architecture_total_vulkan_fixture",
                            "isolated_total_p95_ms": row["total"]["worst_run_p95_ms"],
                            "allocation_bytes_max": max(v["metrics"]["owned_buffer_image_allocation_bytes"] for v in repeats)})
+    fsr_stages = fsr_isolated_cost(fsr)
+    same_weights = bool(models and fsr_stages and any(
+        a["model_sha256"] == b["model_sha256"] for a in models for b in fsr_stages))
     return {"schema": "pacing-analysis-v1", "source": "validated_fixed_measurement",
             "gameplay_status": report["stages"]["gameplay"]["status"],
             "observer_status": game.get("observation_status", "missing"),
@@ -103,7 +110,9 @@ def analyze(raw):
             "hardware_status": report["stages"]["hardware"]["status"],
             "isolated_models": models,
             "fsr_status": report["stages"]["fsr"]["status"],
-            "isolated_fsr_model_stages": fsr_isolated_cost(fsr),
+            "isolated_fsr_model_stages": fsr_stages,
+            "benchmark_comparability": "same_weights_different_fixture" if same_weights else
+                "different_weights_or_missing_benchmark",
             "interpretation": "Presentation p95 margins are time-to-display-target only. They are not spare GPU time, native FPS, or an active Realism qualification. Isolated model times must not be added to or subtracted from gameplay values without in-game GPU timestamps and matching geometry."}
 
 
