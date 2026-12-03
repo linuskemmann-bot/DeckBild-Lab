@@ -32,6 +32,13 @@ class NativeIntegration(unittest.IsolatedAsyncioTestCase):
                 if op=="native_snapshot":
                     actual="f"*32 if mode=="foreign" else run
                     data=empty(actual);data["ffx"]=[{**row(),"run_id":actual}];data["semantic"]=[{"offset_ms":10,"batch":batch()}]
+                    if mode in ("cost","bad_cost"):
+                        from test_semantic_evidence import histogram
+                        from test_native_render_evidence import NativeRenderEnvelope
+                        data["semantic"][0]["batch"]["rows"][6]["size"]=[1280,800]
+                        cost=NativeRenderEnvelope().cost()
+                        if mode=="bad_cost":cost["timestamp_frequency"]=0
+                        data["histograms"]=[{"offset_ms":20,"semantic_index":0,"sample":histogram(),"cost":cost}]
                     if mode=="interval":
                         from test_semantic_session_receipt import sample
                         data=empty(run);data["intervals"]=[{"offset_ms":5000,"sample":sample()}]
@@ -64,6 +71,22 @@ class NativeIntegration(unittest.IsolatedAsyncioTestCase):
         report,ops=await self.run_case("late")
         self.assertIn("native_snapshot",ops)
         self.assertEqual(report["stages"]["gameplay"]["data"]["native_evidence_status"],"reported")
+    async def test_compact_cost_reaches_canonical_private_outbox(self):
+        report,ops=await self.run_case("cost")
+        data=report["stages"]["gameplay"]["data"]
+        self.assertEqual(data["native_evidence_status"],"reported")
+        a=analyze(report)
+        cost=a["native_evidence_summary"]["compact_pass_cost"]
+        self.assertAlmostEqual(cost["dispatch_barrier_ms_total"],.8)
+        self.assertEqual(cost["max_single_pass_buffer_allocation_estimate_bytes"],196608)
+        self.assertFalse(cost["full_frame_overhead_measured"])
+        self.assertFalse(a["gpu_execution_verified"])
+    async def test_invalid_cost_keeps_ordinary_frame_data(self):
+        report,ops=await self.run_case("bad_cost")
+        data=report["stages"]["gameplay"]["data"]
+        self.assertEqual(data["native_evidence_status"],"invalid_receipt")
+        self.assertNotIn("native_render_evidence",data)
+        self.assertEqual(data["segments"][0]["sample_count"],3)
     async def test_interval_only_reaches_same_outbox(self):
         report,ops=await self.run_case("interval")
         d=report["stages"]["gameplay"]["data"]
