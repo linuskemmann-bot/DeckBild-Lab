@@ -9,7 +9,8 @@ def receipt(p95=23, hardware=True):
     window = {"offset_s": 30, "n": 1500, "mean_ms": 19.8, "over33": 20,
               "p95_ms_upper_bin": p95, "over50": 2,
               "hardware": {"gpu_busy_pct": 99.3, "gpu_clock_mhz": 1500}}
-    model = {"model": "w12_f2", "metrics": {"owned_buffer_image_allocation_bytes": 58820112}}
+    model = {"model": "w12_f2", "model_sha256": "a" * 64,
+             "metrics": {"owned_buffer_image_allocation_bytes": 58820112}}
     return {"stages": {
         "environment": {"data": {"requested_profile": {"scale": "stock"},
                                  "native_route": {"state": "mapped_game", "api": "dx12"},
@@ -29,6 +30,7 @@ class PacingTests(unittest.TestCase):
         self.assertEqual(result["windows"][0]["presentation_p95_margin_ms"]["40"], 2.0)
         self.assertLess(result["windows"][0]["presentation_p95_margin_ms"]["50"], 0)
         self.assertEqual(result["isolated_models"][0]["isolated_total_p95_ms"], 2.8)
+        self.assertEqual(result["benchmark_comparability"], "different_weights_or_missing_benchmark")
         self.assertNotIn("available_gpu_ms", result["windows"][0])
         self.assertEqual(result["observer_status"], "missing")
         self.assertEqual(result["input_route"]["state"], "native_route_unobserved")
@@ -54,12 +56,17 @@ class PacingTests(unittest.TestCase):
         source = receipt()
         source["stages"]["fsr"] = {"status": "passed", "data": {
             "status": "passed", "physical_device_reported": True, "actual_game_route": False,
+            "model_sha256": "b" * 64,
             "timing": {"status": "passed", "cases": [{"output_extent": [1280, 800],
                 "modes": {"same-on": [{"model_ticks": n, "frequency": 1000000} for n in (4000, 5000, 6000)]}}]}}}
         with patch("pacing_analysis.canonical", side_effect=lambda r: r):
             result = analyze(source)
         self.assertEqual(result["isolated_fsr_model_stages"][0]["isolated_model_stage_p95_ms"], 6)
         self.assertFalse(result["isolated_fsr_model_stages"][0]["actual_game_route"])
+        self.assertEqual(result["benchmark_comparability"], "different_weights_or_missing_benchmark")
+        source["stages"]["fsr"]["data"]["model_sha256"] = "a" * 64
+        with patch("pacing_analysis.canonical", side_effect=lambda r: r):
+            self.assertEqual(analyze(source)["benchmark_comparability"], "same_weights_different_fixture")
         source["stages"]["fsr"]["data"]["physical_device_reported"] = False
         with patch("pacing_analysis.canonical", side_effect=lambda r: r):
             self.assertEqual(analyze(source)["isolated_fsr_model_stages"], [])
