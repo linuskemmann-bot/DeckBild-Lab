@@ -5,7 +5,7 @@ import argparse,ast,copy,hashlib,json,stat,zipfile
 from pathlib import Path,PurePosixPath
 ROOT="DeckBild Lab/"
 BASE_SHA="88036160cbd098b5a69e9f7ed023ce32fa6efa613c4ed3db4b5388942107ad2f"
-PYTHON=("fixed_measurement.py",)
+PYTHON=("fixed_measurement.py","fixed_report.py")
 def sha(data):return hashlib.sha256(data).hexdigest()
 def require(value):
     if not value:raise ValueError("package invariant")
