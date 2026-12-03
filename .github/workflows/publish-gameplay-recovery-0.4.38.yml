@@ -22,13 +22,14 @@ jobs:
           ref: 7dc5854c3dbe705e2669609676d276870aed0398
           path: released-source
           persist-credentials: false
-      - name: Build exact package preserving all GPU binaries
+      - name: Build exact package preserving all GPU binaries and accepting new receipt version
         run: |
           set -euo pipefail
           curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.37/DeckBild-Lab-0.4.37.zip
           python3 build_gameplay_recovery_package.py /tmp/lab.zip . out
           (cd out && sha256sum -c SHA256SUMS)
           python3 -m compileall -q out/fixture
+          python3 -c 'import sys; sys.path.insert(0,"out/fixture/DeckBild Lab"); import fixed_measurement, fixed_report; assert "0.4.38" in open(fixed_report.__file__).read() and "0.4.38" in open(fixed_measurement.__file__).read()'
           node --check 'out/fixture/DeckBild Lab/dist/index.js'
           python3 - <<'PY'
           from pathlib import Path
