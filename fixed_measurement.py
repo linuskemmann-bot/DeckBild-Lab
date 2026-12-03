@@ -417,7 +417,7 @@ class FixedMeasurement:
         worker=asyncio.create_task(self.collector())
         material_task=None
         first=time.monotonic() if self.live_start else None;deadline=time.monotonic()+(1800 if self.live_start else 900);ended=False
-        native_attempts=0;native_next=0
+        native_attempts=0;native_next=0;idle_since=None
         try:
             # Run the low-priority index reader alongside, never before, frame collection.
             if self.report["stages"]["environment"].get("data",{}).get("requested_profile",{}).get("scale")=="stock":
@@ -435,7 +435,12 @@ class FixedMeasurement:
                     active=self.store.active
                     running=bool(active and active.get("app_id")==292030)
                     p={"running":running,"seen_running":first is not None and not running and await self.idle()}
-                if p.get("running") is True:
+                # A launcher/process gap is not a completed game session. Independent
+                # collector focus also keeps telemetry alive when the bridge misses it.
+                active=self.store.active
+                focused=bool(active and active.get("app_id")==292030)
+                if p.get("running") is True or focused:
+                    idle_since=None
                     # A producer may be qualified only after the actual game launches.
                     if type(p.get("native_evidence_protocol")) is int and p["native_evidence_protocol"]==1:native_protocol=True
                     if first is None:first=time.monotonic();deadline=first+1800
@@ -444,8 +449,15 @@ class FixedMeasurement:
                     if native_attempts<3 and self.report["stages"]["environment"].get("data",{}).get("requested_profile",{}).get("scale")=="stock" and time.monotonic()>=native_next and not self.stop_requested:
                         native_attempts+=1;native_next=time.monotonic()+30
                         await self.native_route()
-                elif p.get("seen_running") is True:
-                    ended=True;break
+                elif first is not None and p.get("seen_running") is True:
+                    # Wait for explicit stop or a sustained, independently idle state
+                    # AFTER a meaningful session. Short startup gaps remain armed.
+                    if self.elapsed>=120 and await self.idle():
+                        now=time.monotonic()
+                        if idle_since is None:idle_since=now
+                        elif now-idle_since>=20:ended=True;break
+                    else:idle_since=None
+                    self.phase="waiting_game" if self.elapsed<120 else "gameplay"
                 await asyncio.sleep(2)
         except (ValueError,OSError,asyncio.TimeoutError) as e:observation_error=observer_reason(e)
         finally:
@@ -498,9 +510,10 @@ class FixedMeasurement:
         data["render_inputs"]=render_inputs(data)
         finished=ended or self.stop_requested
         ok=finished and self.elapsed>=120 and pstatus==ostatus=="passed"
-        reason=("ok" if ok else observation_error if obs is None and observation_error else
-                "game_timeout" if not finished else "short_session" if self.elapsed<120 else
-                "performance_missing" if pstatus=="missing" else "gameplay_incomplete")
+        reason=("ok" if ok else "game_timeout" if not finished else
+                "performance_missing" if pstatus=="missing" and self.elapsed>=120 else
+                observation_error if obs is None and observation_error and pstatus!="missing" else
+                "short_session" if self.elapsed<120 else "gameplay_incomplete")
         self.slot("gameplay","passed" if ok else "partial" if obs or retained else "failed",reason,data)
     async def run(self):
         reason="not_started"
