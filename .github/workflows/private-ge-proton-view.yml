@@ -8,7 +8,7 @@ permissions:
 jobs:
   ge-proton:
     runs-on: ubuntu-22.04
-    timeout-minutes: 18
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
         with:
