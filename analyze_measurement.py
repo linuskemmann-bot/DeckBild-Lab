@@ -63,11 +63,15 @@ def analyze(report):
                    "runtime_tags_verified":False,"priority":"semantic_candidate" if tags else "unknown"},
       "xess":{"execute_import":xess,"frame_tag_import":fg,"runtime_verified":False},
     }
+    from managed_alpha_analysis import assess_managed
+    managed=assess_managed(game,env.get("requested_profile",{}),stages["gameplay"]["reason"])
+    routes["managed_ffx"]={"metadata_reported":managed["status"]=="reported_metadata",
+                           "runtime_approved":False,"native_frame_verified":False}
     inputs=game.get("render_inputs",{})
     areas={}
     for role in ("depth","motion"):
         row=inputs.get(role,{})
-        areas[role]={"status":row.get("status","unavailable"),"candidate_route":"ffx" if ffx else None,
+        areas[role]={"status":row.get("status","unavailable"),"candidate_route":"managed_ffx" if managed["status"]=="reported_metadata" and row.get("status")=="dispatch_metadata" else "ffx" if ffx else None,
                      "raw_buffer_captured":row.get("raw_buffer_captured",False)}
     for role in ("normals","roughness","albedo","specular_albedo","emissive","ao","shadows","reflection","transparency","hudless_color","exposure"):
         areas[role]={"status":"unavailable","candidate_route":"streamline" if tags else None,"raw_buffer_captured":False}
@@ -113,8 +117,8 @@ def analyze(report):
                             "memory_budget_advertised":"VK_EXT_memory_budget" in extensions,
                             "drm_samples":len(drm),"drm_intervals":sum(r["interval_ms"] is not None for r in drm)},
             "inputs":areas,"native_evidence_summary":native,"gpu_execution_verified":False,
-            "isolated_provider":provider,
-            "next_gate":provider["next_gate"] if not native else "runtime_semantic_and_ffx_receipt"}
+            "isolated_provider":provider,"managed_alpha":managed,
+            "next_gate":managed["next_gate"] if managed["selected"] else provider["next_gate"] if not native else "runtime_semantic_and_ffx_receipt"}
 if __name__=="__main__":
     if len(sys.argv)!=2:raise SystemExit("usage: analyze_measurement.py report.json")
     path=Path(sys.argv[1])
