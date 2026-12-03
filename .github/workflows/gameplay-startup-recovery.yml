@@ -25,7 +25,7 @@ jobs:
           curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.37/DeckBild-Lab-0.4.37.zip
           echo '88036160cbd098b5a69e9f7ed023ce32fa6efa613c4ed3db4b5388942107ad2f  /tmp/lab.zip' | sha256sum -c
           unzip -q /tmp/lab.zip -d fixture
-          cp fixed_measurement.py "fixture/DeckBild Lab/"
+          cp fixed_measurement.py fixed_report.py "fixture/DeckBild Lab/"
           python3 -m compileall -q fixture
       - name: Test full fixed measurement lifecycle and startup gap
         run: |
