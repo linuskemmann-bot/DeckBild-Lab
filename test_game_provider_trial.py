@@ -33,6 +33,7 @@ class GameProviderTrialTests(unittest.TestCase):
 
     def runner(self, fixture, shader, dll, prefix, env):
         self.assertEqual(env["DECKBILD_PHYSICAL_D3D12"], "1")
+        self.assertEqual(env["DECKBILD_SESSION_FIXTURE"], "1")
         self.assertEqual(env["DECKBILD_PROVIDER_VERSION"], "3.1.6")
         self.assertNotEqual(dll.parent, self.game)
         (prefix.parent / "output-3.1.6.bin").write_bytes(b"valid-output")
@@ -76,6 +77,7 @@ class GameProviderTrialTests(unittest.TestCase):
     def test_deck_route_uses_separate_prefix_and_keeps_game_untouched(self):
         def fake_launch(base, steam, exe, strategy, probe, env, args, log):
             self.assertEqual(env["DECKBILD_PHYSICAL_D3D12"], "1")
+            self.assertEqual(env["DECKBILD_SESSION_FIXTURE"], "1")
             self.assertEqual(env["DECKBILD_PROVIDER_VERSION"], "3.1.6")
             self.assertNotIn(str(self.game), args[2])
             prefix = Path(args[3][2:].replace("\\", "/"))

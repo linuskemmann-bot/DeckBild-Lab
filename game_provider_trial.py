@@ -67,7 +67,7 @@ def trial(game, candidate, fixture, shader, hashes, version, run=None, temp_pare
         (forwarded / PROVIDER).write_bytes(provider)
         (forwarded / ".deckbild-native-session").write_text(RUN + "\n", encoding="ascii")
         env = dict(os.environ, DECKBILD_PROVIDER_VERSION=version,
-                   DECKBILD_PHYSICAL_D3D12="1")
+                   DECKBILD_PHYSICAL_D3D12="1", DECKBILD_SESSION_FIXTURE="1")
         for folder in (direct, forwarded):
             if run(fixture, shader, folder / LOADER, folder / "output", env) != 0:
                 raise ValueError("isolated provider failed")
@@ -99,7 +99,7 @@ def deck_trial(game, candidate, fixture, shader, hashes, version, route, home, i
         if not idle():
             raise ValueError("game running or insufficient memory")
         env = environment.copy()
-        env.update({k: extra[k] for k in ("DECKBILD_PROVIDER_VERSION", "DECKBILD_PHYSICAL_D3D12")})
+        env.update({k: extra[k] for k in ("DECKBILD_PROVIDER_VERSION", "DECKBILD_PHYSICAL_D3D12", "DECKBILD_SESSION_FIXTURE")})
         rc, _, actual = full_launch(base, steam, exe, strategy, probe, env,
                                     [win(fixture_path), win(shader_path), win(dll), win(prefix)],
                                     prefix.parent / "launch.log")
