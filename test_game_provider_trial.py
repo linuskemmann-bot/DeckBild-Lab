@@ -70,7 +70,7 @@ class GameProviderTrialTests(unittest.TestCase):
             if args[2].parent.name == "forwarded":
                 (args[3].parent / (".deckbild-native-" + RUN + ".jsonl")).unlink()
             return 0
-        with self.assertRaises(FileNotFoundError):
+        with self.assertRaisesRegex(ValueError,"isolated provider failed"):
             trial(self.game, self.candidate, self.fixture, self.shader,
                   self.hashes, "3.1.6", missing)
 
@@ -137,14 +137,14 @@ class GameProviderTrialTests(unittest.TestCase):
         def invoke(game,candidate,fixture,shader,expected,version,route,home,idle):
             self.assertEqual(game,self.game)
             self.assertEqual(expected,self.hashes)
-            self.assertEqual(version,"3.1.6")
+            self.assertEqual(version,"auto")
             self.assertTrue(idle())
             for path in (candidate,fixture,shader):
                 self.assertNotEqual(path.parent,bundle)
                 self.assertEqual(path.parent.parent,self.root)
                 self.assertEqual(path.read_bytes(),files[path.name])
             return {"output_equal":True,"game_qualified":False,"dispatch_samples":2,
-                    "version":version,"loader_sha256":expected[LOADER],
+                    "version":"3.1.2","loader_sha256":expected[LOADER],
                     "provider_sha256":expected[PROVIDER],"candidate_sha256":expected["candidate"],
                     "scope":"copied_game_binaries_isolated_physical_d3d12"}
         with patch.multiple(f,CANDIDATE=self.hashes["candidate"],
@@ -155,6 +155,7 @@ class GameProviderTrialTests(unittest.TestCase):
             result=f.run_fixed(bundle,self.root,None,lambda:True)
             self.assertEqual(result["status"],"passed")
             self.assertEqual(result["dispatch_samples"],2)
+            self.assertEqual(result["version"],"3.1.2")
             self.assertEqual(result["loader_sha256"],self.hashes[LOADER])
             self.assertFalse(result["game_qualified"])
             launch.assert_called_once()
@@ -165,6 +166,29 @@ class GameProviderTrialTests(unittest.TestCase):
         self.assertEqual({p.name:p.read_bytes() for p in self.game.iterdir()},self.before)
         self.assertFalse(list(self.root.glob(".deckbild-provider-bundle-*")))
 
+    def test_auto_selects_exact_direct_version_for_forwarder(self):
+        seen=[]
+        def runner(fixture,shader,dll,prefix,env):
+            seen.append(env["DECKBILD_PROVIDER_VERSION"])
+            self.assertEqual(env["DECKBILD_METADATA_ONLY"],"1")
+            (prefix.parent/"output-3.1.2.bin").write_bytes(b"identical")
+            if dll.parent.name=="forwarded":
+                (prefix.parent/(".deckbild-native-"+RUN+".jsonl")).write_bytes(line(row()))
+            return 0
+        report=trial(self.game,self.candidate,self.fixture,self.shader,self.hashes,"auto",runner)
+        self.assertEqual(seen,["auto","3.1.2"])
+        self.assertEqual(report["version"],"3.1.2")
+        self.assertTrue(report["output_equal"])
+
+    def test_diagnosis_is_allowlisted_and_never_uploads_raw_logs(self):
+        from game_provider_trial import launch_diagnostic
+        from fixed_provider_trial import result,canonical
+        error=launch_diagnostic("direct",b"provider_stage=adapter\nprovider_stage=query\n/private/path secret",25,1)
+        row=canonical(result("trial_failed",version="auto",diagnostic=error.diagnostic))
+        self.assertEqual(row["diagnostic"],{"mode":"direct","stage":"query","outer_exit":25,"child_exit":1})
+        self.assertNotIn("secret",json.dumps(row))
+        with self.assertRaises(ValueError):
+            canonical(dict(row,diagnostic=dict(row["diagnostic"],stage="/private/path")))
 
 if __name__ == "__main__":
     unittest.main()

@@ -83,12 +83,14 @@ jobs:
           Copy-Item candidate/NativeSessionForwarder.dll forwarded/amd_fidelityfx_loader_dx12.dll
           $run = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
           [IO.File]::WriteAllText((Join-Path $PWD "forwarded/.deckbild-native-session"),"$run`n")
-          $env:DECKBILD_PROVIDER_VERSION='3.1.6'
+          $env:DECKBILD_PROVIDER_VERSION='auto'
+          $env:DECKBILD_METADATA_ONLY='1'
           $env:DECKBILD_SESSION_FIXTURE='1'
           Remove-Item Env:DECKBILD_PHYSICAL_D3D12 -ErrorAction SilentlyContinue
           foreach ($dir in @('direct','forwarded')) {
             & ./provider-fixture.exe experiments/native-render-probe/BufferStatistics.hlsl "$dir/amd_fidelityfx_loader_dx12.dll" "$dir/output"
             if ($LASTEXITCODE -ne 0) { throw 'Isolated SDK trial failed' }
+            $env:DECKBILD_PROVIDER_VERSION='3.1.6'
           }
           if ((Get-FileHash direct/output-3.1.6.bin).Hash -ne (Get-FileHash forwarded/output-3.1.6.bin).Hash) { throw 'Forwarded output differs' }
           python -c "from pathlib import Path; from native_dispatch_receipt import parse; p=Path('forwarded/.deckbild-native-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jsonl'); rows=parse(p.read_bytes(),'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'); assert rows and all(r['provider_rc']==0 for r in rows); print('WARP receipt samples:',len(rows))"
@@ -130,7 +132,7 @@ jobs:
         with:
           name: isolated-game-provider-fixture-research
           path: research
-      - name: Build exact 0.4.40 device-test candidate
+      - name: Build exact 0.4.41 device-test candidate
         run: |
           set -euo pipefail
           curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.39/DeckBild-Lab-0.4.39.zip
@@ -173,9 +175,9 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: Lab-0.4.40-device-test-qualified
+          name: Lab-0.4.41-device-test-qualified
           path: |
-            out/DeckBild-Lab-0.4.40.zip
+            out/DeckBild-Lab-0.4.41.zip
             out/SHA256SUMS
             out/*-tests.log
           if-no-files-found: error

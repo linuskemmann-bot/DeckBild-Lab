@@ -22,6 +22,26 @@ ORIGINAL = "DeckBildNativeOriginal.dll"
 RUN = "b" * 32
 VERSION = re.compile(r"[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,3}\Z")
 HEX = re.compile(r"[a-f0-9]{64}\Z")
+COMPAT = re.compile(r"3\.1\.(0|[1-9][0-9]{0,2})\Z")
+STAGES = {"launch","adapter","shader","loader","query","dispatch","compare","output","complete",
+          "identity","output_missing","output_mismatch","receipt_missing","receipt_invalid","unknown"}
+class TrialError(ValueError):
+    def __init__(self, mode, stage, outer=None, child=None):
+        super().__init__("isolated provider failed" if stage!="output_mismatch" else "forwarded output mismatch")
+        self.diagnostic={"mode":mode,"stage":stage,"outer_exit":outer,"child_exit":child}
+
+def launch_diagnostic(mode, raw, rc, actual):
+    markers=re.findall(rb"(?m)^provider_stage=([a-z_]+)\r?$",raw)
+    stage=markers[-1].decode("ascii") if markers else "launch"
+    if stage not in STAGES:stage="unknown"
+    return TrialError(mode,stage,rc,actual)
+
+def output_version(folder):
+    files=list(folder.glob("output-*.bin"))
+    if len(files)!=1:raise TrialError("direct","output_missing")
+    name=files[0].name[len("output-"):-len(".bin")]
+    if not COMPAT.fullmatch(name):raise TrialError("direct","query")
+    return name
 
 
 def checked_file(path, expected):
@@ -40,7 +60,7 @@ def checked_file(path, expected):
 
 
 def trial(game, candidate, fixture, shader, hashes, version, run=None, temp_parent=None):
-    if not isinstance(version, str) or not VERSION.fullmatch(version):
+    if not isinstance(version, str) or not (version=="auto" or VERSION.fullmatch(version)):
         raise ValueError("unsupported version label")
     if set(hashes) != {LOADER, PROVIDER, "candidate"}:
         raise ValueError("missing exact file identity")
@@ -67,18 +87,29 @@ def trial(game, candidate, fixture, shader, hashes, version, run=None, temp_pare
         (forwarded / PROVIDER).write_bytes(provider)
         (forwarded / ".deckbild-native-session").write_text(RUN + "\n", encoding="ascii")
         env = dict(os.environ, DECKBILD_PROVIDER_VERSION=version,
-                   DECKBILD_PHYSICAL_D3D12="1", DECKBILD_SESSION_FIXTURE="1")
+                   DECKBILD_PHYSICAL_D3D12="1", DECKBILD_SESSION_FIXTURE="1",
+                   DECKBILD_METADATA_ONLY="1")
         for folder in (direct, forwarded):
             if run(fixture, shader, folder / LOADER, folder / "output", env) != 0:
-                raise ValueError("isolated provider failed")
-        a = (direct / ("output-" + version + ".bin")).read_bytes()
-        b = (forwarded / ("output-" + version + ".bin")).read_bytes()
-        if not a or a != b:
-            raise ValueError("forwarded output mismatch")
+                raise TrialError(folder.name,"launch")
+            if folder==direct and version=="auto":
+                version=output_version(direct)
+                env["DECKBILD_PROVIDER_VERSION"]=version
+        def read_output(folder):
+            p=folder / ("output-" + version + ".bin")
+            if not p.is_file() or p.is_symlink() or not 0<p.stat().st_size<=4*1024*1024:
+                raise TrialError(folder.name,"output_missing")
+            return p.read_bytes()
+        a,b=read_output(direct),read_output(forwarded)
+        if a != b:raise TrialError("compare","output_mismatch")
         receipt = forwarded / (".deckbild-native-" + RUN + ".jsonl")
-        rows = parse(receipt.read_bytes(), RUN)
+        if not receipt.is_file() or receipt.is_symlink():raise TrialError("forwarded","receipt_missing")
+        try:
+            if receipt.stat().st_size>64*1536:raise ValueError("receipt size")
+            rows = parse(receipt.read_bytes(), RUN)
+        except (OSError,ValueError,TypeError,KeyError):raise TrialError("forwarded","receipt_invalid") from None
         if not rows or any(row["provider_rc"] != 0 for row in rows):
-            raise ValueError("missing successful dispatch")
+            raise TrialError("forwarded","receipt_invalid")
         return {"schema": "exact-game-provider-isolated-trial-v1", "version": version,
                 "loader_sha256": hashes[LOADER], "provider_sha256": hashes[PROVIDER],
                 "candidate_sha256": hashes["candidate"], "dispatch_samples": len(rows),
@@ -99,11 +130,13 @@ def deck_trial(game, candidate, fixture, shader, hashes, version, route, home, i
         if not idle():
             raise ValueError("game running or insufficient memory")
         env = environment.copy()
-        env.update({k: extra[k] for k in ("DECKBILD_PROVIDER_VERSION", "DECKBILD_PHYSICAL_D3D12", "DECKBILD_SESSION_FIXTURE")})
-        rc, _, actual = full_launch(base, steam, exe, strategy, probe, env,
+        env.update({k: extra[k] for k in ("DECKBILD_PROVIDER_VERSION", "DECKBILD_PHYSICAL_D3D12", "DECKBILD_SESSION_FIXTURE", "DECKBILD_METADATA_ONLY")})
+        rc, raw, actual = full_launch(base, steam, exe, strategy, probe, env,
                                     [win(fixture_path), win(shader_path), win(dll), win(prefix)],
                                     prefix.parent / "launch.log")
-        return 0 if idle() and rc == 0 and actual == 0 else 1
+        if not idle():raise ValueError("game running or insufficient memory")
+        if rc!=0 or actual!=0:raise launch_diagnostic(prefix.parent.name,raw,rc,actual)
+        return 0
     return trial(game, candidate, fixture, shader, hashes, version, run, Path(home))
 
 

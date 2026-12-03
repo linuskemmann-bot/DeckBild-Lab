@@ -24,17 +24,17 @@ def validate(z):
 def build(base,source,payload,out):
     require(sha(base.read_bytes())==BASE_SHA)
     out.mkdir(parents=True,exist_ok=False)
-    dest=out/"DeckBild-Lab-0.4.40.zip"
+    dest=out/"DeckBild-Lab-0.4.41.zip"
     with zipfile.ZipFile(base) as old:
         original=validate(old)
         changes={ROOT+n:(source/n).read_bytes() for n in PYTHON}
         for name in ("fixed_measurement.py","fixed_report.py"):
             raw=old.read(ROOT+name);require(raw.count(b'"0.4.39"')==1)
-            if name=="fixed_report.py":raw=raw.replace(b'"0.4.39"',b'"0.4.39","0.4.40"')
-            else:raw=raw.replace(b'"0.4.39"',b'"0.4.40"')
+            if name=="fixed_report.py":raw=raw.replace(b'"0.4.39"',b'"0.4.39","0.4.40","0.4.41"')
+            else:raw=raw.replace(b'"0.4.39"',b'"0.4.41"')
             changes[ROOT+name]=raw
         for name in ("package.json","plugin.json"):
-            d=json.loads(old.read(ROOT+name));require(d["version"]=="0.4.39");d["version"]="0.4.40"
+            d=json.loads(old.read(ROOT+name));require(d["version"]=="0.4.39");d["version"]="0.4.41"
             changes[ROOT+name]=(json.dumps(d,indent=2)+"\n").encode()
         require(set(changes)<=original)
         new={}
