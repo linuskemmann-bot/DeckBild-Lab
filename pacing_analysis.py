@@ -5,6 +5,8 @@ neither GPU utilization nor a display FPS cap proves executable GPU headroom.
 """
 import argparse
 import json
+import math
+import statistics
 from pathlib import Path
 
 from fixed_report import canonical
@@ -41,10 +43,29 @@ def input_route(environment, game):
     }
 
 
+def fsr_isolated_cost(fsr):
+    """Use only timestamped, physical-device model-on fixture samples."""
+    if fsr.get("status") != "passed" or fsr.get("physical_device_reported") is not True or fsr.get("actual_game_route") is not False:
+        return []
+    timing = fsr.get("timing") or {}
+    if timing.get("status") != "passed":
+        return []
+    result = []
+    for case in timing.get("cases", []):
+        rows = case["modes"]["same-on"]
+        costs = sorted(1000 * r["model_ticks"] / r["frequency"] for r in rows)
+        result.append({"output_extent": case["output_extent"], "sample_count": len(costs),
+                       "isolated_model_stage_median_ms": round(statistics.median(costs), 4),
+                       "isolated_model_stage_p95_ms": round(costs[math.ceil(.95 * len(costs)) - 1], 4),
+                       "actual_game_route": False})
+    return result
+
+
 def analyze(raw):
     report = canonical(raw)
     game = report["stages"]["gameplay"]["data"] or {}
     hw = report["stages"]["hardware"]["data"] or {}
+    fsr = report["stages"]["fsr"]["data"] or {}
     environment = report["stages"]["environment"]["data"] or {}
     windows = []
     for segment_index, segment in enumerate(game.get("segments", [])):
@@ -81,6 +102,8 @@ def analyze(raw):
             "window_count": len(windows), "windows": windows,
             "hardware_status": report["stages"]["hardware"]["status"],
             "isolated_models": models,
+            "fsr_status": report["stages"]["fsr"]["status"],
+            "isolated_fsr_model_stages": fsr_isolated_cost(fsr),
             "interpretation": "Presentation p95 margins are time-to-display-target only. They are not spare GPU time, native FPS, or an active Realism qualification. Isolated model times must not be added to or subtracted from gameplay values without in-game GPU timestamps and matching geometry."}
 
 
