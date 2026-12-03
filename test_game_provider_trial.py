@@ -92,5 +92,32 @@ class GameProviderTrialTests(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in self.game.iterdir()}, self.before)
 
 
+    def test_fixed_trial_blocks_missing_bundle_and_running_game(self):
+        from fixed_provider_trial import run_fixed
+        self.assertEqual(run_fixed(self.root/"missing", self.root, None, lambda: True)["reason"], "bundle_missing")
+        self.assertEqual(run_fixed(self.root/"missing", self.root, None, lambda: False)["reason"], "idle_or_memory")
+
+    def test_fixed_trial_rejects_bad_bundle_and_receipt(self):
+        from fixed_provider_trial import run_fixed, canonical, result
+        bundle=self.root/"provider-qualification";bundle.mkdir()
+        (bundle/"manifest.json").write_text("{}")
+        self.assertEqual(run_fixed(bundle,self.root,None,lambda:True)["reason"], "bundle_invalid")
+        self.assertEqual(canonical(result("ok",1))["status"],"passed")
+        for forged in (dict(result("ok",1),game_qualified=True),
+                       dict(result("ok",1),runtime_approved=True),
+                       dict(result("ok",1),path="/private"),
+                       result("ok",0), result("trial_failed",1)):
+            with self.assertRaises(ValueError):canonical(forged)
+
+    def test_deck_route_does_not_launch_when_game_starts(self):
+        route = (self.root/"prefix",self.root/"steam",self.root/"proton",
+                 "direct",self.root/"probe",{})
+        with patch("fsr_launch_matrix.full_launch") as launch:
+            with self.assertRaises(ValueError):
+                deck_trial(self.game,self.candidate,self.fixture,self.shader,
+                           self.hashes,"3.1.6",route,self.root,idle=lambda:False)
+            launch.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

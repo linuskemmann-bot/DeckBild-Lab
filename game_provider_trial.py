@@ -86,7 +86,7 @@ def trial(game, candidate, fixture, shader, hashes, version, run=None, temp_pare
                 "game_qualified": False}
 
 
-def deck_trial(game, candidate, fixture, shader, hashes, version, route, home):
+def deck_trial(game, candidate, fixture, shader, hashes, version, route, home, idle=lambda: True):
     """Use an already qualified Proton route and its separate prefix, never the game prefix.
 
     The route comes from the existing FSR preflight; this does not initiate a
@@ -96,12 +96,14 @@ def deck_trial(game, candidate, fixture, shader, hashes, version, route, home):
     from fsr_launch_matrix import full_launch, win
     base, steam, exe, strategy, probe, environment = route
     def run(fixture_path, shader_path, dll, prefix, extra):
+        if not idle():
+            raise ValueError("game running or insufficient memory")
         env = environment.copy()
         env.update({k: extra[k] for k in ("DECKBILD_PROVIDER_VERSION", "DECKBILD_PHYSICAL_D3D12")})
         rc, _, actual = full_launch(base, steam, exe, strategy, probe, env,
                                     [win(fixture_path), win(shader_path), win(dll), win(prefix)],
                                     prefix.parent / "launch.log")
-        return 0 if rc == 0 and actual == 0 else 1
+        return 0 if idle() and rc == 0 and actual == 0 else 1
     return trial(game, candidate, fixture, shader, hashes, version, run, Path(home))
 
 

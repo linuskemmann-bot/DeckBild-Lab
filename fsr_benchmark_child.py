@@ -128,5 +128,8 @@ def main():
         # Compatibility stays passed even if the separate timing experiment fails.
         try:r["timing"]=run_timing(root/"timing",payload,sdk,route,idle,r["adapter"],Path(sys.argv[1]).resolve(strict=True))
         except (OSError,ValueError,TypeError,KeyError):r["timing"]={"revision":"gpu-timing-v1","status":"failed","cases":[],"failure_code":"invalid_result"}
+        from fixed_provider_trial import run_fixed
+        print("fsr_progress=Isolierte Witcher-Provider-Prüfung",flush=True)
+        r["provider_trial"]=run_fixed(Path(sys.argv[1]).resolve(strict=True)/"provider-qualification",home,route,idle)
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()

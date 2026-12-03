@@ -41,3 +41,6 @@ DeckBild host, and no game files are modified by this code.
 Qualification run: https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/47065504504 .
 The Linux proc fixtures are synthetic, while the Windows WARP fixture exercises
 the public AMD provider. Neither is the installed Witcher process. No release.
+
+## Fixed-stage integration (development only)
+The existing FSR child now attempts the isolated trial after the compatibility and timing tests. The CI artifact contains a separately hashed provider-qualification payload; package it under fsr-benchmark/provider-qualification in a future qualified Lab package. The trial is restricted to the exact loader and provider fingerprints received on 2026-12-03 and the Deck AMD adapter (PCI device 5173). Missing bundle, changed game files, and lack of idle capacity block the trial without inventing success. The private FSR report retains only an allowlisted status and dispatch sample count; game qualification and runtime approval remain false. No live injection, game launch, new UI control, or release in this checkpoint.

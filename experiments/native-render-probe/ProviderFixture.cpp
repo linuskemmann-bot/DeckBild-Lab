@@ -127,7 +127,7 @@ int wmain(int argc,wchar_t**argv){
     ComPtr<IDXGIAdapter1> adapter;
     if(factory->EnumAdapters1(i,&adapter)==DXGI_ERROR_NOT_FOUND)break;
     DXGI_ADAPTER_DESC1 desc{};check(adapter->GetDesc1(&desc));
-    if(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)continue;
+    if((desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)||desc.VendorId!=0x1002||desc.DeviceId!=5173)continue;
     if(SUCCEEDED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device))))break;
    }
    req(device!=nullptr,"physical D3D12 adapter unavailable");

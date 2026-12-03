@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/game-provider-qualification.yml'
       - 'game_provider_trial.py'
+      - 'fixed_provider_trial.py'
+      - 'fsr_benchmark_child.py'
+      - 'fsr_report.py'
       - 'test_game_provider_trial.py'
       - 'experiments/native-render-probe/ProviderFixture.cpp'
   workflow_dispatch:
@@ -64,6 +67,12 @@ jobs:
           $expected = 'a6eb5cc58703830ad7b14f687545084a098fd1d0412503cce09e531ef9255cf1'
           $actual = (Get-FileHash candidate/NativeSessionForwarder.dll -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw 'Unqualified candidate artifact' }
+      - name: Assemble isolated fixed-stage payload (not a release)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path provider-qualification | Out-Null
+          Copy-Item provider-fixture.exe,experiments/native-render-probe/BufferStatistics.hlsl,candidate/NativeSessionForwarder.dll provider-qualification/
+          python -c "import hashlib,json,pathlib; p=pathlib.Path('provider-qualification'); (p/'manifest.json').write_text(json.dumps({x.name:hashlib.sha256(x.read_bytes()).hexdigest() for x in p.iterdir()},sort_keys=True),encoding='utf-8')"
       - uses: actions/upload-artifact@v4
         with:
           name: isolated-game-provider-fixture-research
@@ -76,4 +85,5 @@ jobs:
             forwarder_abi.py
             native_abi.py
             candidate/NativeSessionForwarder.dll
+            provider-qualification/
           if-no-files-found: error

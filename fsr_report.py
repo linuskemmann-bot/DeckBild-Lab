@@ -47,6 +47,9 @@ def canonical(r):
     if "timing" in r:
         from fsr_timing_report import canonical_timing
         out["timing"]=canonical_timing(r["timing"])
+    if "provider_trial" in r:
+        from fixed_provider_trial import canonical as canonical_provider_trial
+        out["provider_trial"]=canonical_provider_trial(r["provider_trial"])
     return dict(out,physical_device_reported=True,adapter=list(a),frames=24,parity=clean,changed_pixels=list(changes))
 def identity():
     return dict(test_id=uuid.uuid4().hex,started_utc=datetime.now(timezone.utc).isoformat())
