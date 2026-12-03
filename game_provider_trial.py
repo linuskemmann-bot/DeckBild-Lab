@@ -22,9 +22,7 @@ ORIGINAL = "DeckBildNativeOriginal.dll"
 RUN = "b" * 32
 VERSION = re.compile(r"[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,3}\Z")
 HEX = re.compile(r"[a-f0-9]{64}\Z")
-COMPAT = re.compile(r"3\.1\.(0|[1-9][0-9]{0,2})\Z")
-STAGES = {"launch","adapter","shader","loader","query","dispatch","compare","output","complete",
-          "identity","output_missing","output_mismatch","receipt_missing","receipt_invalid","worker_exception","supervisor_interrupted","unknown"}
+from provider_trial_receipt import COMPAT, STAGES
 class TrialError(ValueError):
     def __init__(self, mode, stage, outer=None, child=None):
         super().__init__("isolated provider failed" if stage!="output_mismatch" else "forwarded output mismatch")

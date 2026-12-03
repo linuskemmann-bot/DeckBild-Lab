@@ -3,7 +3,7 @@
 Never returns authorization, installs files, or treats synthetic results as
 live game evidence. Input must have passed fixed_report canonical validation.
 """
-from fixed_provider_trial import canonical, CANDIDATE, LOADER_HASH, PROVIDER_HASH
+from provider_trial_receipt import canonical, CANDIDATE, LOADER_HASH, PROVIDER_HASH
 
 def assess(report):
     stages=report["stages"]

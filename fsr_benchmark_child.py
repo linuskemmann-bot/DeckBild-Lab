@@ -131,12 +131,11 @@ def main():
         except (OSError,ValueError,TypeError,KeyError):r["timing"]={"revision":"gpu-timing-v1","status":"failed","cases":[],"failure_code":"invalid_result"}
         print("fsr_checkpoint_timing_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
         print("fsr_progress=Isolierte Witcher-Provider-Prüfung",flush=True)
+        from provider_trial_receipt import result
         try:
-            from fixed_provider_trial import run_fixed,canonical
-            r["provider_trial"]=canonical(run_fixed(Path(sys.argv[1]).resolve(strict=True)/"provider-qualification",home,route,idle))
+            from provider_trial_runner import execute
+            r["provider_trial"]=execute(Path(sys.argv[1]).resolve(strict=True)/"provider-qualification",home,route,idle)
         except Exception:
-            # Optional research work must not destroy already measured FSR data.
-            from fixed_provider_trial import result
             r["provider_trial"]=result("trial_failed",version="auto",diagnostic={
                 "mode":"setup","stage":"worker_exception","outer_exit":None,"child_exit":None})
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)

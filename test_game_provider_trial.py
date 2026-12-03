@@ -147,7 +147,9 @@ class GameProviderTrialTests(unittest.TestCase):
                     "version":"3.1.2","loader_sha256":expected[LOADER],
                     "provider_sha256":expected[PROVIDER],"candidate_sha256":expected["candidate"],
                     "scope":"copied_game_binaries_isolated_physical_d3d12"}
-        with patch.multiple(f,CANDIDATE=self.hashes["candidate"],
+        import provider_trial_receipt as schema
+        with patch.multiple(schema,CANDIDATE=self.hashes["candidate"],LOADER_HASH=self.hashes[LOADER],PROVIDER_HASH=self.hashes[PROVIDER]), \
+             patch.multiple(f,CANDIDATE=self.hashes["candidate"],
                             LOADER_HASH=self.hashes[LOADER],PROVIDER_HASH=self.hashes[PROVIDER]), \
              patch.object(f,"inspect_witcher",return_value=info), \
              patch.object(f,"scan",return_value=pre), \

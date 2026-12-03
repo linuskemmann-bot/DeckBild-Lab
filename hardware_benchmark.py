@@ -158,7 +158,7 @@ class FSRBenchmark(HardwareBenchmark):
         await super().run()
         if self.state=='failed' and self.report is None:
             from fsr_report import receipt
-            from fixed_provider_trial import result
+            from provider_trial_receipt import result
             checkpoint=getattr(self,"checkpoint",None)
             diagnostic={"phase":getattr(self,"supervisor_phase","interrupted"),
                         "checkpoint":getattr(self,"checkpoint_stage","none"),
