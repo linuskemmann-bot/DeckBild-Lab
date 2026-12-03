@@ -1,0 +1,78 @@
+"""Check isolated parity failures without launching a game or real graphics code."""
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from game_provider_trial import trial, LOADER, PROVIDER, RUN
+from test_native_dispatch_receipt import row, line
+from test_qualified_ffx_producer import binary
+
+
+class GameProviderTrialTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.game = self.root / "game"
+        self.game.mkdir()
+        self.candidate = self.root / "candidate.dll"
+        self.fixture = self.root / "fixture.exe"
+        self.shader = self.root / "shader.hlsl"
+        for path, data in ((self.game / LOADER, binary()),
+                           (self.game / PROVIDER, binary(2)),
+                           (self.candidate, binary(3))):
+            path.write_bytes(data)
+        self.hashes = {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                       for name, path in ((LOADER, self.game / LOADER),
+                                          (PROVIDER, self.game / PROVIDER),
+                                          ("candidate", self.candidate))}
+        self.before = {p.name: p.read_bytes() for p in self.game.iterdir()}
+
+    def runner(self, fixture, shader, dll, prefix, env):
+        self.assertEqual(env["DECKBILD_PHYSICAL_D3D12"], "1")
+        self.assertEqual(env["DECKBILD_PROVIDER_VERSION"], "3.1.6")
+        self.assertNotEqual(dll.parent, self.game)
+        (prefix.parent / "output-3.1.6.bin").write_bytes(b"valid-output")
+        if dll.parent.name == "forwarded":
+            (prefix.parent / (".deckbild-native-" + RUN + ".jsonl")).write_bytes(line(row()))
+        return 0
+
+    def test_exact_copied_binaries_parity_and_no_game_write(self):
+        report = trial(self.game, self.candidate, self.fixture, self.shader,
+                       self.hashes, "3.1.6", self.runner)
+        self.assertTrue(report["output_equal"])
+        self.assertFalse(report["game_qualified"])
+        self.assertEqual(report["dispatch_samples"], 1)
+        self.assertEqual({p.name: p.read_bytes() for p in self.game.iterdir()}, self.before)
+
+    def test_wrong_game_hash_blocks_before_runner(self):
+        changed = dict(self.hashes, **{LOADER: "a" * 64})
+        with self.assertRaises(ValueError), patch.object(self, "runner", side_effect=AssertionError("ran")):
+            trial(self.game, self.candidate, self.fixture, self.shader,
+                  changed, "3.1.6", self.runner)
+        self.assertEqual({p.name: p.read_bytes() for p in self.game.iterdir()}, self.before)
+
+    def test_mismatch_and_absent_receipt_fail_closed(self):
+        def mismatch(*args):
+            self.runner(*args)
+            if args[2].parent.name == "forwarded":
+                (args[3].parent / "output-3.1.6.bin").write_bytes(b"wrong")
+            return 0
+        with self.assertRaisesRegex(ValueError, "output mismatch"):
+            trial(self.game, self.candidate, self.fixture, self.shader,
+                  self.hashes, "3.1.6", mismatch)
+        def missing(*args):
+            self.runner(*args)
+            if args[2].parent.name == "forwarded":
+                (args[3].parent / (".deckbild-native-" + RUN + ".jsonl")).unlink()
+            return 0
+        with self.assertRaises(FileNotFoundError):
+            trial(self.game, self.candidate, self.fixture, self.shader,
+                  self.hashes, "3.1.6", missing)
+
+
+if __name__ == "__main__":
+    unittest.main()

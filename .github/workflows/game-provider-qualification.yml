@@ -1,0 +1,62 @@
+name: Build isolated Witcher provider qualification fixture
+on:
+  push:
+    branches: [experimental/game-provider-qualification]
+    paths:
+      - '.github/workflows/game-provider-qualification.yml'
+      - 'game_provider_trial.py'
+      - 'test_game_provider_trial.py'
+      - 'experiments/native-render-probe/ProviderFixture.cpp'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v test_game_provider_trial test_observer_trial test_qualified_ffx_producer
+  windows-fixture:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          path: pinned-source
+          sparse-checkout: experiments/realism-lite/d3d12
+          persist-credentials: false
+      - name: Compile physical adapter trial and verify SDK baseline
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ipinned-source\experiments\realism-lite\d3d12 experiments\native-render-probe\ProviderFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:provider-fixture.exe
+          if errorlevel 1 exit /b 1
+          provider-fixture.exe experiments\native-render-probe\BufferStatistics.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-game-provider-fixture-research
+          path: |
+            provider-fixture.exe
+            experiments/native-render-probe/BufferStatistics.hlsl
+            game_provider_trial.py
+          if-no-files-found: error

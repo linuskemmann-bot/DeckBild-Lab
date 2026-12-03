@@ -1,0 +1,101 @@
+"""Offline exact-game FFX trial. Never edits the game or qualifies a live hook.
+
+Run the isolated provider fixture against copied DLLs on a supported Windows
+host. The result is a prerequisite for, not proof of, a game observer.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+from pathlib import Path
+
+from qualify_ffx_forwarder import qualify
+from native_dispatch_receipt import parse
+
+LOADER = "amd_fidelityfx_loader_dx12.dll"
+PROVIDER = "amd_fidelityfx_upscaler_dx12.dll"
+ORIGINAL = "DeckBildNativeOriginal.dll"
+RUN = "b" * 32
+VERSION = re.compile(r"[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,3}\Z")
+HEX = re.compile(r"[a-f0-9]{64}\Z")
+
+
+def checked_file(path, expected):
+    path = Path(path)
+    s = path.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or not 0 < s.st_size < 256 * 1024 * 1024:
+        raise ValueError("unsafe trial input")
+    if not isinstance(expected, str) or not HEX.fullmatch(expected):
+        raise ValueError("missing exact file identity")
+    data = path.read_bytes()
+    if len(data) != s.st_size or hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("trial input changed")
+    if path.lstat().st_ino != s.st_ino or path.lstat().st_mtime_ns != s.st_mtime_ns:
+        raise ValueError("trial input changed")
+    return data
+
+
+def trial(game, candidate, fixture, shader, hashes, version, run=None):
+    if not isinstance(version, str) or not VERSION.fullmatch(version):
+        raise ValueError("unsupported version label")
+    if set(hashes) != {LOADER, PROVIDER, "candidate"}:
+        raise ValueError("missing exact file identity")
+    game = Path(game)
+    loader = checked_file(game / LOADER, hashes[LOADER])
+    provider = checked_file(game / PROVIDER, hashes[PROVIDER])
+    proxy = checked_file(candidate, hashes["candidate"])
+    surface = qualify(game / LOADER, candidate)
+    if surface["original_sha256"] != hashes[LOADER] or surface["candidate_sha256"] != hashes["candidate"]:
+        raise ValueError("export surface changed")
+    if run is None:
+        def run(exe, shader_path, dll, prefix, env):
+            return subprocess.run([str(exe), str(shader_path), str(dll), str(prefix)],
+                                  cwd=str(prefix.parent), env=env, timeout=90,
+                                  capture_output=True, check=False).returncode
+    with tempfile.TemporaryDirectory(prefix="deckbild-game-provider-") as temp:
+        root = Path(temp)
+        direct, forwarded = root / "direct", root / "forwarded"
+        direct.mkdir(); forwarded.mkdir()
+        (direct / LOADER).write_bytes(loader)
+        (direct / PROVIDER).write_bytes(provider)
+        (forwarded / LOADER).write_bytes(proxy)
+        (forwarded / ORIGINAL).write_bytes(loader)
+        (forwarded / PROVIDER).write_bytes(provider)
+        (forwarded / ".deckbild-native-session").write_text(RUN + "\n", encoding="ascii")
+        env = dict(os.environ, DECKBILD_PROVIDER_VERSION=version,
+                   DECKBILD_PHYSICAL_D3D12="1")
+        for folder in (direct, forwarded):
+            if run(fixture, shader, folder / LOADER, folder / "output", env) != 0:
+                raise ValueError("isolated provider failed")
+        a = (direct / ("output-" + version + ".bin")).read_bytes()
+        b = (forwarded / ("output-" + version + ".bin")).read_bytes()
+        if not a or a != b:
+            raise ValueError("forwarded output mismatch")
+        receipt = forwarded / (".deckbild-native-" + RUN + ".jsonl")
+        rows = parse(receipt.read_bytes(), RUN)
+        if not rows or any(row["provider_rc"] != 0 for row in rows):
+            raise ValueError("missing successful dispatch")
+        return {"schema": "exact-game-provider-isolated-trial-v1", "version": version,
+                "loader_sha256": hashes[LOADER], "provider_sha256": hashes[PROVIDER],
+                "candidate_sha256": hashes["candidate"], "dispatch_samples": len(rows),
+                "output_equal": True, "scope": "copied_game_binaries_isolated_physical_d3d12",
+                "game_qualified": False}
+
+
+def main():
+    import argparse
+    p = argparse.ArgumentParser(description="Isolated physical D3D12 provider parity; game files remain untouched")
+    for name in ("game", "candidate", "fixture", "shader", "hashes"):
+        p.add_argument(name, type=Path)
+    p.add_argument("--version", required=True)
+    a = p.parse_args()
+    print(json.dumps(trial(a.game, a.candidate, a.fixture, a.shader,
+                           json.loads(a.hashes.read_text()), a.version), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

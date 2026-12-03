@@ -120,9 +120,26 @@ int wmain(int argc,wchar_t**argv){
   require(argc==3||argc==4);
   auto dll=std::filesystem::absolute(argv[2]);require(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0);
   auto cookie=AddDllDirectory(dll.parent_path().c_str());require(cookie!=nullptr);
-  ComPtr<IDXGIFactory4> factory;check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));ComPtr<IDXGIAdapter> warp;check(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));ComPtr<ID3D12Device> device;check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)));
+  ComPtr<IDXGIFactory4> factory;check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+  ComPtr<ID3D12Device> device;
+  if(GetEnvironmentVariableW(L"DECKBILD_PHYSICAL_D3D12",nullptr,0)){
+   for(UINT i=0;;++i){
+    ComPtr<IDXGIAdapter1> adapter;
+    if(factory->EnumAdapters1(i,&adapter)==DXGI_ERROR_NOT_FOUND)break;
+    DXGI_ADAPTER_DESC1 desc{};check(adapter->GetDesc1(&desc));
+    if(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)continue;
+    if(SUCCEEDED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device))))break;
+   }
+   require(device!=nullptr,"physical D3D12 adapter unavailable");
+  }else{
+   ComPtr<IDXGIAdapter> warp;check(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));
+   check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)));
+  }
   Probe probe(device.Get(),argv[1]);Provider provider(dll.c_str());
-  for(const std::string version:{"3.1.6","2.3.4"}){
+  char selected[32]{};DWORD selectedLength=GetEnvironmentVariableA("DECKBILD_PROVIDER_VERSION",selected,sizeof(selected));
+  require(selectedLength<sizeof(selected),"provider version too long");
+  const std::vector<std::string> versions=selectedLength?std::vector<std::string>{selected}:std::vector<std::string>{"3.1.6","2.3.4"};
+  for(const auto& version:versions){
    require(selectVersion(provider,device.Get(),version));
    std::array<UINT,35> receipt{};
    auto baseline=runProvider(device.Get(),provider,probe,false,nullptr);
