@@ -11,7 +11,7 @@ from game_provider_trial import trial,TrialError,launch_diagnostic,LOADER,PROVID
 from provider_trial_receipt import CANDIDATE,LOADER_HASH,PROVIDER_HASH
 from fsr_launch_matrix import context,command,init_command,win
 from fsr_diagnostics import sample
-from namespace_wine_fixture import server_socket_mount
+from private_namespace_support import server_socket_mount
 
 class Blocked(ValueError):pass
 
@@ -34,6 +34,9 @@ def file_set(folder):
         result[p.name]=h.hexdigest()
     return result
 
+def render_nodes():
+    return [n for n in sorted(Path("/dev/dri").glob("renderD*")) if re.fullmatch(r"renderD[0-9]{1,4}",n.name) and not n.is_symlink() and stat.S_ISCHR(n.stat().st_mode)]
+
 def layout(bwrap,runtime,visible,backing):
     # All arguments are generated private paths; never bind over a Steam
     # installation. Require siblings named direct and forwarded.
@@ -45,8 +48,11 @@ def layout(bwrap,runtime,visible,backing):
     args=[str(bwrap),"--unshare-user","--unshare-pid","--unshare-net",
           "--die-with-parent","--new-session","--cap-drop","ALL",
           "--ro-bind","/","/","--dev","/dev","--proc","/proc","--tmpfs","/tmp",
-          "--tmpfs","/dev/shm","--dev-bind","/dev/dri","/dev/dri",
+          "--tmpfs","/dev/shm","--dir","/dev/dri",
           "--bind",str(runtime),str(runtime)]
+    nodes=render_nodes()
+    if not nodes or len(nodes)>8:raise Blocked("render nodes unavailable")
+    for node in nodes:args+=["--dev-bind",str(node),str(node)]
     args+=server_socket_mount(runtime)
     args+=["--bind",str(backing),str(visible),"--chdir",str(runtime),"--"]
     return args

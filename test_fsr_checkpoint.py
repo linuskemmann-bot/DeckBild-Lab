@@ -52,6 +52,16 @@ class Checkpoints(unittest.IsolatedAsyncioTestCase):
         report=await self.run_case(lines+[("fsr_report_json",timed)],0)
         self.assertEqual(report["provider_trial"]["status"],"passed")
         self.assertNotIn("supervisor_diagnostic",report)
+    async def test_private_crash_preserves_successful_provider(self):
+        from namespace_trial_receipt import result as ns_result
+        lines,timed=self.checkpoints();timed=dict(timed,provider_trial=result("ok",1,"3.1.5"))
+        lines.append(("fsr_checkpoint_provider_json",timed))
+        report=await self.run_case(lines,1)
+        self.assertEqual(report["provider_trial"],timed["provider_trial"])
+        self.assertEqual(report["namespace_trial"]["stage"],"supervisor_interrupted")
+        self.assertEqual(report["timing"],timed["timing"])
+        normal=await self.run_case(lines+[("fsr_report_json",dict(timed,namespace_trial=ns_result("ok","3.1.5",1)))],0)
+        self.assertEqual(normal["namespace_trial"]["status"],"passed")
     async def test_no_checkpoint_failure_is_explicit(self):
         report=await self.run_case([],1)
         self.assertEqual(report["failure_code"],"supervisor_failed")

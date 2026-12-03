@@ -6,7 +6,7 @@ from pathlib import Path,PurePosixPath
 ROOT="DeckBild Lab/"
 BASE_SHA="626ea05dbc7fbb36fefcff11bbeb7e637edd1488160d5ec875aa5aed917e3c80"
 PYTHON=("fsr_benchmark_child.py","fsr_report.py","hardware_benchmark.py")
-MODULES=("provider_trial_receipt.py","provider_trial_worker.py","provider_trial_runner.py","game_provider_trial.py","fixed_provider_trial.py","qualify_ffx_forwarder.py","forwarder_abi.py","native_dispatch_receipt.py","native_abi.py")
+MODULES=("namespace_trial_receipt.py","fixed_namespace_trial.py","private_proton_fixture.py","private_namespace_support.py","provider_trial_receipt.py","provider_trial_worker.py","provider_trial_runner.py","game_provider_trial.py","fixed_provider_trial.py","qualify_ffx_forwarder.py","forwarder_abi.py","native_dispatch_receipt.py","native_abi.py")
 PAYLOAD=("provider-fixture.exe","BufferStatistics.hlsl","NativeSessionForwarder.dll","manifest.json")
 CANDIDATE="a6eb5cc58703830ad7b14f687545084a098fd1d0412503cce09e531ef9255cf1"
 def sha(data):return hashlib.sha256(data).hexdigest()
@@ -24,35 +24,35 @@ def validate(z):
 def build(base,source,payload,out):
     require(sha(base.read_bytes())==BASE_SHA)
     out.mkdir(parents=True,exist_ok=False)
-    dest=out/"DeckBild-Lab-0.4.43.zip"
+    dest=out/"DeckBild-Lab-0.4.44.zip"
     with zipfile.ZipFile(base) as old:
         original=validate(old)
         changes={ROOT+n:(source/n).read_bytes() for n in PYTHON}
         for name in ("fixed_measurement.py","fixed_report.py"):
             raw=old.read(ROOT+name);require(raw.count(b'"0.4.39"')==1)
-            if name=="fixed_report.py":raw=raw.replace(b'"0.4.39"',b'"0.4.39","0.4.40","0.4.41","0.4.42","0.4.43"')
-            else:raw=raw.replace(b'"0.4.39"',b'"0.4.43"')
+            if name=="fixed_report.py":raw=raw.replace(b'"0.4.39"',b'"0.4.39","0.4.40","0.4.41","0.4.42","0.4.43","0.4.44"')
+            else:raw=raw.replace(b'"0.4.39"',b'"0.4.44"')
             changes[ROOT+name]=raw
         report=changes[ROOT+"fixed_report.py"]
         before=b'"incomplete_timing","bridge_unavailable"'
         require(report.count(before)==1)
-        changes[ROOT+"fixed_report.py"]=report.replace(before,b'"incomplete_timing","provider_trial_incomplete","bridge_unavailable"')
+        changes[ROOT+"fixed_report.py"]=report.replace(before,b'"incomplete_timing","provider_trial_incomplete","namespace_trial_incomplete","bridge_unavailable"')
         controller=changes[ROOT+"fixed_measurement.py"]
         before=b'            self.slot(name,"passed" if complete else "failed","ok" if complete else "incomplete_timing" if name=="fsr" and data.get("status")=="passed" else "benchmark_failed",data)'
         require(controller.count(before)==1)
-        controller=controller.replace(before,b'            if name=="fsr" and complete and data.get("provider_trial",{}).get("status")!="passed":\n                self.slot(name,"partial","provider_trial_incomplete",data)\n            else:\n                self.slot(name,"passed" if complete else "failed","ok" if complete else "incomplete_timing" if name=="fsr" and data.get("status")=="passed" else "benchmark_failed",data)')
+        controller=controller.replace(before,b'            if name=="fsr" and complete and data.get("provider_trial",{}).get("status")!="passed":\n                self.slot(name,"partial","provider_trial_incomplete",data)\n            elif name=="fsr" and complete and "namespace_trial" in data and data["namespace_trial"].get("status")!="passed":\n                self.slot(name,"partial","namespace_trial_incomplete",data)\n            else:\n                self.slot(name,"passed" if complete else "failed","ok" if complete else "incomplete_timing" if name=="fsr" and data.get("status")=="passed" else "benchmark_failed",data)')
         before=b'self.benchmark.progress if self.benchmark else ""'
         require(controller.count(before)==1)
         controller=controller.replace(before,b'self.benchmark.progress if self.benchmark else self.provider_status_text()')
         before=b'    async def release(self):'
         require(controller.count(before)==1)
-        controller=controller.replace(before,b'    def provider_status_text(self):\n        from provider_trial_receipt import status_text\n        row=(self.report or {}).get("stages",{}).get("fsr",{})\n        return status_text((row.get("data") or {}).get("provider_trial"))\n    async def release(self):')
+        controller=controller.replace(before,b'    def provider_status_text(self):\n        from provider_trial_receipt import status_text\n        row=(self.report or {}).get("stages",{}).get("fsr",{})\n        from namespace_trial_receipt import status_text as namespace_text\n        data=row.get("data") or {}\n        return " ".join(x for x in (status_text(data.get("provider_trial")),namespace_text(data.get("namespace_trial"))) if x)\n    async def release(self):')
         before=b'        self.slot("gameplay","passed" if ok else "partial" if obs or retained else "failed",reason,data)'
         require(controller.count(before)==1)
         controller=controller.replace(before,b'        if self.stop_requested and self.elapsed==0 and not retained:\n            self.slot("gameplay","cancelled","cancelled",data)\n        else:\n    '+before)
         changes[ROOT+"fixed_measurement.py"]=controller
         for name in ("package.json","plugin.json"):
-            d=json.loads(old.read(ROOT+name));require(d["version"]=="0.4.39");d["version"]="0.4.43"
+            d=json.loads(old.read(ROOT+name));require(d["version"]=="0.4.39");d["version"]="0.4.44"
             changes[ROOT+name]=(json.dumps(d,indent=2)+"\n").encode()
         require(set(changes)<=original)
         new={}

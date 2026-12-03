@@ -115,18 +115,19 @@ class FSRBenchmark(HardwareBenchmark):
                 m=re.fullmatch(r'fsr_progress=timing:(1280x800|1120x1080|1600x900):(bypass|same-on)',s)
                 if m:self.progress='GPU-Zeitmessung '+m[1]+(' – FSR' if m[2]=='bypass' else ' – FSR + Modell')
                 elif s=='fsr_progress=Isolierte Witcher-Provider-Prüfung':self.progress='Isolierte Witcher-Provider-Prüfung'
+                elif s=='fsr_progress=Privater Proton-FSR-Test':self.progress='Privater Proton-FSR-Test'
                 else:self.progress='Vorprüfung: Proton / DirectX 12 / FSR' if 'separat' in s else 'Vollständiger FSR-Test läuft.'
-            elif s.startswith(('fsr_checkpoint_compat_json=','fsr_checkpoint_timing_json=')):
+            elif s.startswith(('fsr_checkpoint_compat_json=','fsr_checkpoint_timing_json=','fsr_checkpoint_provider_json=')):
                 self.supervisor_phase="invalid_receipt"
                 label,raw=s.split('=',1)
-                stage="compat" if label=="fsr_checkpoint_compat_json" else "timing"
-                if report is not None or (self.checkpoint_stage,stage) not in (("none","compat"),("compat","timing")):
+                stage={"fsr_checkpoint_compat_json":"compat","fsr_checkpoint_timing_json":"timing","fsr_checkpoint_provider_json":"provider"}[label]
+                if report is not None or (self.checkpoint_stage,stage) not in (("none","compat"),("compat","timing"),("timing","provider")):
                     raise ValueError('checkpoint order')
                 value=receipt(json.loads(raw),self.ident)
-                if value["status"]!="passed" or "provider_trial" in value or ("timing" in value)!=(stage=="timing"):
+                if value["status"]!="passed" or "namespace_trial" in value or ("provider_trial" in value)!=(stage=="provider") or ("timing" in value)!=(stage!="compat") or (stage=="provider" and value["provider_trial"]["status"]!="passed"):
                     raise ValueError('invalid checkpoint')
                 if self.checkpoint is not None:
-                    if {k:v for k,v in value.items() if k!="timing"}!=self.checkpoint:
+                    if {k:v for k,v in value.items() if k!=("provider_trial" if stage=="provider" else "timing")}!=self.checkpoint:
                         raise ValueError('checkpoint changed')
                 self.checkpoint=value;self.checkpoint_stage=stage;self.supervisor_phase="stream_error"
             elif s.startswith('fsr_report_json='):
@@ -142,7 +143,9 @@ class FSRBenchmark(HardwareBenchmark):
         if report is None:
             self.supervisor_phase="no_report";raise ValueError('FSR result missing')
         if self.checkpoint is not None:
-            comparable={k:v for k,v in report.items() if k!="provider_trial"}
+            comparable={k:v for k,v in report.items() if k not in (("namespace_trial",) if self.checkpoint_stage=="provider" else ("provider_trial","namespace_trial"))}
+            if self.checkpoint_stage=="provider" and "namespace_trial" not in report:
+                self.supervisor_phase="invalid_receipt";raise ValueError("namespace receipt missing")
             if comparable!=self.checkpoint:
                 self.supervisor_phase="invalid_receipt";raise ValueError('final changed checkpoint')
         self.finish_report(report)
@@ -167,9 +170,12 @@ class FSRBenchmark(HardwareBenchmark):
                 self.finish_report(receipt({"status":"failed","failure_code":"supervisor_failed",
                                             "supervisor_diagnostic":diagnostic},self.ident))
             else:
-                value=dict(checkpoint,supervisor_diagnostic=diagnostic,provider_trial=result(
-                    "trial_failed",version="auto",diagnostic={"mode":"setup","stage":"supervisor_interrupted",
-                                                              "outer_exit":None,"child_exit":diagnostic["child_exit"]}))
+                value=dict(checkpoint,supervisor_diagnostic=diagnostic)
+                if self.checkpoint_stage=="provider":
+                    from namespace_trial_receipt import result as ns_result
+                    value["namespace_trial"]=ns_result("worker_failed",stage="supervisor_interrupted",child_exit=diagnostic["child_exit"])
+                else:
+                    value["provider_trial"]=result("trial_failed",version="auto",diagnostic={"mode":"setup","stage":"supervisor_interrupted","outer_exit":None,"child_exit":diagnostic["child_exit"]})
                 self.finish_report(receipt(value,self.ident))
                 self.state="complete"
         if self.report is not None and self.report.get('status')=='failed':self.state='failed'

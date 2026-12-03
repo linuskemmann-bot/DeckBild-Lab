@@ -10,7 +10,7 @@ class PrivateProtonTests(unittest.TestCase):
         self.backing=self.trial/"forwarded";self.backing.mkdir()
         self.runtime=self.root/"runtime";self.runtime.mkdir()
     def test_only_private_sibling_mounts(self):
-        with patch.object(p,"server_socket_mount",return_value=["--bind","/private/runtime","/run/user/1000"]):
+        with patch.object(p,"server_socket_mount",return_value=["--bind","/private/runtime","/run/user/1000"]), patch.object(p,"render_nodes",return_value=[Path("/dev/dri/renderD128")]):
             a=p.layout("/usr/bin/bwrap",self.runtime,self.visible,self.backing)
         self.assertIn("--unshare-pid",a);self.assertIn("--unshare-net",a)
         self.assertIn("--ro-bind",a);self.assertIn("--dev-bind",a)

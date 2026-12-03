@@ -138,5 +138,11 @@ def main():
         except Exception:
             r["provider_trial"]=result("trial_failed",version="auto",diagnostic={
                 "mode":"setup","stage":"worker_exception","outer_exit":None,"child_exit":None})
+        if r["provider_trial"]["status"]=="passed":
+            print("fsr_checkpoint_provider_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
+            print("fsr_progress=Privater Proton-FSR-Test",flush=True)
+            from namespace_trial_receipt import result as ns_result
+            try:r["namespace_trial"]=execute(Path(sys.argv[1]).resolve(strict=True)/"provider-qualification",home,route,idle,private=True)
+            except Exception:r["namespace_trial"]=ns_result("worker_failed",stage="worker_exception")
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()

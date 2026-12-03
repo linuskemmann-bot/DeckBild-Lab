@@ -22,8 +22,13 @@ def main():
         raise ValueError("environment shape")
     route=(Path(base),Path(steam),Path(exe),strategy,Path(probe),env)
     emit("worker_import")
-    from provider_trial_receipt import canonical
-    from fixed_provider_trial import run_fixed
+    if sys.argv[1:]==["--namespace"]:
+        from namespace_trial_receipt import canonical
+        from fixed_namespace_trial import run_private as run_fixed
+    elif not sys.argv[1:]:
+        from provider_trial_receipt import canonical
+        from fixed_provider_trial import run_fixed
+    else:raise ValueError("unknown worker mode")
     from hardware_benchmark_child import active_steam_app,enough_memory
     emit("worker_exception")
     value=canonical(run_fixed(bundle,home,route,lambda:not active_steam_app() and enough_memory()))

@@ -6,7 +6,7 @@ MODEL="02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
 CODES={"idle_or_memory","proton_missing","payload_invalid","sdk_download_or_hash","adapter_unavailable","provider_unavailable","dispatch_failed","parity_failed","test_timeout","invalid_result","process_failed","supervisor_failed","unknown_backend","preflight_failed"}
 MODES={"same-off","same-on","on","bypass"}
 SUPERVISOR_PHASES={"no_report","child_exit","invalid_receipt","stream_error","interrupted"}
-CHECKPOINTS={"none","compat","timing"}
+CHECKPOINTS={"none","compat","timing","provider"}
 def canonical(r):
     if r.get("schema")!="fsr-1" or r.get("source_commit")!=COMMIT or r.get("model_sha256")!=MODEL or r.get("runtime_approved") is not False or r.get("actual_game_route") is not False or r.get("physical_amd_requested") is not True:raise ValueError("invalid FSR receipt")
     key=r["test_id"];ts=r["started_utc"]
@@ -59,6 +59,10 @@ def canonical(r):
     if "provider_trial" in r:
         from provider_trial_receipt import canonical as canonical_provider_trial
         out["provider_trial"]=canonical_provider_trial(r["provider_trial"])
+    if "namespace_trial" in r:
+        from namespace_trial_receipt import canonical as ns_canonical
+        if out.get("provider_trial",{}).get("status")!="passed":raise ValueError("namespace without ordinary provider proof")
+        out["namespace_trial"]=ns_canonical(r["namespace_trial"])
     return dict(out,physical_device_reported=True,adapter=list(a),frames=24,parity=clean,changed_pixels=list(changes))
 def identity():
     return dict(test_id=uuid.uuid4().hex,started_utc=datetime.now(timezone.utc).isoformat())
