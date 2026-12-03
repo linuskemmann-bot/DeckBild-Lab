@@ -1,0 +1,64 @@
+name: Qualify compact GPU statistics
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['.github/workflows/compact-gpu-statistics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - name: Verify old versus group-local GPU histogram equality
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /Iffx-sdk\Kits\FidelityFX\upscalers\include experiments\native-render-probe\SemanticStatisticsFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:semantic.exe
+          if errorlevel 1 exit /b 1
+          semantic.exe experiments\native-render-probe\SemanticStatistics.hlsl > original.log
+          if errorlevel 1 exit /b 1
+          semantic.exe experiments\native-render-probe\CompactSemanticStatistics.hlsl > compact.log
+          if errorlevel 1 exit /b 1
+          fc /b original.log compact.log
+          if errorlevel 1 exit /b 1
+          type compact.log
+      - name: Reuse compact buffers, validate actual timestamps and exact source parity
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /Iffx-sdk\Kits\FidelityFX\upscalers\include experiments\native-render-probe\CompactSemanticFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:compact.exe
+          if errorlevel 1 exit /b 1
+          compact.exe experiments\native-render-probe\CompactSemanticStatistics.hlsl > reuse.log
+          if errorlevel 1 exit /b 1
+          type reuse.log
+      - name: Verify bounded receipt and memory accounting
+        shell: pwsh
+        run: |
+          python -c "import json;from pathlib import Path;rows=[json.loads(s[15:]) for s in Path('reuse.log').read_text().splitlines() if s.startswith('COMPACT_SAMPLE ')];assert len(rows)==8;assert all(r['generation']==i+1 and r['logical_buffer_bytes']==848 and r['full_texture_copy_bytes']==0 and 0<r['allocation_estimate_bytes']<=1048576 and r['timestamp_frequency']>0 and r['duration_ticks']>=0 and r['counters'][0]==r['grid'][0]*r['grid'][1] and len(r['counters'])==69 for i,r in enumerate(rows));assert len({r['allocation_estimate_bytes'] for r in rows})==1;print('PASS: bounded logical and allocated memory, eight completed timestamped passes; isolated software GPU only');Path('compact-evidence.json').write_text(json.dumps(rows,indent=2))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-compact-gpu-evidence
+          path: |
+            original.log
+            compact.log
+            reuse.log
+            compact-evidence.json
+          if-no-files-found: warn
