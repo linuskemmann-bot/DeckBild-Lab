@@ -1,0 +1,43 @@
+# FFX native observer candidate — qualification boundary
+
+This checkpoint implements a concrete metadata-only producer for an already
+authorized, previously installed observer. It is not registered by the released
+DeckBild host, and no game files are modified by this code.
+
+- `SessionReceipt.h`: pre-dispatch copy of the bounded FFX descriptor; only a
+  successful original return submits a background write. Invariant numeric
+  locale, 35-minute marker age cap, no GPU commands, no raw texture bytes.
+- `qualify_ffx_forwarder.py`: strict comparison of all five export names,
+  exact ordinals, local digests; reject unknown, alias, ordinal-only or forwarded
+  export shapes rather than assume compatibility.
+- `qualified_ffx_producer.py`: trusted explicit authorization, exact discovered
+  DX12 folder, hashes for executable, candidate, original backup and upscaler,
+  immutable file identities and unique same-UID process generation. Checks
+  actual mapping of all four files; no memory read beyond /proc mapping metadata.
+  Host death leaves a marker with a hard expiration, not a forever-active probe.
+  Marker ownership and process identity are different: on loss of qualification,
+  revoke only the marker this host owns and do not report the ambiguous data.
+- `native_session_host.py`: exact marker revocation, stable snapshot after normal
+  game exit, and independent FFX/semantic receipt validation.
+
+## Gates before a physical trial
+1. The public signed SDK fixture is not Witcher's shipped binary. The actual
+   original game loader's complete export surface, file digests and provider
+   compatibility must be compared locally. No assumption that the shipped
+   loader matches the SDK test fixture.
+2. Integrate the concrete producer into a trusted DeckBild host construction
+   and establish an exclusive game-launch/install lease and recovery journal.
+   Test the real Steam/Proton launch and exact original-file restoration.
+3. Only after explicit user authorization of the temporary native loader
+   forwarding may the observer be installed in the stopped game. Preserve the
+   original AMD loader and provider; do not silently change Spielstandard,
+   upscaling or frame generation. Stop measurement without exiting the game;
+   restore files only after game exit. A marker TTL does not replace rollback.
+4. The first device trial is metadata only (FSR descriptors). No game-owned
+   GPU command list, texture sampling or Streamline material capture is enabled.
+   Do not report GPU content, material tags or image parity on physical hardware
+   until separately proven.
+
+Qualification run: https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/47065504504 .
+The Linux proc fixtures are synthetic, while the Windows WARP fixture exercises
+the public AMD provider. Neither is the installed Witcher process. No release.
