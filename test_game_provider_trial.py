@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from game_provider_trial import trial, LOADER, PROVIDER, RUN
+from game_provider_trial import trial, deck_trial, LOADER, PROVIDER, RUN
 from test_native_dispatch_receipt import row, line
 from test_qualified_ffx_producer import binary
 
@@ -72,6 +72,24 @@ class GameProviderTrialTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             trial(self.game, self.candidate, self.fixture, self.shader,
                   self.hashes, "3.1.6", missing)
+
+    def test_deck_route_uses_separate_prefix_and_keeps_game_untouched(self):
+        def fake_launch(base, steam, exe, strategy, probe, env, args, log):
+            self.assertEqual(env["DECKBILD_PHYSICAL_D3D12"], "1")
+            self.assertEqual(env["DECKBILD_PROVIDER_VERSION"], "3.1.6")
+            self.assertNotIn(str(self.game), args[2])
+            prefix = Path(args[3][2:].replace("\\", "/"))
+            (prefix.parent / "output-3.1.6.bin").write_bytes(b"valid-output")
+            if prefix.parent.name == "forwarded":
+                (prefix.parent / (".deckbild-native-" + RUN + ".jsonl")).write_bytes(line(row()))
+            return 0, b"", 0
+        route = (self.root / "prefix", self.root / "steam", self.root / "proton",
+                 "direct", self.root / "probe", {"STEAM_COMPAT_DATA_PATH": "private"})
+        with patch("fsr_launch_matrix.full_launch", side_effect=fake_launch):
+            report = deck_trial(self.game, self.candidate, self.fixture, self.shader,
+                                self.hashes, "3.1.6", route, self.root)
+        self.assertTrue(report["output_equal"])
+        self.assertEqual({p.name: p.read_bytes() for p in self.game.iterdir()}, self.before)
 
 
 if __name__ == "__main__":

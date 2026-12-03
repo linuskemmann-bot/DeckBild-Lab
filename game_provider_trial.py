@@ -39,7 +39,7 @@ def checked_file(path, expected):
     return data
 
 
-def trial(game, candidate, fixture, shader, hashes, version, run=None):
+def trial(game, candidate, fixture, shader, hashes, version, run=None, temp_parent=None):
     if not isinstance(version, str) or not VERSION.fullmatch(version):
         raise ValueError("unsupported version label")
     if set(hashes) != {LOADER, PROVIDER, "candidate"}:
@@ -56,7 +56,7 @@ def trial(game, candidate, fixture, shader, hashes, version, run=None):
             return subprocess.run([str(exe), str(shader_path), str(dll), str(prefix)],
                                   cwd=str(prefix.parent), env=env, timeout=90,
                                   capture_output=True, check=False).returncode
-    with tempfile.TemporaryDirectory(prefix="deckbild-game-provider-") as temp:
+    with tempfile.TemporaryDirectory(prefix=".deckbild-game-provider-", dir=temp_parent) as temp:
         root = Path(temp)
         direct, forwarded = root / "direct", root / "forwarded"
         direct.mkdir(); forwarded.mkdir()
@@ -84,6 +84,25 @@ def trial(game, candidate, fixture, shader, hashes, version, run=None):
                 "candidate_sha256": hashes["candidate"], "dispatch_samples": len(rows),
                 "output_equal": True, "scope": "copied_game_binaries_isolated_physical_d3d12",
                 "game_qualified": False}
+
+
+def deck_trial(game, candidate, fixture, shader, hashes, version, route, home):
+    """Use an already qualified Proton route and its separate prefix, never the game prefix.
+
+    The route comes from the existing FSR preflight; this does not initiate a
+    game launch or alter its Steam profile. Output/logs stay in a private temp
+    directory under home and are discarded after the bounded comparison.
+    """
+    from fsr_launch_matrix import full_launch, win
+    base, steam, exe, strategy, probe, environment = route
+    def run(fixture_path, shader_path, dll, prefix, extra):
+        env = environment.copy()
+        env.update({k: extra[k] for k in ("DECKBILD_PROVIDER_VERSION", "DECKBILD_PHYSICAL_D3D12")})
+        rc, _, actual = full_launch(base, steam, exe, strategy, probe, env,
+                                    [win(fixture_path), win(shader_path), win(dll), win(prefix)],
+                                    prefix.parent / "launch.log")
+        return 0 if rc == 0 and actual == 0 else 1
+    return trial(game, candidate, fixture, shader, hashes, version, run, Path(home))
 
 
 def main():
