@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/game-provider-qualification.yml'
       - 'game_provider_trial.py'
+      - 'build_provider_package.py'
       - 'fixed_provider_trial.py'
       - 'fsr_benchmark_child.py'
       - 'fsr_report.py'
@@ -67,6 +68,28 @@ jobs:
           $expected = 'a6eb5cc58703830ad7b14f687545084a098fd1d0412503cce09e531ef9255cf1'
           $actual = (Get-FileHash candidate/NativeSessionForwarder.dll -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw 'Unqualified candidate artifact' }
+      - name: Exercise actual forwarded SDK dispatch and receipt under WARP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = 'ffx-sdk/Kits/FidelityFX/signedbin'
+          New-Item -ItemType Directory -Path direct,forwarded | Out-Null
+          Copy-Item "$sdk/amd_fidelityfx_loader_dx12.dll","$sdk/amd_fidelityfx_upscaler_dx12.dll" direct/
+          Copy-Item "$sdk/amd_fidelityfx_loader_dx12.dll" forwarded/DeckBildNativeOriginal.dll
+          Copy-Item "$sdk/amd_fidelityfx_upscaler_dx12.dll" forwarded/
+          Copy-Item candidate/NativeSessionForwarder.dll forwarded/amd_fidelityfx_loader_dx12.dll
+          $run = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+          [IO.File]::WriteAllText((Join-Path $PWD "forwarded/.deckbild-native-session"),"$run`n")
+          $env:DECKBILD_PROVIDER_VERSION='3.1.6'
+          $env:DECKBILD_SESSION_FIXTURE='1'
+          Remove-Item Env:DECKBILD_PHYSICAL_D3D12 -ErrorAction SilentlyContinue
+          foreach ($dir in @('direct','forwarded')) {
+            & ./provider-fixture.exe experiments/native-render-probe/BufferStatistics.hlsl "$dir/amd_fidelityfx_loader_dx12.dll" "$dir/output"
+            if ($LASTEXITCODE -ne 0) { throw 'Isolated SDK trial failed' }
+          }
+          if ((Get-FileHash direct/output-3.1.6.bin).Hash -ne (Get-FileHash forwarded/output-3.1.6.bin).Hash) { throw 'Forwarded output differs' }
+          python -c "from pathlib import Path; from native_dispatch_receipt import parse; p=Path('forwarded/.deckbild-native-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jsonl'); rows=parse(p.read_bytes(),'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'); assert rows and all(r['provider_rc']==0 for r in rows); print('WARP receipt samples:',len(rows))"
+          if ($LASTEXITCODE -ne 0) { throw 'Missing or invalid real observer receipt' }
       - name: Assemble isolated fixed-stage payload (not a release)
         shell: pwsh
         run: |
@@ -86,4 +109,62 @@ jobs:
             native_abi.py
             candidate/NativeSessionForwarder.dll
             provider-qualification/
+          if-no-files-found: error
+  qualify-package:
+    needs: [source-tests, windows-fixture]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 371fceee4e86f143d75d2a18a2b0ebc8f8b4e570
+          path: released-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-game-provider-fixture-research
+          path: research
+      - name: Build exact 0.4.40 device-test candidate
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.39/DeckBild-Lab-0.4.39.zip
+          python3 build_provider_package.py /tmp/lab.zip . research/provider-qualification out
+          (cd out && sha256sum -c SHA256SUMS)
+          python3 -m compileall -q out/fixture
+          node --check 'out/fixture/DeckBild Lab/dist/index.js'
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path("out/fixture/DeckBild Lab/dist/index.js").read_text()
+          assert s.count(':"Messung starten"')==1
+          assert all(x in s for x in ('Messung stoppen','startMeasurement(null,true)','Tiefendaten','Bewegungsdaten'))
+          assert all(x not in s for x in ('FSR-Hardwaretest starten','FSR-Bericht kopieren'))
+          PY
+      - name: Test packaged one-button measurement, receipts and legacy behavior
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/released-source"
+          cd /tmp
+          python3 -m unittest -v test_game_provider_trial test_stability_run test_fixed_measurement test_pacing_analysis test_observer_preflight test_native_report_integration test_native_render_evidence test_semantic_evidence test_native_dispatch_receipt test_material_inventory test_interface_catalog test_render_inventory test_native_abi test_render_inputs test_native_route test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee "$GITHUB_WORKSPACE/out/stability-tests.log"
+          python3 -m unittest -v test_lab test_adapter_package test_adapter_discovery test_adapter_install test_launch_plan test_optiscaler_bridge test_optiscaler_setup 2>&1 | tee "$GITHUB_WORKSPACE/out/legacy-tests.log"
+          python3 - <<'PY'
+          from fsr_report import canonical
+          from fixed_provider_trial import result
+          from test_fixed_measurement import fsr
+          r=fsr(); r["provider_trial"]=result("ok",1)
+          assert canonical(r)["provider_trial"]==r["provider_trial"]
+          r["provider_trial"]["game_qualified"]=True
+          try: canonical(r)
+          except ValueError: pass
+          else: raise AssertionError("false qualification accepted")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.40-device-test-qualified
+          path: |
+            out/DeckBild-Lab-0.4.40.zip
+            out/SHA256SUMS
+            out/*-tests.log
           if-no-files-found: error
