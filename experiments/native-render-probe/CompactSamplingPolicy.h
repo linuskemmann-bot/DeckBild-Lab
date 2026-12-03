@@ -30,7 +30,7 @@ public:
  // generation; a timed-out or poisoned GPU slot must not be discarded here.
  bool begin(uint64_t session,uint64_t now) noexcept {
   if(enabled_||pending_||!session||session<=lastSession_)return false;
-  session_=lastSession_=session;sequence_=0;lastClock_=next_=now;
+  session_=lastSession_=session;lastClock_=next_=now;
   grid_=16;fast_=0;enabled_=true;paused_=false;return true;
  }
  void stop() noexcept {enabled_=false;paused_=true;}
