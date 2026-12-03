@@ -13,7 +13,7 @@ class NativeIntegration(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);c=fm.FixedMeasurement(Plugin(),root/"settings",root/"runtime","deck")
             c.idle=AsyncMock(return_value=False)
-            ready=asyncio.Event();ops=[]
+            ready=asyncio.Event();negotiated=asyncio.Event();ops=[]
             async def collector():
                 c.store.focus(292030);c.store.ingest({"kind":"sample","app":292030,"ms":[20,21,19]})
                 ready.set();await asyncio.sleep(100)
@@ -21,9 +21,13 @@ class NativeIntegration(unittest.IsolatedAsyncioTestCase):
                 ops.append(op)
                 if op=="attach":
                     v={"phase":"armed","passive":True,"selection":{"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}}
-                    if mode!="legacy":v["native_evidence_protocol"]=1
+                    if mode not in ("legacy","late"):v["native_evidence_protocol"]=1
                     return v
-                if op=="probe":return {"running":True,"seen_running":True}
+                if op=="probe":
+                    if mode=="late":
+                        negotiated.set()
+                        return {"running":True,"seen_running":True,"native_evidence_protocol":1}
+                    return {"running":True,"seen_running":True}
                 if op=="snapshot":raise ValueError("observer_not_loaded")
                 if op=="native_snapshot":
                     actual="f"*32 if mode=="foreign" else run
@@ -38,6 +42,7 @@ class NativeIntegration(unittest.IsolatedAsyncioTestCase):
             with patch.object(c,"collector",collector),patch.object(c,"native_route",AsyncMock()),patch.object(c,"material_inventory_receipt",AsyncMock(return_value={"status":"unavailable","archives":[],"caches":[],"declarations":[],"index_bytes_read":0})):
                 await c.begin(None)
                 await asyncio.wait_for(ready.wait(),5)
+                if mode=="late":await asyncio.wait_for(negotiated.wait(),5)
                 await asyncio.wait_for(c.cancel(),10)
             self.assertEqual(len(c.box.pending()),1)
             raw=c.box.pending()[0].read_bytes();report=json.loads(raw)
@@ -55,6 +60,10 @@ class NativeIntegration(unittest.IsolatedAsyncioTestCase):
         a=analyze(report)
         self.assertEqual(a["inputs"]["normals"]["status"],"tag_metadata")
         self.assertFalse(a["gpu_execution_verified"])
+    async def test_late_negotiation_reaches_same_outbox(self):
+        report,ops=await self.run_case("late")
+        self.assertIn("native_snapshot",ops)
+        self.assertEqual(report["stages"]["gameplay"]["data"]["native_evidence_status"],"reported")
     async def test_interval_only_reaches_same_outbox(self):
         report,ops=await self.run_case("interval")
         d=report["stages"]["gameplay"]["data"]
