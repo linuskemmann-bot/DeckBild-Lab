@@ -1,0 +1,92 @@
+name: Qualify FFX observer trial package
+on:
+  push:
+    branches: [experimental/stability-0.4.32]
+    paths: ['.github/workflows/observer-trial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 3e3e51f540518243c590ebf70ba299065f398b6a
+          path: deck-source
+          sparse-checkout: experiments/realism-lite/fixed-measurement
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-native-histogram-evidence
+          run-id: 47065504504
+          github-token: ${{ github.token }}
+          path: qualified
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-ffx-candidate-abi
+          run-id: 47065504504
+          github-token: ${{ github.token }}
+          path: qualified-abi
+      - name: Fetch exact published bases and overlay qualified bridge
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/deck.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.78/DeckBild-0.3.78.zip
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.36/DeckBild-Lab-0.4.36.zip
+          echo '7dca5801ea7a6b00ec0a286d362814b515223f0e38c4aaef80a0298f95ecbccc  /tmp/deck.zip' | sha256sum -c
+          echo 'b53329f1819c63ea65f8c1b53bd56a8c9bbfbf216942572dfee9d797f04a94be  /tmp/lab.zip' | sha256sum -c
+          unzip -q /tmp/deck.zip -d fixture
+          unzip -q /tmp/lab.zip -d fixture
+          cp deck-source/experiments/realism-lite/fixed-measurement/{native_protocol,measurement_bridge}.py fixture/DeckBild/py_modules/
+      - name: Verify artifact identity and build explicit SDK-only manifest
+        run: |
+          set -euo pipefail
+          mkdir -p trial-artifact
+          python3 - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          from qualify_ffx_forwarder import qualify
+          sdk=Path("ffx-sdk/Kits/FidelityFX/signedbin")
+          candidate=Path("qualified/NativeSessionForwarder.dll")
+          known=json.loads(Path("qualified-abi/qualified-abi.json").read_text())
+          got=qualify(sdk/"amd_fidelityfx_loader_dx12.dll",candidate)
+          assert got==known and got["candidate_sha256"]=="a6eb5cc58703830ad7b14f687545084a098fd1d0412503cce09e531ef9255cf1"
+          assert got["original_sha256"]=="e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb"
+          with (sdk/"amd_fidelityfx_upscaler_dx12.dll").open("rb") as f:provider=hashlib.file_digest(f,"sha256").hexdigest()
+          manifest={"schema":"ffx-observer-sdk-candidate-v1","candidate_sha256":got["candidate_sha256"],"original_sha256":got["original_sha256"],"provider_sha256":provider,"qualification_run":47065504504}
+          Path("trial-artifact/candidate-manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          shutil.copyfile(candidate,"trial-artifact/NativeSessionForwarder.dll")
+          print(manifest)
+          PY
+      - name: Regression tests for reversible trial and native receipt ownership
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD:$PWD/fixture/DeckBild Lab:$PWD/fixture/DeckBild/py_modules"
+          python3 -m unittest -v test_observer_trial test_qualified_ffx_producer test_native_loader_transaction test_native_session_host test_semantic_session_receipt test_native_dispatch_receipt 2>&1 | tee trial-tests.log
+      - name: Full concrete producer and actual socket with original SDK bytes
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD:$PWD/fixture/DeckBild Lab:$PWD/fixture/DeckBild/py_modules"
+          receipt="$(find qualified -type f -name '.deckbild-native-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jsonl' -print)"
+          test -n "$receipt"
+          python3 test_observer_trial_artifact.py ffx-sdk/Kits/FidelityFX/signedbin trial-artifact/NativeSessionForwarder.dll "$receipt" trial-artifact/candidate-manifest.json 2>&1 | tee trial-artifact/socket-fixture.log
+          cp trial-tests.log trial-artifact/
+          printf '%s\n' 'RESEARCH ONLY: SDK fixture, no game/Proton qualification, no installation instructions.' > trial-artifact/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualified-sdk-observer-trial
+          path: trial-artifact/
+          if-no-files-found: error
