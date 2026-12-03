@@ -39,7 +39,7 @@ class Plugin:
     async def set_recording(self,*a,**k):return {}
     async def _helper(self,*a,**k):return "idle"
 class Peer:
-    def __init__(self):self.ops=[];self.probes=iter((False,True,True,False));self.seen=False
+    def __init__(self):self.ops=[];self.probes=iter((False,True,True,False,False,False));self.seen=False
     async def request(self,run,op,**kw):
         self.ops.append(op)
         if op=="prepare":return {"phase":"prepared","launch":"DIAG %command%"}
@@ -68,21 +68,69 @@ class Test(unittest.IsolatedAsyncioTestCase):
             self.c.store.ingest({"kind":"hardware","app":292030,"metrics":{"gpu_busy_pct":75}})
             self.c.store.checkpoint()
             await real_sleep(100)
+        original=self.peer.request
+        async def request(run,op,**kw):
+            v=await original(run,op,**kw)
+            if op=="probe" and v["seen_running"] and not v["running"]:self.c.store.focus(0)
+            return v
+        self.peer.request=request
         real_sleep=asyncio.sleep
         async def instant(_):await real_sleep(0)
-        tick=iter(range(0,2000,70))
+        tick=iter(range(0,4000,70))
         fake_time=SimpleNamespace(time=time.time,monotonic=lambda:next(tick))
         with patch.object(fm,"HardwareBenchmark",benchmark("hardware",hardware())),patch.object(fm,"FSRBenchmark",benchmark("fsr",fsr())),patch.object(fm,"time",fake_time),patch.object(fm.asyncio,"sleep",instant),patch.object(self.c,"collector",collector),patch.object(fm.Hardware,"sample",return_value={"gpu_busy_pct":0.0}):
             p=await self.c.begin("%command%");self.assertEqual(p["phase"],"prepared")
             await self.c.confirm(p["launch"]);await self.c.task
         self.assertEqual(events,["hardware","fsr"])
-        self.assertEqual(self.peer.ops,["prepare","confirm","arm","probe","probe","probe","probe","collect","release"])
+        self.assertEqual(self.peer.ops,["prepare","confirm","arm"]+["probe"]*5+["collect","release"])
         self.assertEqual(set(self.c.report["stages"]),set(STAGES))
         self.assertTrue(all(v=="passed" for v in self.c.report["summary"].values()),self.c.report["summary"])
         self.assertEqual(len(self.c.box.pending()),1)
         raw=self.c.box.pending()[0].read_bytes();self.assertEqual(raw,encode(json.loads(raw)))
         self.assertNotIn(b"DIAG %command%",raw);self.assertFalse(json.loads(raw)["execution"])
         self.assertEqual(self.c.box.enqueue(self.c.report),self.c.receipt)
+    async def test_startup_process_gap_keeps_session_until_real_frames(self):
+        from unittest.mock import AsyncMock
+        ready=asyncio.Event();probes=0
+        async def collector():
+            await ready.wait()
+            self.c.store.focus(292030)
+            self.c.store.ingest({"kind":"sample","app":292030,"ms":[20,22,18]})
+            self.c.store.checkpoint()
+            await real_sleep(100)
+        async def peer(run,op,**kw):
+            nonlocal probes
+            if op=="prepare":return {"phase":"prepared","no_options":True,"selection":{"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}}
+            if op=="confirm":return {"phase":"confirmed"}
+            if op=="arm":return {"phase":"armed","passive":True,"observer_reason":"observer_not_loaded"}
+            if op=="probe":
+                probes+=1
+                if probes==5:
+                    self.assertTrue(self.c.busy)
+                    self.assertEqual(len(self.c.box.pending()),0)
+                    ready.set()
+                if probes==7:self.c.stop_requested=True
+                return {"running":probes in (2,5,6,7),"seen_running":probes>=2}
+            if op=="snapshot":raise ValueError("observer_not_loaded")
+            if op=="release":return {"phase":"released"}
+            raise AssertionError(op)
+        self.c.bridge.request=peer
+        async def benchmark(name,kind,validator):
+            self.c.slot(name,"passed","ok",validator(hardware() if name=="hardware" else fsr()))
+        real_sleep=asyncio.sleep
+        async def instant(_):await real_sleep(0)
+        from material_inventory import empty
+        with patch.object(self.c,"measure_benchmark",benchmark),patch.object(self.c,"collector",collector),patch.object(self.c,"native_route",AsyncMock()),patch.object(self.c,"material_inventory_receipt",AsyncMock(return_value=empty())),patch.object(fm.asyncio,"sleep",instant):
+            p=await self.c.begin(None);self.assertEqual(p["phase"],"hardware")
+            await asyncio.wait_for(self.c.task,10)
+        self.assertEqual(probes,7)
+        row=self.c.report["stages"]["gameplay"]
+        self.assertEqual(row["status"],"partial")
+        self.assertEqual(row["reason"],"observer_not_loaded")
+        self.assertEqual(sum(v["sample_count"] for v in row["data"]["segments"]),3)
+        self.assertEqual(len(self.c.box.pending()),1)
+        self.assertEqual(self.c.report["summary"]["hardware"],"passed")
+        self.assertEqual(self.c.report["summary"]["fsr"],"passed")
     async def test_immediate_cancel_and_restart(self):
         p=await self.c.begin("%command%");await self.c.confirm(p["launch"]);await self.c.cancel()
         self.assertEqual(self.c.phase,"finished")
