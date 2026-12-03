@@ -62,14 +62,15 @@ class Store:
             if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or not 0<v<=10000:continue
             v=float(v);a=self.active;a['sample_count']+=1;a['sum_ms']+=v;a['max_ms']=max(a['max_ms'],v);a['over_33ms']+=v>33.333;a['over_50ms']+=v>50
             a['histogram_ms'][min(1000,int(v))]+=1;self.recent.append(v)
-            w=self.get_window();w['n']+=1;w['sum_ms']+=v;w['over50']+=v>50
+            w=self.get_window();w['n']+=1;w['sum_ms']+=v;w['over33']+=v>33.333;w['over50']+=v>50
+            w['histogram_ms'][min(1000,int(v))]+=1
         if self.recent:self.error=None
         if time.monotonic()-self.last>=15:self.checkpoint()
     def get_window(self):
         slot=int((time.monotonic()-self.started)//30)*30
         if self.window is None or self.window['offset_s']!=slot:
             if self.window is not None:self.windows.append(self.window)
-            self.window={'offset_s':slot,'n':0,'sum_ms':0.,'over50':0,'hw':{}}
+            self.window={'offset_s':slot,'n':0,'sum_ms':0.,'over33':0,'over50':0,'histogram_ms':[0]*1001,'hw':{}}
         return self.window
     def add_hardware(self,metrics):
         values=safe_metrics(metrics);self.latest_hw=values;w=self.get_window()
@@ -101,7 +102,15 @@ class Store:
                 if cum>=target:return i+1 if i<1000 else None
         out['p95_ms_upper_bin']=percentile(.95);out['p99_ms_upper_bin']=percentile(.99);out['recent_fps']=round(1000*len(self.recent)/sum(self.recent),2) if self.recent else None
         out['hardware']={k:{'n':v[0],'mean':round(v[1]/v[0],3),'min':v[2],'max':v[3]} for k,v in self.hw.items()}
-        out['windows']=[{'offset_s':w['offset_s'],'n':w['n'],'mean_ms':round(w['sum_ms']/w['n'],3) if w['n'] else None,'over50':w['over50'],'hardware':{k:round(v[1]/v[0],3) for k,v in w['hw'].items()}} for w in [*self.windows,*([self.window] if self.window else [])]]
+        def window_p95(w):
+            if not w['n']:return None
+            target=math.ceil(w['n']*.95);count=0
+            for i,n in enumerate(w['histogram_ms']):
+                count+=n
+                if count>=target:return i+1 if i<1000 else None
+        out['windows']=[{'offset_s':w['offset_s'],'n':w['n'],'mean_ms':round(w['sum_ms']/w['n'],3) if w['n'] else None,
+                         'p95_ms_upper_bin':window_p95(w),'over33':w['over33'],'over50':w['over50'],
+                         'hardware':{k:round(v[1]/v[0],3) for k,v in w['hw'].items()}} for w in [*self.windows,*([self.window] if self.window else [])]]
         out['markers']=list(self.markers)
         out['graphics']={k:v for k,v in {'display':self.display,'image_samples':list(self.images),'adapter_samples':list(self.bridge_samples),'capture_error':self.graphics_error,'resource_catalog':self.resource_catalog,'resource_catalog_dropped':self.catalog_dropped}.items() if v}
         if self.realism_counts:
