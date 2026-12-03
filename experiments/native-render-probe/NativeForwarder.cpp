@@ -111,12 +111,15 @@ ffxReturnCode_t ffxQuery(ffxContext* c,ffxQueryDescHeader* d){
 }
 ffxReturnCode_t ffxDispatch(ffxContext* c,const ffxDispatchDescHeader* d){
  if(!available())return FFX_API_RETURN_ERROR;
+#ifdef DECKBILD_NATIVE_SESSION_LOG
+ const bool prepared=sessionReceipt.prepare(d);
+#endif
  const auto rc=original.dispatch(c,d);
 #ifdef DECKBILD_NATIVE_FIXTURE_LOG
  logDispatch(d,rc);
 #endif
 #ifdef DECKBILD_NATIVE_SESSION_LOG
- sessionReceipt.observe(d,rc);
+ sessionReceipt.complete(prepared,rc);
 #endif
  return rc;
 }
