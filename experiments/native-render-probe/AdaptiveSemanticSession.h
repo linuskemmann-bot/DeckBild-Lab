@@ -72,9 +72,18 @@ public:
   auto grant=pending_;pending_={};
   bool correct=r.generation==grant.sequence;
   bool timing=correct&&r.timingValid&&r.timestampFrequency>0;
-  bool publish=collecting_&&correct&&now>=start_&&now-start_<=maxOffset;
+  const uint32_t samples=measurement_.config.gridX*measurement_.config.gridY;
+  bool countersValid=r.counters[0]==samples;
+  for(unsigned c=0;c<4;++c){
+   uint64_t sum=0;
+   for(unsigned b=0;b<16;++b)sum+=r.counters[5+c*16+b];
+   countersValid=countersValid&&sum==r.counters[1+c]&&sum<=samples&&
+      (c<measurement_.config.channels||sum==0);
+  }
+  bool publish=collecting_&&correct&&countersValid&&now>=start_&&
+      now-start_>=measurement_.offsetMs&&now-start_<=maxOffset;
   policy_.complete(grant,now,true,timing,timing?r.milliseconds():0);
-  if(!correct){stop();return false;}
+  if(!correct||!countersValid){stop();return false;}
   if(!publish)return false;
   measurement_.result=r;
   out=measurement_;return true;
