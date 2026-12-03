@@ -131,7 +131,7 @@ def status_text(value):
     stages={"launch":"Proton-Start","adapter":"GPU","shader":"Shader","loader":"Bibliothek",
             "query":"Versionsabfrage","dispatch":"FSR-Aufruf","compare":"Bildvergleich","output":"Ausgabe",
             "complete":"Prozessabschluss","identity":"Dateipruefung","output_missing":"Ausgabe fehlt",
-            "output_mismatch":"Bildabweichung","receipt_missing":"Quittung fehlt","receipt_invalid":"Quittung ungueltig","unknown":"unbekannt"}
+            "output_mismatch":"Bildabweichung","receipt_missing":"Quittung fehlt","worker_exception":"interner Testfehler","supervisor_interrupted":"Testprozess unterbrochen","receipt_invalid":"Quittung ungueltig","unknown":"unbekannt"}
     text="Witcher-Provider: "+labels[v["reason"]]
     if "diagnostic" in v:
         modes={"direct":"Original","forwarded":"Beobachter","compare":"Vergleich","setup":"Vorbereitung"}

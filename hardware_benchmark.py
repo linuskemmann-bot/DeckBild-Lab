@@ -91,7 +91,9 @@ class FSRBenchmark(HardwareBenchmark):
     def start(self,confirmed,active):
         from fsr_report import identity
         result=super().start(confirmed,active)
-        if result=='started':self.ident=identity()
+        if result=='started':
+            self.ident=identity();self.checkpoint=None;self.checkpoint_stage="none"
+            self.supervisor_phase="interrupted";self.child_exit=None
         return result
     def finish_report(self,report):
         self.report=report
@@ -101,7 +103,9 @@ class FSRBenchmark(HardwareBenchmark):
     def ready(self):
         return all((self.root/n).is_file() and not (self.root/n).is_symlink() for n in ('manifest.json','direct-fsr.exe','standalone-fsr-test.py'))
     async def read_result(self):
+        from fsr_report import receipt
         p=self.process;report=None
+        self.checkpoint=None;self.checkpoint_stage="none";self.supervisor_phase="stream_error";self.child_exit=None
         while True:
             line=await p.stdout.readline()
             if not line:break
@@ -110,15 +114,38 @@ class FSRBenchmark(HardwareBenchmark):
             if s.startswith('fsr_progress='):
                 m=re.fullmatch(r'fsr_progress=timing:(1280x800|1120x1080|1600x900):(bypass|same-on)',s)
                 if m:self.progress='GPU-Zeitmessung '+m[1]+(' – FSR' if m[2]=='bypass' else ' – FSR + Modell')
+                elif s=='fsr_progress=Isolierte Witcher-Provider-Prüfung':self.progress='Isolierte Witcher-Provider-Prüfung'
                 else:self.progress='Vorprüfung: Proton / DirectX 12 / FSR' if 'separat' in s else 'Vollständiger FSR-Test läuft.'
+            elif s.startswith(('fsr_checkpoint_compat_json=','fsr_checkpoint_timing_json=')):
+                self.supervisor_phase="invalid_receipt"
+                label,raw=s.split('=',1)
+                stage="compat" if label=="fsr_checkpoint_compat_json" else "timing"
+                if report is not None or (self.checkpoint_stage,stage) not in (("none","compat"),("compat","timing")):
+                    raise ValueError('checkpoint order')
+                value=receipt(json.loads(raw),self.ident)
+                if value["status"]!="passed" or "provider_trial" in value or ("timing" in value)!=(stage=="timing"):
+                    raise ValueError('invalid checkpoint')
+                if self.checkpoint is not None:
+                    if {k:v for k,v in value.items() if k!="timing"}!=self.checkpoint:
+                        raise ValueError('checkpoint changed')
+                self.checkpoint=value;self.checkpoint_stage=stage;self.supervisor_phase="stream_error"
             elif s.startswith('fsr_report_json='):
+                self.supervisor_phase="invalid_receipt"
                 if report is not None:raise ValueError('duplicate report')
                 r=json.loads(s[len('fsr_report_json='):])
                 if r.get('runtime_approved') is not False or r.get('status') not in ('passed','failed'):raise ValueError('invalid report')
-                report=r
-        if await p.wait()!=0 or report is None:raise ValueError('FSR test failed')
-        from fsr_report import receipt
-        self.finish_report(receipt(report,self.ident))
+                report=receipt(r,self.ident)
+                self.supervisor_phase="stream_error"
+        self.child_exit=await p.wait()
+        if self.child_exit!=0:
+            self.supervisor_phase="child_exit";raise ValueError('FSR child failed')
+        if report is None:
+            self.supervisor_phase="no_report";raise ValueError('FSR result missing')
+        if self.checkpoint is not None:
+            comparable={k:v for k,v in report.items() if k!="provider_trial"}
+            if comparable!=self.checkpoint:
+                self.supervisor_phase="invalid_receipt";raise ValueError('final changed checkpoint')
+        self.finish_report(report)
         if report['status']!='passed':
             self.progress='FSR-Kompatibilität nicht bestätigt: '+self.report['failure_code']+'. Diagnose wird privat übertragen.'
         elif not self.progress.startswith('Bericht lokal'):
@@ -130,6 +157,19 @@ class FSRBenchmark(HardwareBenchmark):
     async def run(self):
         await super().run()
         if self.state=='failed' and self.report is None:
-            from fsr_report import failure
-            self.finish_report(failure('supervisor_failed',self.ident))
+            from fsr_report import receipt
+            from fixed_provider_trial import result
+            checkpoint=getattr(self,"checkpoint",None)
+            diagnostic={"phase":getattr(self,"supervisor_phase","interrupted"),
+                        "checkpoint":getattr(self,"checkpoint_stage","none"),
+                        "child_exit":getattr(self,"child_exit",None)}
+            if checkpoint is None:
+                self.finish_report(receipt({"status":"failed","failure_code":"supervisor_failed",
+                                            "supervisor_diagnostic":diagnostic},self.ident))
+            else:
+                value=dict(checkpoint,supervisor_diagnostic=diagnostic,provider_trial=result(
+                    "trial_failed",version="auto",diagnostic={"mode":"setup","stage":"supervisor_interrupted",
+                                                              "outer_exit":None,"child_exit":diagnostic["child_exit"]}))
+                self.finish_report(receipt(value,self.ident))
+                self.state="complete"
         if self.report is not None and self.report.get('status')=='failed':self.state='failed'

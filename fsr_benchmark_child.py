@@ -125,11 +125,19 @@ def main():
             if type(raw.get("child_exit")) is int:diagnostic["child_exit"]=raw["child_exit"]
             return fail(code,diagnostic,rows,attempts,raw.get("render_attempts"))
         r["preflight"]=rows;r["launch_matrix"]=attempts;r["fixture_revision"]=REVISION;r["render_attempts"]=canonical_attempts(raw["render_attempts"])
+        print("fsr_checkpoint_compat_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
         # Compatibility stays passed even if the separate timing experiment fails.
         try:r["timing"]=run_timing(root/"timing",payload,sdk,route,idle,r["adapter"],Path(sys.argv[1]).resolve(strict=True))
         except (OSError,ValueError,TypeError,KeyError):r["timing"]={"revision":"gpu-timing-v1","status":"failed","cases":[],"failure_code":"invalid_result"}
-        from fixed_provider_trial import run_fixed
+        print("fsr_checkpoint_timing_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
         print("fsr_progress=Isolierte Witcher-Provider-Prüfung",flush=True)
-        r["provider_trial"]=run_fixed(Path(sys.argv[1]).resolve(strict=True)/"provider-qualification",home,route,idle)
+        try:
+            from fixed_provider_trial import run_fixed,canonical
+            r["provider_trial"]=canonical(run_fixed(Path(sys.argv[1]).resolve(strict=True)/"provider-qualification",home,route,idle))
+        except Exception:
+            # Optional research work must not destroy already measured FSR data.
+            from fixed_provider_trial import result
+            r["provider_trial"]=result("trial_failed",version="auto",diagnostic={
+                "mode":"setup","stage":"worker_exception","outer_exit":None,"child_exit":None})
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()

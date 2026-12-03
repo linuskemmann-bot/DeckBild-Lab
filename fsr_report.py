@@ -5,12 +5,21 @@ COMMIT="6065518d46ddf91fc18b90dfc6baddd883a0bc55"
 MODEL="02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
 CODES={"idle_or_memory","proton_missing","payload_invalid","sdk_download_or_hash","adapter_unavailable","provider_unavailable","dispatch_failed","parity_failed","test_timeout","invalid_result","process_failed","supervisor_failed","unknown_backend","preflight_failed"}
 MODES={"same-off","same-on","on","bypass"}
+SUPERVISOR_PHASES={"no_report","child_exit","invalid_receipt","stream_error","interrupted"}
+CHECKPOINTS={"none","compat","timing"}
 def canonical(r):
     if r.get("schema")!="fsr-1" or r.get("source_commit")!=COMMIT or r.get("model_sha256")!=MODEL or r.get("runtime_approved") is not False or r.get("actual_game_route") is not False or r.get("physical_amd_requested") is not True:raise ValueError("invalid FSR receipt")
     key=r["test_id"];ts=r["started_utc"]
     if not isinstance(key,str) or not re.fullmatch(r"[a-f0-9]{32}",key) or not isinstance(ts,str) or len(ts)>40 or datetime.fromisoformat(ts).utcoffset() is None:raise ValueError("receipt identity")
     status=r["status"]
     out=dict(schema="fsr-1",source_commit=COMMIT,model_sha256=MODEL,test_id=key,started_utc=ts,status=status,runtime_approved=False,actual_game_route=False,physical_amd_requested=True)
+    if "supervisor_diagnostic" in r:
+        d=r["supervisor_diagnostic"]
+        if type(d) is not dict or set(d)!={"phase","checkpoint","child_exit"} or d["phase"] not in SUPERVISOR_PHASES or d["checkpoint"] not in CHECKPOINTS:
+            raise ValueError("invalid supervisor diagnosis")
+        rc=d["child_exit"]
+        if rc is not None and (type(rc) is not int or not -2147483648<=rc<=4294967295):raise ValueError("invalid child exit")
+        out["supervisor_diagnostic"]=dict(d)
     if "render_attempts" in r:
         from fsr_render_diag import canonical_attempts,REVISION
         if r.get("fixture_revision")!=REVISION:raise ValueError("fixture revision")
