@@ -24,23 +24,29 @@ def validate(z):
 def build(base,source,payload,out):
     require(sha(base.read_bytes())==BASE_SHA)
     out.mkdir(parents=True,exist_ok=False)
-    dest=out/"DeckBild-Lab-0.4.45.zip"
+    dest=out/"DeckBild-Lab-0.4.46.zip"
     with zipfile.ZipFile(base) as old:
         original=validate(old)
         changes={ROOT+n:(source/n).read_bytes() for n in PYTHON}
         for name in ("fixed_measurement.py","fixed_report.py"):
             raw=old.read(ROOT+name);require(raw.count(b'"0.4.39"')==1)
-            if name=="fixed_report.py":raw=raw.replace(b'"0.4.39"',b'"0.4.39","0.4.40","0.4.41","0.4.42","0.4.43","0.4.44","0.4.45"')
-            else:raw=raw.replace(b'"0.4.39"',b'"0.4.45"')
+            if name=="fixed_report.py":raw=raw.replace(b'"0.4.39"',b'"0.4.39","0.4.40","0.4.41","0.4.42","0.4.43","0.4.44","0.4.45","0.4.46"')
+            else:raw=raw.replace(b'"0.4.39"',b'"0.4.46"')
             changes[ROOT+name]=raw
         report=changes[ROOT+"fixed_report.py"]
         before=b'"incomplete_timing","bridge_unavailable"'
         require(report.count(before)==1)
-        changes[ROOT+"fixed_report.py"]=report.replace(before,b'"incomplete_timing","provider_trial_incomplete","namespace_trial_incomplete","bridge_unavailable"')
+        changes[ROOT+"fixed_report.py"]=report.replace(before,b'"incomplete_timing","provider_trial_incomplete","namespace_trial_incomplete","observation_invalid_receipt","bridge_failed","session_missing","invalid_phase","response_limit","bridge_unavailable"')
         controller=changes[ROOT+"fixed_measurement.py"]
-        before=b'            self.slot(name,"passed" if complete else "failed","ok" if complete else "incomplete_timing" if name=="fsr" and data.get("status")=="passed" else "benchmark_failed",data)'
+        # FSR compatibility/timing and the independent provider receipt have
+        # different scopes. Neither a blocked nor a failed optional trial
+        # changes the regular FSR result. The receipt and visible reason remain.
+        before=b'        self.benchmark=kind(root,self.user,None)'
         require(controller.count(before)==1)
-        controller=controller.replace(before,b'            if name=="fsr" and complete and data.get("provider_trial",{}).get("status")!="passed":\n                self.slot(name,"partial","provider_trial_incomplete",data)\n            else:\n                self.slot(name,"passed" if complete else "failed","ok" if complete else "incomplete_timing" if name=="fsr" and data.get("status")=="passed" else "benchmark_failed",data)')
+        controller=controller.replace(before,b'        self.benchmark=kind(root,self.user,None)\n        if name=="fsr":\n            profile=((self.report or {}).get("stages",{}).get("environment",{}).get("data") or {}).get("requested_profile",{})\n            self.benchmark.managed_profile=profile.get("scale") in ("fsr3","fsr4") and profile.get("fg")=="off"')
+        before=b'    if code=="bridge_unavailable":return code'
+        require(controller.count(before)==1)
+        controller=controller.replace(before,b'    if code in ("bridge_unavailable","observation_invalid_receipt","bridge_failed","session_missing","invalid_phase","response_limit"):return code')
         before=b'self.benchmark.progress if self.benchmark else ""'
         require(controller.count(before)==1)
         controller=controller.replace(before,b'self.benchmark.progress if self.benchmark else self.provider_status_text()')
@@ -52,7 +58,7 @@ def build(base,source,payload,out):
         controller=controller.replace(before,b'        if self.stop_requested and self.elapsed==0 and not retained:\n            self.slot("gameplay","cancelled","cancelled",data)\n        else:\n    '+before)
         changes[ROOT+"fixed_measurement.py"]=controller
         for name in ("package.json","plugin.json"):
-            d=json.loads(old.read(ROOT+name));require(d["version"]=="0.4.39");d["version"]="0.4.45"
+            d=json.loads(old.read(ROOT+name));require(d["version"]=="0.4.39");d["version"]="0.4.46"
             changes[ROOT+name]=(json.dumps(d,indent=2)+"\n").encode()
         require(set(changes)<=original)
         new={}

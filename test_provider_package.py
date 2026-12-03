@@ -13,7 +13,7 @@ class PackageProviderTests(unittest.IsolatedAsyncioTestCase):
             root=Path(tmp)
             c=fm.FixedMeasurement(Plugin(),root/"settings",root/"runtime","deck")
             c.report={"stages":{"fsr":{},"gameplay":{}}}
-            for provider in (None,result("bundle_missing"),result("trial_failed",version="auto",diagnostic={
+            for provider in (None,result("managed_profile_not_applicable"),result("bundle_missing"),result("trial_failed",version="auto",diagnostic={
                     "mode":"direct","stage":"query","outer_exit":25,"child_exit":1}),result("ok",1,"3.1.2")):
                 r=fsr()
                 if provider is not None:r["provider_trial"]=provider
@@ -26,9 +26,8 @@ class PackageProviderTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(c,"idle",AsyncMock(return_value=True)),patch.object(c,"persist"):
                     await c.measure_benchmark("fsr",Bench,canonical)
                 row=c.report["stages"]["fsr"]
-                passed=provider is not None and provider["status"]=="passed"
-                self.assertEqual(row["status"],"passed" if passed else "partial")
-                self.assertEqual(row["reason"],"ok" if passed else "provider_trial_incomplete")
+                self.assertEqual(row["status"],"passed")
+                self.assertEqual(row["reason"],"ok")
                 self.assertEqual(row["data"]["timing"],r["timing"])
                 self.assertEqual(row["data"].get("provider_trial"),provider)
                 self.assertEqual(c.provider_status_text(),status_text(provider))
@@ -53,3 +52,29 @@ class PackageProviderTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((row["status"],row["reason"]),("passed","ok"))
                 self.assertEqual(row["data"]["namespace_trial"],ns)
                 self.assertIn(ns_text(ns),c.provider_status_text())
+
+    async def test_managed_profile_skips_stock_worker_without_claiming_parity(self):
+        import fixed_measurement as fm
+        from hardware_benchmark import FSRBenchmark
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);c=fm.FixedMeasurement(Plugin(),root/"settings",root/"runtime","deck")
+            for scale,fg,expected in (("fsr3","off",True),("stock","unknown",False),("fsr3","on",False)):
+                c.report={"stages":{"fsr":{},"environment":{"data":{"requested_profile":{"scale":scale,"fg":fg}}}}}
+                r=fsr();r["provider_trial"]=result("managed_profile_not_applicable")
+                class Bench(FSRBenchmark):
+                    def __init__(self,*args):super().__init__(*args);self.report=r;self.state="complete"
+                    def start(self,*args):
+                        self.task=asyncio.create_task(asyncio.sleep(0))
+                        self.flag=self.child_env(SimpleNamespace(pw_dir="/synthetic")).get("DECKBILD_SKIP_STOCK_PROVIDER")
+                        self_test.assertEqual(self.flag,"1" if expected else None)
+                        return "started"
+                    async def stop(self):pass
+                self_test=self
+                with patch.object(c,"idle",AsyncMock(return_value=True)),patch.object(c,"persist"):
+                    await c.measure_benchmark("fsr",Bench,canonical)
+                self.assertEqual(c.report["stages"]["fsr"]["status"],"passed")
+                self.assertFalse(c.report["stages"]["fsr"]["data"]["provider_trial"]["game_qualified"])
+        for code in ("observation_invalid_receipt","bridge_failed","session_missing","invalid_phase","response_limit"):
+            self.assertEqual(fm.observer_reason(ValueError(code)),code)
+        self.assertEqual(fm.observer_reason(ValueError("/private/path")),"observation_missing")

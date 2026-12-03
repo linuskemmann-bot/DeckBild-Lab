@@ -9,7 +9,7 @@ PROVIDER_HASH = "d0dcccc74a43c44ba435b7a369b456e0970d8a4464e4bd683119b374f2c9fb4
 VERSION = "3.1.6"
 FILES = {"provider-fixture.exe", "BufferStatistics.hlsl", "NativeSessionForwarder.dll"}
 REASONS = {"bundle_missing", "bundle_invalid", "idle_or_memory", "game_not_found",
-           "game_identity_changed", "trial_failed", "ok"}
+           "game_identity_changed", "managed_profile_not_applicable", "trial_failed", "ok"}
 
 def result(reason, samples=0, version=VERSION, diagnostic=None):
     value = {"schema": "fixed-game-provider-trial-v1",
@@ -62,7 +62,7 @@ def status_text(value):
         return "Witcher-Provider FSR "+v["version"]+": isolierter Vergleich bestanden; noch kein Spieltest."
     labels={"bundle_missing":"Testpaket fehlt","bundle_invalid":"Testpaket ungueltig",
             "idle_or_memory":"Spiel aktiv oder Speicher knapp","game_not_found":"DX12-Installation nicht gefunden",
-            "game_identity_changed":"Bibliotheken geaendert","trial_failed":"isolierter Vergleich fehlgeschlagen"}
+            "game_identity_changed":"Bibliotheksidentitaet nicht bestaetigt","managed_profile_not_applicable":"Stock-Pruefung im verwalteten Profil nicht erforderlich","trial_failed":"isolierter Vergleich fehlgeschlagen"}
     stages={"launch":"Proton-Start","adapter":"GPU","shader":"Shader","loader":"Bibliothek",
             "query":"Versionsabfrage","dispatch":"FSR-Aufruf","compare":"Bildvergleich","output":"Ausgabe",
             "complete":"Prozessabschluss","identity":"Dateipruefung","output_missing":"Ausgabe fehlt",

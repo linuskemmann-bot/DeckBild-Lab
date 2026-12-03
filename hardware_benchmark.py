@@ -11,6 +11,8 @@ class HardwareBenchmark:
     def __init__(self,root,user,on_complete=None):
         self.root=Path(root);self.user=user;self.on_complete=on_complete;self.task=None;self.process=None
         self.state="idle";self.progress="";self.report=None
+    def child_env(self,pw):
+        return {"HOME":pw.pw_dir,"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"}
     def ready(self):
         return any(all((self.root/n).is_file() and not (self.root/n).is_symlink() for n in names) for names in (("hardware-compare.py","chain-bench","SHA256SUMS","COMMIT.txt"),("factorial-bench","SHA256SUMS","COMMIT.txt","previous388.f32","w32_f2.f32","w32_f4.f32")))
     def status(self):
@@ -51,7 +53,7 @@ class HardwareBenchmark:
             kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=groups) if os.geteuid()==0 else {}
             spawning=asyncio.create_task(asyncio.create_subprocess_exec(
                 "/usr/bin/python3","-I","-u",str(Path(__file__).resolve().with_name(self.CHILD)),
-                str(self.root),env={"HOME":pw.pw_dir,"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"},
+                str(self.root),env=self.child_env(pw),
                 stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,
                 limit=131072,start_new_session=True,**kwargs))
             try:self.process=await asyncio.shield(spawning)
@@ -88,6 +90,11 @@ class HardwareBenchmark:
 class FSRBenchmark(HardwareBenchmark):
     CHILD='fsr_benchmark_child.py'
     TIMEOUT=3000
+    managed_profile=False
+    def child_env(self,pw):
+        e=super().child_env(pw)
+        if self.managed_profile is True:e['DECKBILD_SKIP_STOCK_PROVIDER']='1'
+        return e
     def start(self,confirmed,active):
         from fsr_report import identity
         result=super().start(confirmed,active)
