@@ -25,6 +25,9 @@ def result(reason, samples=0):
             "status": "passed" if reason == "ok" else
                       "failed" if reason in ("bundle_invalid", "trial_failed") else "blocked",
             "reason": reason, "dispatch_samples": samples,
+            "output_equal": reason == "ok", "version": VERSION,
+            "loader_sha256": LOADER_HASH, "provider_sha256": PROVIDER_HASH,
+            "candidate_sha256": CANDIDATE,
             "game_qualified": False, "runtime_approved": False,
             "scope": "isolated_copied_game_binaries"}
 
@@ -36,7 +39,8 @@ def canonical(value):
         raise ValueError("invalid provider trial reason or count")
     if not (1 <= samples <= 64 if reason == "ok" else samples == 0):
         raise ValueError("invalid provider trial count")
-    if value["game_qualified"] is not False or value["runtime_approved"] is not False:
+    if (value["game_qualified"] is not False or value["runtime_approved"] is not False or
+            type(value["output_equal"]) is not bool):
         raise ValueError("invalid qualification")
     expected = result(reason, samples)
     if value != expected:
@@ -83,7 +87,10 @@ def run_fixed(bundle, home, route, idle):
                                      VERSION, route, home, idle=idle)
                 if not idle():
                     return result("idle_or_memory")
-                if receipt["output_equal"] is not True or receipt["game_qualified"] is not False:
+                if (receipt["output_equal"] is not True or receipt["game_qualified"] is not False or
+                        receipt["version"] != VERSION or receipt["loader_sha256"] != LOADER_HASH or
+                        receipt["provider_sha256"] != PROVIDER_HASH or receipt["candidate_sha256"] != CANDIDATE or
+                        receipt["scope"] != "copied_game_binaries_isolated_physical_d3d12"):
                     raise ValueError("invalid isolated receipt")
                 return canonical(result("ok", receipt["dispatch_samples"]))
             except (OSError, ValueError, TypeError, KeyError):

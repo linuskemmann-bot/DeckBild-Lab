@@ -119,5 +119,50 @@ class GameProviderTrialTests(unittest.TestCase):
             launch.assert_not_called()
 
 
+    def test_fixed_trial_exact_identity_and_private_staging(self):
+        import fixed_provider_trial as f
+        bundle=self.root/"provider-qualification";bundle.mkdir()
+        files={"provider-fixture.exe":b"fixture","BufferStatistics.hlsl":b"shader",
+               "NativeSessionForwarder.dll":self.candidate.read_bytes()}
+        hashes={}
+        for name,data in files.items():
+            (bundle/name).write_bytes(data)
+            hashes[name]=hashlib.sha256(data).hexdigest()
+        (bundle/"manifest.json").write_text(json.dumps(hashes))
+        info={"state":"found","targets":[{"mode":"DX12","folder":str(self.game)}]}
+        pre={"abi_match":True,"loader":{"sha256":self.hashes[LOADER]},
+             "upscaler":{"sha256":self.hashes[PROVIDER]}}
+        def invoke(game,candidate,fixture,shader,expected,version,route,home,idle):
+            self.assertEqual(game,self.game)
+            self.assertEqual(expected,self.hashes)
+            self.assertEqual(version,"3.1.6")
+            self.assertTrue(idle())
+            for path in (candidate,fixture,shader):
+                self.assertNotEqual(path.parent,bundle)
+                self.assertEqual(path.parent.parent,self.root)
+                self.assertEqual(path.read_bytes(),files[path.name])
+            return {"output_equal":True,"game_qualified":False,"dispatch_samples":2,
+                    "version":version,"loader_sha256":expected[LOADER],
+                    "provider_sha256":expected[PROVIDER],"candidate_sha256":expected["candidate"],
+                    "scope":"copied_game_binaries_isolated_physical_d3d12"}
+        with patch.multiple(f,CANDIDATE=self.hashes["candidate"],
+                            LOADER_HASH=self.hashes[LOADER],PROVIDER_HASH=self.hashes[PROVIDER]), \
+             patch.object(f,"inspect_witcher",return_value=info), \
+             patch.object(f,"scan",return_value=pre), \
+             patch.object(f,"deck_trial",side_effect=invoke) as launch:
+            result=f.run_fixed(bundle,self.root,None,lambda:True)
+            self.assertEqual(result["status"],"passed")
+            self.assertEqual(result["dispatch_samples"],2)
+            self.assertEqual(result["loader_sha256"],self.hashes[LOADER])
+            self.assertFalse(result["game_qualified"])
+            launch.assert_called_once()
+            launch.reset_mock()
+            pre["loader"]["sha256"]="0"*64
+            self.assertEqual(f.run_fixed(bundle,self.root,None,lambda:True)["reason"],"game_identity_changed")
+            launch.assert_not_called()
+        self.assertEqual({p.name:p.read_bytes() for p in self.game.iterdir()},self.before)
+        self.assertFalse(list(self.root.glob(".deckbild-provider-bundle-*")))
+
+
 if __name__ == "__main__":
     unittest.main()
