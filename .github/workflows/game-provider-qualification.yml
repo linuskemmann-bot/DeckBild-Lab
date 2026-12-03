@@ -43,6 +43,12 @@ jobs:
           path: pinned-source
           sparse-checkout: experiments/realism-lite/d3d12
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-native-histogram-evidence
+          run-id: 47065504504
+          github-token: ${{ github.token }}
+          path: candidate
       - name: Compile physical adapter trial and verify SDK baseline
         shell: cmd
         run: |
@@ -52,6 +58,12 @@ jobs:
           if errorlevel 1 exit /b 1
           provider-fixture.exe experiments\native-render-probe\BufferStatistics.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll
           if errorlevel 1 exit /b 1
+      - name: Pin the isolated candidate binary
+        shell: pwsh
+        run: |
+          $expected = 'a6eb5cc58703830ad7b14f687545084a098fd1d0412503cce09e531ef9255cf1'
+          $actual = (Get-FileHash candidate/NativeSessionForwarder.dll -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw 'Unqualified candidate artifact' }
       - uses: actions/upload-artifact@v4
         with:
           name: isolated-game-provider-fixture-research
@@ -59,4 +71,9 @@ jobs:
             provider-fixture.exe
             experiments/native-render-probe/BufferStatistics.hlsl
             game_provider_trial.py
+            native_dispatch_receipt.py
+            qualify_ffx_forwarder.py
+            forwarder_abi.py
+            native_abi.py
+            candidate/NativeSessionForwarder.dll
           if-no-files-found: error
