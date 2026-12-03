@@ -41,7 +41,7 @@ def diagnostic(data,ok=False):
 
 def environment(runtime):
     e=os.environ.copy()
-    for k in ("DISPLAY","WAYLAND_DISPLAY","WINELOADER","WINESERVER","WINEPREFIX","WINEARCH","WINEDLLOVERRIDES"):
+    for k in ("DISPLAY","WAYLAND_DISPLAY","WINELOADER","WINESERVER","WINEPREFIX","WINEARCH","WINEDLLOVERRIDES","DBUS_SESSION_BUS_ADDRESS","PULSE_SERVER","SSH_AUTH_SOCK"):
         e.pop(k,None)
     e.update(HOME=str(runtime),WINEPREFIX=str(runtime/"prefix"),WINEARCH="win64",
              WINEDEBUG="-all",WINEDLLOVERRIDES="mscoree,mshtml=",XDG_CACHE_HOME=str(runtime/"cache"),
@@ -49,6 +49,23 @@ def environment(runtime):
              XDG_RUNTIME_DIR=str(runtime/"xdg-runtime"))
     (runtime/"xdg-runtime").mkdir(mode=0o700,exist_ok=True)
     return e
+
+def server_socket_mount(runtime):
+    """Wine 6 uses /run/user/UID/wine independent of XDG_RUNTIME_DIR.
+
+    Give only this synthetic child an empty private runtime directory. The
+    actual host /run/user tree is never writable or used for Wine sockets.
+    """
+    uid=os.geteuid()
+    if uid==0:raise ValueError("non-root fixture required")
+    target=Path("/run/user")/str(uid)
+    if not target.is_dir() or target.is_symlink() or target.stat().st_uid!=uid:
+        raise ValueError("runtime target unavailable")
+    private=runtime/"wine-server-runtime"
+    private.mkdir(mode=0o700,exist_ok=True)
+    if private.is_symlink() or private.stat().st_uid!=uid or private.stat().st_mode&0o077:
+        raise ValueError("unsafe runtime")
+    return ["--bind",str(private),str(target)]
 
 def sandbox(bwrap,game,view,runtime,kind):
     if kind not in MODES:raise ValueError("unknown fixture mode")
@@ -58,6 +75,7 @@ def sandbox(bwrap,game,view,runtime,kind):
         args+=["--unshare-pid","--unshare-net","--dev","/dev","--proc","/proc","--tmpfs","/tmp"]
     # mount_only deliberately uses the already verified basic mount layout.
     args+=["--bind",str(runtime),str(runtime)]
+    args+=server_socket_mount(runtime)
     if view is not None:args+=["--bind",str(view),str(game)]
     return args+["--chdir",str(game),"--"]
 
