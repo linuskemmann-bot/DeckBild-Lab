@@ -12,10 +12,40 @@ from fixed_report import canonical
 TARGET_FPS = (30, 40, 45, 50, 60)
 
 
+def input_route(environment, game):
+    """Describe evidence and the missing gate without declaring binary compatibility."""
+    route = environment.get("native_route") or {}
+    preflight = environment.get("observer_preflight") or {}
+    profile = environment.get("requested_profile") or {}
+    observation = game.get("observation_status", "missing")
+    native = game.get("native_evidence_status", "not_advertised")
+    if observation in ("passed", "partial") or native == "reported":
+        state = "game_data_reported"
+    elif profile.get("scale") == "stock" and route.get("state") == "mapped_game":
+        state = "native_route_unobserved"
+    elif observation == "missing":
+        state = "observer_missing"
+    else:
+        state = "unknown"
+    return {
+        "state": state,
+        "selected_scale": profile.get("scale", "unknown"),
+        "native_route": route.get("state", "unknown"),
+        "native_api": route.get("api", "unknown"),
+        "ffx_export_abi_match": preflight.get("abi_match"),
+        "pinned_sdk_binary_match": preflight.get("sdk_exact"),
+        "qualified_game_observer": preflight.get("game_qualified", False),
+        "observation_status": observation,
+        "native_evidence_status": native,
+        "limits": "Matching exports or differing file hashes do not establish resource layout, runtime ABI compatibility, depth/motion availability, or permission to replace a game library."
+    }
+
+
 def analyze(raw):
     report = canonical(raw)
     game = report["stages"]["gameplay"]["data"] or {}
     hw = report["stages"]["hardware"]["data"] or {}
+    environment = report["stages"]["environment"]["data"] or {}
     windows = []
     for segment_index, segment in enumerate(game.get("segments", [])):
         for row in segment.get("windows", []):
@@ -47,6 +77,7 @@ def analyze(raw):
     return {"schema": "pacing-analysis-v1", "source": "validated_fixed_measurement",
             "gameplay_status": report["stages"]["gameplay"]["status"],
             "observer_status": game.get("observation_status", "missing"),
+            "input_route": input_route(environment, game),
             "window_count": len(windows), "windows": windows,
             "hardware_status": report["stages"]["hardware"]["status"],
             "isolated_models": models,
