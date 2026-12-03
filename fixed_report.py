@@ -49,17 +49,24 @@ def performance_windows(rows):
     require(type(rows) is list and len(rows)<=31)
     out=[];previous=-1
     for row in rows:
-        keys(row,("offset_s","n","mean_ms","over50","hardware"))
+        extra=("p95_ms_upper_bin","over33") if "p95_ms_upper_bin" in row or "over33" in row else ()
+        keys(row,("offset_s","n","mean_ms","over50","hardware",*extra))
         offset=integer(row["offset_s"],0,3600)
         require(offset%30==0 and offset>previous);previous=offset
         count=integer(row["n"],0,10**9)
         over=integer(row["over50"],0,count)
         mean=num(row["mean_ms"],0,10000,True)
         require((count==0)==(mean is None))
+        if extra:
+            over33=integer(row["over33"],0,count)
+            require(over<=over33)
+            p95=num(row["p95_ms_upper_bin"],0,1000,True)
+            require((count==0) or p95 is not None or mean is not None)
         hardware=row["hardware"]
         require(type(hardware) is dict and set(hardware)<=RANGES.keys())
         for k,v in hardware.items():num(v,*RANGES[k])
-        out.append({"offset_s":offset,"n":count,"mean_ms":mean,"over50":over,"hardware":hardware})
+        out.append({"offset_s":offset,"n":count,"mean_ms":mean,"over50":over,"hardware":hardware,
+                    **({"p95_ms_upper_bin":p95,"over33":over33} if extra else {})})
     return out
 def performance(raw):
     """Sanitize locally collected segment. Revalidate exact canonical form on upload."""
