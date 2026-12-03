@@ -5,6 +5,7 @@
 #undef wmain
 #include "CompactSemanticProbe.h"
 #include <iostream>
+#include <algorithm>
 using namespace deckbild::native_probe;
 struct Pipeline {
  ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> pso;
