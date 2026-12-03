@@ -34,3 +34,22 @@ class PackageProviderTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(c.provider_status_text(),status_text(provider))
                 if provider and provider["reason"]=="trial_failed":
                     self.assertIn("Original: Versionsabfrage",c.provider_status_text())
+
+    async def test_namespace_research_never_downgrades_successful_fsr(self):
+        import fixed_measurement as fm
+        from namespace_trial_receipt import result as ns_result,status_text as ns_text
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);c=fm.FixedMeasurement(Plugin(),root/"settings",root/"runtime","deck")
+            c.report={"stages":{"fsr":{},"gameplay":{}}}
+            for ns in (ns_result("trial_failed",stage="launch"),ns_result("prerequisites"),ns_result("ok","3.1.5",1)):
+                r=fsr();r.update(provider_trial=result("ok",1,"3.1.5"),namespace_trial=ns)
+                class Bench:
+                    def __init__(self,*args):self.report=r;self.state="complete";self.progress=""
+                    def start(self,*args):self.task=asyncio.create_task(asyncio.sleep(0));return "started"
+                    async def stop(self):pass
+                with patch.object(c,"idle",AsyncMock(return_value=True)),patch.object(c,"persist"):
+                    await c.measure_benchmark("fsr",Bench,canonical)
+                row=c.report["stages"]["fsr"]
+                self.assertEqual((row["status"],row["reason"]),("passed","ok"))
+                self.assertEqual(row["data"]["namespace_trial"],ns)
+                self.assertIn(ns_text(ns),c.provider_status_text())

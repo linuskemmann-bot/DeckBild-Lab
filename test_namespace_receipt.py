@@ -22,3 +22,11 @@ class NamespaceReceiptTests(unittest.TestCase):
         self.assertEqual(decode(raw,0,private=True),r)
         self.assertEqual(decode(raw,0)["status"],"failed")
         self.assertEqual(decode(b"provider_worker_stage=worker_import\n",1,private=True)["stage"],"worker_import")
+
+    def test_start_diagnostic_retains_outer_exit_without_paths(self):
+        d={"mode":"direct","outer_exit":1,"category":"readonly_path"}
+        r=result("trial_failed",stage="prefix_init",diagnostic=d)
+        self.assertEqual(canonical(r),r)
+        for bad in (dict(d,category="/private/path"),dict(d,outer_exit=True),dict(d,extra="/private")):
+            with self.assertRaises(ValueError):canonical(dict(r,diagnostic=bad))
+        self.assertEqual(canonical(result("trial_failed",stage="launch"))["stage"],"launch")

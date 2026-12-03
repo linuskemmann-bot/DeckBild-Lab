@@ -34,3 +34,15 @@ class PrivateProtonTests(unittest.TestCase):
             with self.assertRaises(p.Blocked):
                 p.qualify(None,None,None,None,(None,None,None,"runtime",None,{}),None,lambda:True)
             t.assert_not_called()
+
+    def test_bounded_launch_diagnosis(self):
+        for raw,expected in ((b"bwrap: Creating new namespace failed: Operation not permitted","namespace_denied"),
+            (b"OSError: [Errno 30] Read-only file system: /private/path","readonly_path"),
+            (b"wineserver: mkdir /run/user/1000/wine","wine_runtime"),
+            (b"Traceback (most recent call last):","proton_exception"),
+            (b"unknown /private/path","unknown")):
+            self.assertEqual(p.classify_start(raw),expected)
+        with patch.object(p,"sample",return_value=b"bwrap: mount failed"):
+            e=p.start_failure("direct","namespace_start",1,Path("/unused"))
+        self.assertEqual(e.diagnostic["outer_exit"],1)
+        self.assertEqual(e.category,"mount_failed")

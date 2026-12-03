@@ -15,6 +15,26 @@ from private_namespace_support import server_socket_mount
 
 class Blocked(ValueError):pass
 
+class NamespaceFailure(TrialError):
+    def __init__(self,mode,stage,outer=None,child=None,category="unknown"):
+        super().__init__(mode,stage,outer,child)
+        self.category=category
+
+def classify_start(raw):
+    raw=raw.lower()
+    if b"bwrap:" in raw:
+        if any(x in raw for x in (b"namespace",b"operation not permitted",b"permission denied")):return "namespace_denied"
+        return "mount_failed"
+    if b"read-only file system" in raw or b"errno 30" in raw:return "readonly_path"
+    if b"wineserver" in raw or b"wineprefix" in raw:return "wine_runtime"
+    if b"traceback" in raw:return "proton_exception"
+    if b"could not load" in raw or b"kernel32.dll" in raw:return "wine_loader"
+    return "unknown"
+
+def start_failure(mode,stage,rc,log):
+    category="timeout" if rc==-124 else "spawn_error" if rc==-125 else classify_start(sample(log))
+    return NamespaceFailure(mode,stage,rc,None,category)
+
 def trusted_bwrap():
     p=Path("/usr/bin/bwrap")
     try:
@@ -103,8 +123,14 @@ def qualify(game,candidate,fixture,shader,route,home,idle):
             outer=layout(bwrap,runtime,visible,backing)
             init=init_command(steam,exe,strategy,probe)
             if init is None:raise Blocked("invalid Proton route")
-            rc=invoke(outer+init,env,runtime/"init.log",80)
-            if rc!=0:raise TrialError(mode,"launch",rc,None)
+            # Initialize ONLY the new AppId=0 private prefix via the already
+            # qualified direct Proton path, before applying the read-only view.
+            # Never grant a writable mount to the installed Proton distribution.
+            rc=invoke(init,env,runtime/"init.log",80)
+            if rc!=0:raise start_failure(mode,"prefix_init",rc,runtime/"init.log")
+            if not idle():raise Blocked("game active")
+            rc=invoke(outer+["/usr/bin/true"],env,runtime/"namespace.log",12)
+            if rc!=0:raise start_failure(mode,"namespace_start",rc,runtime/"namespace.log")
             if not idle():raise Blocked("game active")
             receipt=runtime/"dispatch.receipt"
             args=["exec",win(receipt),win(fixture_path),win(shader_path),
@@ -115,7 +141,10 @@ def qualify(game,candidate,fixture,shader,route,home,idle):
             raw=sample(receipt)
             exits=re.findall(rb"(?m)^probe_child_exit=(\d{1,10})\r?$",raw)
             actual=int(exits[0]) if len(exits)==1 else None
-            if rc!=0 or actual!=0:raise launch_diagnostic(mode,raw,rc,actual)
+            if rc!=0 or actual!=0:
+                if actual is None:raise start_failure(mode,"proton_start",rc,runtime/"dispatch.log")
+                e=launch_diagnostic(mode,raw,rc,actual)
+                raise NamespaceFailure(mode,e.diagnostic["stage"],rc,actual,"child_failed")
             if not idle():raise Blocked("game active")
             if mode=="direct":baseline=file_set(visible)
             elif baseline is None or baseline!=file_set(visible):raise TrialError(mode,"identity")

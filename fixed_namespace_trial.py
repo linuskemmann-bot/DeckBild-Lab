@@ -5,7 +5,7 @@ from adapter_discovery import inspect_witcher
 from observer_preflight import scan,LOADER,PROVIDER
 from game_provider_trial import checked_file,TrialError
 from provider_trial_receipt import FILES,CANDIDATE,LOADER_HASH,PROVIDER_HASH
-from private_proton_fixture import qualify,Blocked
+from private_proton_fixture import qualify,Blocked,NamespaceFailure
 from namespace_trial_receipt import result,canonical
 
 def run_private(bundle,home,route,idle):
@@ -29,6 +29,8 @@ def run_private(bundle,home,route,idle):
             try:
                 v=qualify(folder,stage/"NativeSessionForwarder.dll",stage/"provider-fixture.exe",stage/"BufferStatistics.hlsl",route,home,idle)
             except Blocked:return result("prerequisites") if idle() else result("idle_or_memory")
+            except NamespaceFailure as e:
+                return canonical(result("trial_failed",stage=e.diagnostic["stage"],child_exit=e.diagnostic["child_exit"],diagnostic={"mode":e.diagnostic["mode"],"outer_exit":e.diagnostic["outer_exit"],"category":e.category}))
             except TrialError as e:return result("trial_failed",stage=e.diagnostic["stage"],child_exit=e.diagnostic["child_exit"])
             if not idle():return result("idle_or_memory")
             if not (v["schema"]=="private-namespace-provider-research-v1" and v["scope"]=="copied_game_binaries_private_namespace_physical_d3d12"

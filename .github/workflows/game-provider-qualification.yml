@@ -145,7 +145,7 @@ jobs:
         with:
           name: isolated-game-provider-fixture-research
           path: research
-      - name: Build exact 0.4.44 device-test candidate
+      - name: Build exact 0.4.45 device-test candidate
         run: |
           set -euo pipefail
           curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.39/DeckBild-Lab-0.4.39.zip
@@ -188,9 +188,9 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: Lab-0.4.44-device-test-qualified
+          name: Lab-0.4.45-device-test-qualified
           path: |
-            out/DeckBild-Lab-0.4.44.zip
+            out/DeckBild-Lab-0.4.45.zip
             out/SHA256SUMS
             out/*-tests.log
           if-no-files-found: error
