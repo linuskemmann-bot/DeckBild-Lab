@@ -15,7 +15,7 @@ int main(){
   auto t=uint64_t(i)*1000;
   assert(p.admit(1,t,1280,800,true,true,true,a));
   assert(a.gridX==16&&a.gridY==16);
-  assert(!p.admit(1,t+1000,1280,800,true,true,true,b));
+  assert(!p.admit(1,t,1280,800,true,true,true,b));
   assert(!p.complete(a,t,false,true,.1));
   assert(p.complete(a,t+1,true,true,.1));
  }
