@@ -31,4 +31,33 @@ class NativeRenderEnvelope(unittest.TestCase):
         self.assertEqual(summarize(empty(RUN),RUN)["histogram_count"],0)
         d=self.evidence();d["ffx"].append(row())
         with self.assertRaises(ValueError):canonical(d,RUN)
+    def cost(self,generation=1,ticks=800):
+        return {"generation":generation,"duration_ticks":ticks,"timestamp_frequency":1000000,"logical_buffer_bytes":848,"allocation_estimate_bytes":196608,"full_texture_copy_bytes":0}
+    def test_timing_and_memory_aggregation(self):
+        import copy
+        d=self.evidence()
+        first=d["histograms"][0];first["cost"]=self.cost()
+        second=copy.deepcopy(first);second["cost"]=self.cost(2,1200)
+        third=copy.deepcopy(first);del third["cost"]
+        d["histograms"]=[first,second,third]
+        result=summarize(d,RUN)
+        c=result["compact_pass_cost"]
+        self.assertEqual((c["timed_passes"],c["untimed_passes"]),(2,1))
+        self.assertAlmostEqual(c["dispatch_barrier_ms_total"],2)
+        self.assertAlmostEqual(c["dispatch_barrier_ms_mean"],1)
+        self.assertEqual(c["max_single_pass_buffer_allocation_estimate_bytes"],196608)
+        self.assertFalse(c["full_frame_overhead_measured"])
+        self.assertFalse(c["total_gpu_memory_measured"])
+        self.assertEqual(result["semantic"]["roles"]["Roughness"]["timed_passes"],2)
+    def test_cost_is_optional(self):
+        self.assertIsNone(summarize(self.evidence(),RUN)["compact_pass_cost"])
+    def test_invalid_cost_rejected(self):
+        for key,value in (("timestamp_frequency",0),("duration_ticks",-1),("duration_ticks",61000000),("generation",True),("logical_buffer_bytes",847),("allocation_estimate_bytes",1048577),("full_texture_copy_bytes",1)):
+            d=self.evidence();d["histograms"][0]["cost"]={**self.cost(),key:value}
+            with self.subTest(key=key),self.assertRaises(ValueError):canonical(d,RUN)
+    def test_duplicate_generation_rejected(self):
+        import copy
+        d=self.evidence();d["histograms"][0]["cost"]=self.cost()
+        d["histograms"].append(copy.deepcopy(d["histograms"][0]))
+        with self.assertRaises(ValueError):canonical(d,RUN)
 if __name__=="__main__":unittest.main()
