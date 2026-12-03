@@ -417,7 +417,7 @@ class FixedMeasurement:
         worker=asyncio.create_task(self.collector())
         material_task=None
         first=time.monotonic() if self.live_start else None;deadline=time.monotonic()+(1800 if self.live_start else 900);ended=False
-        native_attempts=0;native_next=0;idle_since=None
+        native_attempts=0;native_next=0;idle_since=None;seen_samples=False
         try:
             # Run the low-priority index reader alongside, never before, frame collection.
             if self.report["stages"]["environment"].get("data",{}).get("requested_profile",{}).get("scale")=="stock":
@@ -439,6 +439,7 @@ class FixedMeasurement:
                 # collector focus also keeps telemetry alive when the bridge misses it.
                 active=self.store.active
                 focused=bool(active and active.get("app_id")==292030)
+                if focused and active.get("sample_count",0)>0:seen_samples=True
                 if p.get("running") is True or focused:
                     idle_since=None
                     # A producer may be qualified only after the actual game launches.
@@ -452,7 +453,7 @@ class FixedMeasurement:
                 elif first is not None and p.get("seen_running") is True:
                     # Wait for explicit stop or a sustained, independently idle state
                     # AFTER a meaningful session. Short startup gaps remain armed.
-                    if self.elapsed>=120 and await self.idle():
+                    if seen_samples and self.elapsed>=120 and await self.idle():
                         now=time.monotonic()
                         if idle_since is None:idle_since=now
                         elif now-idle_since>=20:ended=True;break
