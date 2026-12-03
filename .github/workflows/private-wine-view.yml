@@ -2,7 +2,7 @@ name: Research Windows loader inside private Linux view
 on:
   push:
     branches: [experimental/game-provider-qualification]
-    paths: ['namespace_wine_fixture.py','experiments/namespace-wine-fixture/**','.github/workflows/private-wine-view.yml','private_dx12_stage.py']
+    paths: ['namespace_wine_fixture.py','test_namespace_wine_fixture.py','experiments/namespace-wine-fixture/**','.github/workflows/private-wine-view.yml','private_dx12_stage.py']
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
       - name: Install distribution tools on disposable runner
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap wine wine64 gcc-mingw-w64-x86-64
-      - run: python3 -m unittest -v test_private_dx12_stage test_namespace_view_fixture
+      - run: python3 -m unittest -v test_private_dx12_stage test_namespace_view_fixture test_namespace_wine_fixture
       - name: Real Windows loader baseline, private forwarding, original restoration
         run: |
           set -o pipefail

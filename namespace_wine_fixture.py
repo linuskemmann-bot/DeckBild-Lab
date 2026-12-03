@@ -24,22 +24,64 @@ def compile_fixture(cc,root):
     (game/PROVIDER).write_bytes(b"synthetic provider")
     return game,candidate
 
-def launch(bwrap,wine,game,view,runtime,mode):
-    args=[bwrap,"--unshare-user","--unshare-pid","--unshare-net","--die-with-parent",
-          "--new-session","--cap-drop","ALL","--ro-bind","/","/","--dev","/dev",
-          "--proc","/proc","--tmpfs","/tmp","--bind",str(runtime),str(runtime)]
+# These are distinct research configurations, not security-equivalent modes.
+# Minimal tests only mount visibility; strict also isolates PID and network.
+MODES=("strict","mount_only")
+DIAGNOSTICS={"namespace_denied","mount_denied","wine_prefix","wine_loader","wine_missing","no_marker","ok","timeout"}
+
+def diagnostic(data,ok=False):
+    if ok:return "ok"
+    raw=data.lower()
+    if b"bwrap:" in raw and any(x in raw for x in (b"namespace",b"permission denied",b"operation not permitted")):return "namespace_denied"
+    if b"bwrap:" in raw:return "mount_denied"
+    if any(x in raw for x in (b"wineprefix",b"wine server",b"wineserver",b"configuration directory")):return "wine_prefix"
+    if any(x in raw for x in (b"could not load",b"failed to load",b"c0000135",b"kernel32.dll")):return "wine_loader"
+    if any(x in raw for x in (b"wine32 is missing",b"wine64",b"not found")):return "wine_missing"
+    return "no_marker"
+
+def environment(runtime):
+    e=os.environ.copy()
+    for k in ("DISPLAY","WAYLAND_DISPLAY","WINELOADER","WINESERVER","WINEPREFIX","WINEARCH","WINEDLLOVERRIDES"):
+        e.pop(k,None)
+    e.update(HOME=str(runtime),WINEPREFIX=str(runtime/"prefix"),WINEARCH="win64",
+             WINEDEBUG="-all",WINEDLLOVERRIDES="mscoree,mshtml=",XDG_CACHE_HOME=str(runtime/"cache"),
+             XDG_CONFIG_HOME=str(runtime/"config"),XDG_DATA_HOME=str(runtime/"data"),
+             XDG_RUNTIME_DIR=str(runtime/"xdg-runtime"))
+    (runtime/"xdg-runtime").mkdir(mode=0o700,exist_ok=True)
+    return e
+
+def sandbox(bwrap,game,view,runtime,kind):
+    if kind not in MODES:raise ValueError("unknown fixture mode")
+    args=[bwrap,"--unshare-user","--die-with-parent","--new-session","--cap-drop","ALL",
+          "--ro-bind","/","/"]
+    if kind=="strict":
+        args+=["--unshare-pid","--unshare-net","--dev","/dev","--proc","/proc","--tmpfs","/tmp"]
+    # mount_only deliberately uses the already verified basic mount layout.
+    args+=["--bind",str(runtime),str(runtime)]
     if view is not None:args+=["--bind",str(view),str(game)]
-    args+=["--setenv","HOME",str(runtime),"--setenv","WINEPREFIX",str(runtime/"prefix"),
-           "--setenv","WINEARCH","win64","--setenv","WINEDEBUG","-all",
-           "--setenv","WINEDLLOVERRIDES","mscoree,mshtml=","--unsetenv","DISPLAY",
-           "--unsetenv","WAYLAND_DISPLAY","--chdir",str(game),"--",wine,str(game/EXE),mode]
-    # Keep diagnostic output local; publish only fixed markers and exit codes.
+    return args+["--chdir",str(game),"--"]
+
+def capture(args,env,cwd,marker=None,timeout=120):
     with tempfile.TemporaryFile() as output:
-        p=subprocess.run(args,stdout=output,stderr=subprocess.STDOUT,timeout=120,check=False)
+        p=subprocess.run(args,env=env,cwd=cwd,stdout=output,stderr=subprocess.STDOUT,timeout=timeout,check=False)
         output.seek(0)
         data=output.read(65537)
+    ok=p.returncode==0 and len(data)<=65536 and (marker is None or marker in data.splitlines())
+    code=diagnostic(data,ok)
+    # This fixture contains synthetic files only, and the detailed output is
+    # enabled exclusively on disposable CI. No device log is collected.
+    if not ok and os.environ.get("GITHUB_ACTIONS")=="true":
+        print("synthetic_ci_diagnostic:",data[:4096].decode("utf-8",errors="replace"),file=sys.stderr)
+    return ok,p.returncode,code
+
+def launch(bwrap,wine,game,view,runtime,mode,kind):
+    args=[wine,str(game/EXE),mode]
+    if kind!="host":args=sandbox(bwrap,game,view,runtime,kind)+args
     marker=("windows_private_forwarding_passed" if mode=="private" else "windows_stock_loading_passed").encode()
-    return p.returncode==0 and len(data)<=65536 and marker in data.splitlines(),p.returncode
+    return capture(args,environment(runtime),game,marker)
+
+def capability(bwrap,game,runtime,kind):
+    return capture(sandbox(bwrap,game,None,runtime,kind)+["/usr/bin/true"],environment(runtime),game,timeout=12)
 
 def probe():
     r=dict(schema="namespace-wine-fixture-v1",status="blocked",reason="tools_missing",
@@ -47,29 +89,49 @@ def probe():
            host_unchanged=False,staging_removed=False,actual_game_route=False,proton_verified=False,
            installation_authorized=False,runtime_approved=False)
     bwrap,wine,cc=(shutil.which(n) for n in ("bwrap","wine","x86_64-w64-mingw32-gcc"))
+    # Debian/Ubuntu expose the 64-bit loader directly; avoid wrapper ambiguity.
+    if Path("/usr/lib/wine/wine64").is_file():wine="/usr/lib/wine/wine64"
     if not all((bwrap,wine,cc)) or os.geteuid()==0:return r
     with tempfile.TemporaryDirectory(prefix="deckbild-wine-fixture-",dir=Path.home()) as tmp:
         root=Path(tmp);scratch=root/"scratch";scratch.mkdir(mode=0o700)
         runtime=root/"runtime";runtime.mkdir(mode=0o700)
+        host=root/"host-runtime";host.mkdir(mode=0o700)
         game,candidate=compile_fixture(cc,root);before=snapshot(game)
         plan=SimpleNamespace(folder=game,candidate=candidate,exe_sha=hashfile(game/EXE),
                 loader_sha=hashfile(game/ORIGINAL),provider_sha=hashfile(game/PROVIDER),candidate_sha=hashfile(candidate))
         evidence=dict(status="matched",isolated_device_parity=True,runtime_approved=False,
                       installation_authorized=False,exe_sha256=plan.exe_sha,report_sha256="a"*64)
-        r.update(status="failed",reason="stock_before_failed")
+        r.update(status="failed",reason="host_wine_failed",host_baseline=False,namespace_mode=None)
         try:
-            r["stock_before"],r["stock_before_exit"]=launch(bwrap,wine,game,None,runtime,"stock")
+            r["host_baseline"],r["host_exit"],r["host_diagnostic"]=launch(bwrap,wine,game,None,host,"stock","host")
+            if not r["host_baseline"]:return dict(r,host_unchanged=before==snapshot(game))
+            r["capabilities"]={}
+            for kind in MODES:
+                ok,rc,diag=capability(bwrap,game,runtime,kind)
+                r["capabilities"][kind]={"passed":ok,"exit":rc,"diagnostic":diag}
+            for kind in MODES:
+                if not r["capabilities"][kind]["passed"]:continue
+                # Each candidate gets a separate fresh prefix. Never reuse a
+                # wineserver or prefix across different namespace modes.
+                selected=root/("runtime-"+kind);selected.mkdir(mode=0o700)
+                ok,rc,diag=launch(bwrap,wine,game,None,selected,"stock",kind)
+                r["capabilities"][kind].update(stock_passed=ok,stock_exit=rc,stock_diagnostic=diag)
+                if ok:r["namespace_mode"]=kind;runtime=selected;break
+            if r["namespace_mode"] is None:return dict(r,reason="namespace_wine_failed",host_unchanged=before==snapshot(game))
+            kind=r["namespace_mode"];r["stock_before"]=True
             if r["stock_before"]:
                 r["reason"]="private_forwarding_failed"
                 with stage(plan,scratch,evidence) as view:
-                    r["private_forwarding"],r["private_exit"]=launch(bwrap,wine,game,view,runtime,"private")
+                    private_runtime=root/"private-runtime";private_runtime.mkdir(mode=0o700)
+                    r["private_forwarding"],r["private_exit"],r["private_diagnostic"]=launch(bwrap,wine,game,view,private_runtime,"private",kind)
                     r["private_marker"]=(view/MARKER).is_file() and (view/MARKER).read_bytes()==b"fixture"
                     # Verify both staged DLL identities after Wine execution.
                     r["private_forwarding"] &= hashfile(view/ORIGINAL)==plan.candidate_sha and hashfile(view/BACKUP)==plan.loader_sha
                 r["staging_removed"]=not any(scratch.iterdir())
                 if r["private_forwarding"] and r["private_marker"] and r["staging_removed"]:
                     r["reason"]="stock_after_failed"
-                    r["stock_after"],r["stock_after_exit"]=launch(bwrap,wine,game,None,runtime,"stock")
+                    after_runtime=root/"after-runtime";after_runtime.mkdir(mode=0o700)
+                    r["stock_after"],r["stock_after_exit"],r["stock_after_diagnostic"]=launch(bwrap,wine,game,None,after_runtime,"stock",kind)
         except subprocess.TimeoutExpired:r["reason"]="timeout"
         except (OSError,ValueError,RuntimeError):r["reason"]="fixture_error"
         r["host_unchanged"]=before==snapshot(game) and not (game/MARKER).exists() and not (game/BACKUP).exists()
