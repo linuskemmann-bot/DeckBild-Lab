@@ -2,7 +2,7 @@ name: Publish exact qualified Lab 0.4.50 test package
 on:
   push:
     branches: [experimental/direct-render-inputs-2026-12-04]
-    paths: ['.github/workflows/publish-provider-0.4.50.yml']
+    paths: ['.github/workflows/publish-direct-input-0.4.50.yml']
 permissions:
   contents: read
 concurrency:
