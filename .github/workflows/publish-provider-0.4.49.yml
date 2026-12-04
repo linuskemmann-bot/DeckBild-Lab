@@ -1,0 +1,85 @@
+name: Publish exact qualified Lab 0.4.49 test package
+on:
+  push:
+    branches: [experimental/observer-backend-evidence-2026-12-04]
+    paths: ['.github/workflows/publish-provider-0.4.49.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-lab-0.4.49
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: ae6b3cce048f8b1ce99eefa3bf6e8f5aa4485486
+      TEST_RUN: '47427294579'
+      ARTIFACT_ID: '15890736069'
+      ARTIFACT_SHA: '863c9f3788b6b1c602f0b1550357afb65ada58fbe7802aa1f4750d77b5520c3c'
+    steps:
+      - name: Verify the exact successful workflow and download its immutable artifact
+        run: |
+          set -euo pipefail
+          gh api "repos/linuskemmann-bot/DeckBild/actions/runs/47427517606" | jq -e '.conclusion=="success" and .head_sha=="81ed19ce3979100933d6ba51213d4e88bd937724"'
+          gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha and .head_branch=="experimental/observer-backend-evidence-2026-12-04" and .path==".github/workflows/managed-observation-transport.yml"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$ARTIFACT_SHA" --argjson run "$TEST_RUN" '.name=="Lab-0.4.49-route-evidence-CI" and .expired==false and .digest==$digest and .workflow_run.id==$run'
+          # GitHub's artifact redirect returned HTTP 503 on the first attempt.
+          # Retry the exact immutable artifact; do not rebuild or bypass the digest.
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > qualified.tmp && echo "$ARTIFACT_SHA  qualified.tmp" | sha256sum -c -; then
+              mv qualified.tmp qualified.zip
+              break
+            fi
+            rm -f qualified.tmp
+            sleep "$((attempt * 3))"
+          done
+          test -f qualified.zip
+          echo "$ARTIFACT_SHA  qualified.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, hashlib
+          names={"DeckBild-Lab-0.4.49.zip","SHA256SUMS","transport-tests.log"}
+          with zipfile.ZipFile("qualified.zip") as z:
+              assert len(z.infolist())==len(names) and set(z.namelist())==names and z.testzip() is None
+              out=Path("release");out.mkdir()
+              for name in sorted(names):
+                  (out/name).write_bytes(z.read(name))
+          p=out/"DeckBild-Lab-0.4.49.zip"
+          expected=hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n"
+          assert (out/"SHA256SUMS").read_text()==expected
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+          PY
+      - name: Publish only the already qualified bytes to the ordinary updater
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.4.49 >/dev/null 2>&1; then
+            echo 'Existing release: verify only; never overwrite.'
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.48
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.4.49" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            cat > notes.md <<'EOF'
+          **Zusätzliche Diagnose des tatsächlichen Renderpfads.**
+
+          Übernimmt begrenzte aggregierte Modul- und Lognachweise von DeckBild 0.3.83 auch bei fehlenden FSR-Dispatch-Daten. Strenge Validierung, kein Hochstufen der Spielbeobachtung oder Freigabe der neuronalen Verarbeitung aufgrund von Diagnoseinformationen. Keine neuen Bedienelemente, keine Rohdaten. Ältere Hosts bleiben kompatibel.
+          33 Lab-Tests bestanden. Gemeinsame Prüfung: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47427517606
+          Qualifizierung: https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/47427294579
+          EOF
+            gh release create v0.4.49 release/* --target "$TESTED_SHA" --latest --title 'DeckBild Lab 0.4.49 – Stabile FSR-Prüfung' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.4.49 --pattern DeckBild-Lab-0.4.49.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-Lab-0.4.49.zip release/DeckBild-Lab-0.4.49.zip
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum release/DeckBild-Lab-0.4.49.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.4.49" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.49.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.4.49" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
