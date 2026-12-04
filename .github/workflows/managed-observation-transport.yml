@@ -1,7 +1,7 @@
-name: Qualify bounded observer route evidence in Lab
+name: Qualify direct game-input descriptors in Lab
 on:
   push:
-    branches: [experimental/observer-backend-evidence-2026-12-04]
+    branches: [experimental/direct-render-inputs-2026-12-04]
     paths: ['.github/workflows/managed-observation-transport.yml','build_observation_transport.py','observation_transport.py','test_observation_transport.py']
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - name: Fetch exact published package and build control-only candidate
         run: |
           set -euo pipefail
-          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.48/DeckBild-Lab-0.4.48.zip
+          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.49/DeckBild-Lab-0.4.49.zip
           python3 build_observation_transport.py /tmp/base.zip out
           (cd out && sha256sum -c SHA256SUMS)
       - name: Test actual packaged transport and controller
@@ -24,10 +24,10 @@ jobs:
           set -euo pipefail
           export PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
           cd /tmp
-          python3 -m unittest -v test_observer_route test_observation_transport test_fixed_measurement test_provider_package test_fsr_checkpoint 2>&1 | tee "$GITHUB_WORKSPACE/out/transport-tests.log"
+          python3 -m unittest -v test_direct_input test_observer_route test_observation_transport test_fixed_measurement test_provider_package test_fsr_checkpoint 2>&1 | tee "$GITHUB_WORKSPACE/out/transport-tests.log"
       - uses: actions/upload-artifact@v4
         with:
-          name: Lab-0.4.49-route-evidence-CI
+          name: Lab-0.4.50-direct-input-CI
           path: |
             out/*.zip
             out/SHA256SUMS
