@@ -3,32 +3,9 @@
 #pragma once
 #include <d3d12.h>
 #include <wrl/client.h>
-#include "NativeDispatchProbe.h"
+#include "PrivateSnapshot.h"
 namespace deckbild::native_probe {
 using Microsoft::WRL::ComPtr;
-struct CopyLease {
- ID3D12Device* device=nullptr;
- ID3D12GraphicsCommandList* list=nullptr;
- ID3D12Resource* depth=nullptr;
- ID3D12Resource* motion=nullptr;
- // These must originate from the host's actual state/lifetime tracker,
- // not just the provider's declared descriptor or guessed texture roles.
- bool stateVerified=false;
- bool listOwned=false;
- bool lifetimeVerified=false;
- bool submissionTracked=false;
- ID3D12CommandQueue* queue=nullptr;
- UINT64 generation=0;
-};
-inline D3D12_RESOURCE_STATES state(uint32_t s) noexcept {
- return s==FFX_API_RESOURCE_STATE_COMPUTE_READ?D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE:
- s==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ?
- static_cast<D3D12_RESOURCE_STATES>(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE):
- D3D12_RESOURCE_STATE_COMMON;
-}
-inline void barrier(ID3D12GraphicsCommandList* l,ID3D12Resource* r,D3D12_RESOURCE_STATES a,D3D12_RESOURCE_STATES b) noexcept {
- D3D12_RESOURCE_BARRIER v{};v.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;v.Transition.pResource=r;v.Transition.StateBefore=a;v.Transition.StateAfter=b;v.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;l->ResourceBarrier(1,&v);
-}
 struct ProviderPairSnapshot {
  ComPtr<ID3D12Resource> depth,motion;
  // Retain original resources until owner proves GPU retirement. No raw readback.
