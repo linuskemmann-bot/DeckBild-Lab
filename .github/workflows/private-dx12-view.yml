@@ -1,0 +1,26 @@
+name: Research private DX12 directory view
+on:
+  push:
+    branches: [experimental/game-provider-qualification]
+    paths: ['namespace_view_fixture.py','test_namespace_view_fixture.py','private_dx12_stage.py','test_private_dx12_stage.py','.github/workflows/private-dx12-view.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install distribution Bubblewrap on disposable CI runner only
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
+      - run: python3 -m unittest -v test_namespace_view_fixture test_private_dx12_stage
+      - name: Real Linux namespace capability fixture (blocked is not a pass)
+        run: |
+          python3 namespace_view_fixture.py | tee namespace-result.json
+          python3 -c 'import json; d=json.load(open("namespace-result.json")); assert d["status"] in ("passed","blocked"); assert not d["actual_game_route"] and not d["runtime_approved"]; print("Kernel capability:",d["status"],d["reason"])'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-namespace-evidence
+          path: namespace-result.json

@@ -6,6 +6,8 @@
 #include <fstream>
 #include <string>
 #include <filesystem>
+#include <memory>
+#include <regex>
 #include <ffx_api_loader.h>
 #include <dx12/ffx_api_dx12.h>
 #include "PrivateSnapshot.h"
@@ -59,19 +61,32 @@ static std::array<UINT,35> reduceSnapshot(ID3D12Device* d,Probe& probe,Snapshot&
  work.l->CopyBufferRegion(rb.Get(),0,out.Get(),0,bytes);work.finish();
  std::array<UINT,35> values{};D3D12_RANGE range{0,bytes};check(rb->Map(0,&range,&p));std::memcpy(values.data(),p,bytes);rb->Unmap(0,&empty);return values;
 }
-static bool selectVersion(Provider& provider,ID3D12Device* device,const std::string& wanted){
+static bool selectVersion(Provider& provider,ID3D12Device* device,std::string& wanted){
  uint64_t count=0;ffxQueryDescGetVersions q{};q.header.type=FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
  q.createDescType=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;q.device=device;q.outputCount=&count;
  if(provider.fn.Query(nullptr,&q.header)!=FFX_API_RETURN_OK||!count||count>64)return false;
  const auto capacity=count;std::vector<uint64_t> ids(count);std::vector<const char*> names(count);
  q.versionIds=ids.data();q.versionNames=names.data();
  if(provider.fn.Query(nullptr,&q.header)!=FFX_API_RETURN_OK||count>capacity)return false;
+ if(wanted=="auto"){
+  // Only the 3.1 family shares the fixture contract. Never assume a newer ABI.
+  const std::regex compatible("3\\.1\\.(0|[1-9][0-9]{0,2})");
+  int best=-1;std::string chosen;
+  for(size_t i=0;i<count;++i)if(ids[i]&&names[i]){
+   std::string n(names[i]);
+   if(!std::regex_match(n,compatible))continue;
+   int patch=std::stoi(n.substr(4));
+   if(patch>best){best=patch;chosen=n;}
+  }
+  if(best<0)return false;
+  wanted=chosen;
+ }
  for(size_t i=0;i<count;++i)if(ids[i]&&names[i]&&wanted==names[i]){
   provider.version=ids[i];provider.name=wanted;return true;
  }
  return false;
 }
-static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& provider,Probe& probe,bool measured,std::array<UINT,35>* receipt){
+static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& provider,Probe* probe,bool measured,std::array<UINT,35>* receipt){
  constexpr UINT W=96,H=64,OW=W*2,OH=H*2;
  QueueWork work(device);
  std::vector<float> depths(W*H,.25f),motions(W*H*2),colors(W*H*4);
@@ -108,7 +123,7 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
  require(provider.fn.DestroyContext(&context,nullptr)==FFX_API_RETURN_OK);
  if(measured){
   require(snapshot.poll());require(snapshot.poll());
-  auto actual=reduceSnapshot(device,probe,snapshot);
+  require(probe!=nullptr);auto actual=reduceSnapshot(device,*probe,snapshot);
   std::array<UINT,35> expected{};expected[0]=expected[1]=expected[2]=4096;expected[3+4]=4096;expected[19+2]=4096;require(actual==expected);require(receipt!=nullptr);*receipt=actual;
  }
  std::vector<unsigned char> result(size_t(OH)*rowBytes);void* p=nullptr;D3D12_RANGE range{0,SIZE_T(bytes)},empty{0,0};check(rb->Map(0,&range,&p));
@@ -117,19 +132,47 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
 }
 int wmain(int argc,wchar_t**argv){
  try{
+  std::cout<<"provider_stage=launch"<<std::endl;
   require(argc==3||argc==4);
   auto dll=std::filesystem::absolute(argv[2]);require(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0);
   auto cookie=AddDllDirectory(dll.parent_path().c_str());require(cookie!=nullptr);
-  ComPtr<IDXGIFactory4> factory;check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));ComPtr<IDXGIAdapter> warp;check(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));ComPtr<ID3D12Device> device;check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)));
-  Probe probe(device.Get(),argv[1]);Provider provider(dll.c_str());
-  for(const std::string version:{"3.1.6","2.3.4"}){
-   require(selectVersion(provider,device.Get(),version));
+  std::cout<<"provider_stage=adapter"<<std::endl;
+  ComPtr<IDXGIFactory4> factory;check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+  ComPtr<ID3D12Device> device;
+  if(GetEnvironmentVariableW(L"DECKBILD_PHYSICAL_D3D12",nullptr,0)){
+   for(UINT i=0;;++i){
+    ComPtr<IDXGIAdapter1> adapter;
+    if(factory->EnumAdapters1(i,&adapter)==DXGI_ERROR_NOT_FOUND)break;
+    DXGI_ADAPTER_DESC1 desc{};check(adapter->GetDesc1(&desc));
+    if((desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)||desc.VendorId!=0x1002||desc.DeviceId!=5173)continue;
+    if(SUCCEEDED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device))))break;
+   }
+   req(device!=nullptr,"physical D3D12 adapter unavailable");
+  }else{
+   ComPtr<IDXGIAdapter> warp;check(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)));
+   check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)));
+  }
+  const bool metadata=GetEnvironmentVariableW(L"DECKBILD_METADATA_ONLY",nullptr,0)!=0;
+  std::unique_ptr<Probe> probe;
+  if(!metadata){std::cout<<"provider_stage=shader"<<std::endl;probe=std::make_unique<Probe>(device.Get(),argv[1]);}
+  std::cout<<"provider_stage=loader"<<std::endl;
+  Provider provider(dll.c_str());
+  char selected[32]{};DWORD selectedLength=GetEnvironmentVariableA("DECKBILD_PROVIDER_VERSION",selected,sizeof(selected));
+  req(selectedLength<sizeof(selected),"provider version too long");
+  const std::vector<std::string> versions=selectedLength?std::vector<std::string>{selected}:std::vector<std::string>{"3.1.6","2.3.4"};
+  for(auto version:versions){
+   std::cout<<"provider_stage=query"<<std::endl;
+   req(selectVersion(provider,device.Get(),version),"compatible provider version unavailable");
+   std::cout<<"provider_selected="<<version<<std::endl;
+   std::cout<<"provider_stage=dispatch"<<std::endl;
    std::array<UINT,35> receipt{};
-   auto baseline=runProvider(device.Get(),provider,probe,false,nullptr);
+   auto baseline=runProvider(device.Get(),provider,probe.get(),false,nullptr);
    if(GetEnvironmentVariableW(L"DECKBILD_SESSION_FIXTURE",nullptr,0))Sleep(5300);
-   auto observed=runProvider(device.Get(),provider,probe,true,&receipt);
+   auto observed=runProvider(device.Get(),provider,probe.get(),!metadata,&receipt);
    if(GetEnvironmentVariableW(L"DECKBILD_SESSION_FIXTURE",nullptr,0))Sleep(5300);
+   std::cout<<"provider_stage=compare"<<std::endl;
    require(baseline==observed);check(device->GetDeviceRemovedReason());
+   std::cout<<"provider_stage=output"<<std::endl;
    if(argc==4){
     auto path=std::filesystem::path(argv[3]);path+=L"-";
     path+=std::filesystem::path(version);path+=L".bin";
@@ -137,6 +180,7 @@ int wmain(int argc,wchar_t**argv){
     output.write(reinterpret_cast<const char*>(baseline.data()),std::streamsize(baseline.size()));
     require(bool(output));
    }
+   if(metadata){std::cout<<"provider_stage=complete"<<std::endl;continue;}
    std::cout<<"NATIVE_HISTOGRAM {\"schema\":\"native-fsr-histogram-v1\",\"source\":\"synthetic_warp\",\"provider\":\""<<version<<"\",\"depth_size\":[96,64],\"motion_size\":[96,64],\"grid\":[64,64],\"motion_scale\":[1,1],\"counters\":[";
    for(size_t i=0;i<receipt.size();++i){if(i)std::cout<<",";std::cout<<receipt[i];}
    std::cout<<"]}\n";

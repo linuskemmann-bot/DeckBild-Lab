@@ -11,7 +11,7 @@ from render_bridge import NUMBERS,ENUMS,BUFFERS
 SCHEMA="deckbild-fixed-measurement-v1"
 STAGES=("environment","hardware","fsr","gameplay")
 TERMINAL={"passed","partial","failed","blocked","cancelled"}
-REASONS={"ok","missing_sensors","missing_stage","not_started","interrupted","cancelled","game_running","idle_unknown","package_missing","benchmark_failed","incomplete_timing","bridge_unavailable","profile_prepare_failed","launch_not_confirmed","game_timeout","short_session","performance_missing","observation_missing","gameplay_incomplete","save_failed","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","observer_not_loaded","observer_profile_changed","game_not_observed"}
+REASONS={"ok","missing_sensors","missing_stage","not_started","interrupted","cancelled","game_running","idle_unknown","package_missing","benchmark_failed","incomplete_timing","provider_trial_incomplete","namespace_trial_incomplete","observation_invalid_receipt","bridge_failed","session_missing","invalid_phase","response_limit","observation_collect_failed","bridge_probe_failed","observer_profile_check_failed","observation_module_unavailable","observation_journal_failed","bridge_unavailable","profile_prepare_failed","launch_not_confirmed","game_timeout","short_session","performance_missing","observation_missing","gameplay_incomplete","save_failed","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","observer_not_loaded","observer_profile_changed","game_not_observed"}
 def require(ok):
     if not ok:raise ValueError("invalid fixed report")
 def num(x,lo,hi,nullable=False):
@@ -49,17 +49,24 @@ def performance_windows(rows):
     require(type(rows) is list and len(rows)<=31)
     out=[];previous=-1
     for row in rows:
-        keys(row,("offset_s","n","mean_ms","over50","hardware"))
+        extra=("p95_ms_upper_bin","over33") if "p95_ms_upper_bin" in row or "over33" in row else ()
+        keys(row,("offset_s","n","mean_ms","over50","hardware",*extra))
         offset=integer(row["offset_s"],0,3600)
         require(offset%30==0 and offset>previous);previous=offset
         count=integer(row["n"],0,10**9)
         over=integer(row["over50"],0,count)
         mean=num(row["mean_ms"],0,10000,True)
         require((count==0)==(mean is None))
+        if extra:
+            over33=integer(row["over33"],0,count)
+            require(over<=over33)
+            p95=num(row["p95_ms_upper_bin"],0,1000,True)
+            require((count==0) or p95 is not None or mean is not None)
         hardware=row["hardware"]
         require(type(hardware) is dict and set(hardware)<=RANGES.keys())
         for k,v in hardware.items():num(v,*RANGES[k])
-        out.append({"offset_s":offset,"n":count,"mean_ms":mean,"over50":over,"hardware":hardware})
+        out.append({"offset_s":offset,"n":count,"mean_ms":mean,"over50":over,"hardware":hardware,
+                    **({"p95_ms_upper_bin":p95,"over33":over33} if extra else {})})
     return out
 def performance(raw):
     """Sanitize locally collected segment. Revalidate exact canonical form on upload."""
@@ -126,7 +133,7 @@ def environment(data):
     if "observer_preflight" in data:
         from observer_preflight import canonical as canonical_preflight
         canonical_preflight(data["observer_preflight"])
-    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32","0.4.33","0.4.34","0.4.35","0.4.36","0.4.37","0.4.38") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
+    require(data["lab_version"] in ("0.4.30","0.4.31","0.4.32","0.4.33","0.4.34","0.4.35","0.4.36","0.4.37","0.4.38","0.4.39","0.4.40","0.4.41","0.4.42","0.4.43","0.4.44","0.4.45","0.4.46","0.4.47") and type(data["bridge_protocol"]) is int and data["bridge_protocol"]==1)
     p=keys(data["requested_profile"],("app_id","api","scale","fg"))
     require(type(p["app_id"]) is int and p["app_id"]==292030 and p["api"] in ("dx12","unknown")
             and p["scale"] in ("stock","auto","fsr2","fsr3","fsr4","xess","dlss","nis","native","unknown")
@@ -168,7 +175,7 @@ def render_inputs(data):
     return result
 def gameplay(data):
     fields=("duration_s","segments","segments_total","performance_status","observation_status","observation")
-    keys(data,(*fields,*(k for k in ("render_inputs","native_render_evidence","native_evidence_status") if k in data)))
+    keys(data,(*fields,*(k for k in ("render_inputs","native_render_evidence","native_evidence_status","observation_transport") if k in data)))
     integer(data["duration_s"],0,3600);integer(data["segments_total"],0,100)
     require(type(data["segments"]) is list and len(data["segments"])<=20 and len(data["segments"])<=data["segments_total"])
     for p in data["segments"]:check_performance(p)
@@ -176,6 +183,10 @@ def gameplay(data):
     if data["observation"] is not None:encode_observation(data["observation"])
     else:require(data["observation_status"]=="missing")
     require((data["performance_status"]!="missing")==bool(any(p["sample_count"] for p in data["segments"])))
+    if "observation_transport" in data:
+        from observation_transport import canonical
+        t=canonical(data["observation_transport"]);require(data["observation"] is not None)
+        if t["source"]=="retained_checkpoint":require(data["observation_status"]=="partial")
     if "render_inputs" in data:require(data["render_inputs"]==render_inputs(data))
     if "native_render_evidence" in data:
         from native_render_evidence import canonical as canonical_native

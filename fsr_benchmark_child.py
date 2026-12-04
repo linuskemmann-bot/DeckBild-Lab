@@ -125,8 +125,24 @@ def main():
             if type(raw.get("child_exit")) is int:diagnostic["child_exit"]=raw["child_exit"]
             return fail(code,diagnostic,rows,attempts,raw.get("render_attempts"))
         r["preflight"]=rows;r["launch_matrix"]=attempts;r["fixture_revision"]=REVISION;r["render_attempts"]=canonical_attempts(raw["render_attempts"])
+        print("fsr_checkpoint_compat_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
         # Compatibility stays passed even if the separate timing experiment fails.
         try:r["timing"]=run_timing(root/"timing",payload,sdk,route,idle,r["adapter"],Path(sys.argv[1]).resolve(strict=True))
         except (OSError,ValueError,TypeError,KeyError):r["timing"]={"revision":"gpu-timing-v1","status":"failed","cases":[],"failure_code":"invalid_result"}
+        print("fsr_checkpoint_timing_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
+        from provider_trial_receipt import result
+        if os.environ.get("DECKBILD_SKIP_STOCK_PROVIDER")=="1":
+            r["provider_trial"]=result("managed_profile_not_applicable")
+        else:
+            print("fsr_progress=Isolierte Witcher-Provider-Prüfung",flush=True)
+            try:
+                from provider_trial_runner import execute
+                r["provider_trial"]=execute(Path(sys.argv[1]).resolve(strict=True)/"provider-qualification",home,route,idle)
+            except Exception:
+                r["provider_trial"]=result("trial_failed",version="auto",diagnostic={
+                    "mode":"setup","stage":"worker_exception","outer_exit":None,"child_exit":None})
+        # Private namespace research remains available to the isolated worker,
+        # but is not part of the ordinary one-button device test. Do not ask
+        # users to repeat successful baseline tests to diagnose research startup.
         print("fsr_report_json="+json.dumps(r,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":main()

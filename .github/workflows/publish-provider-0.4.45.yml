@@ -1,0 +1,87 @@
+name: Publish exact qualified Lab 0.4.45 test package
+on:
+  push:
+    branches: [experimental/game-provider-qualification]
+    paths: ['.github/workflows/publish-provider-0.4.45.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-lab-0.4.45
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 9de613530e261a5ed15076537fc75b18c888411f
+      TEST_RUN: '47198982208'
+      ARTIFACT_ID: '15772070401'
+      ARTIFACT_SHA: 'c47174d10aa1601c9bbd8539fa7d3e5511e15e3244fc300ae65c0f2fc901cb58'
+    steps:
+      - name: Verify the exact successful workflow and download its immutable artifact
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha and .head_branch=="experimental/game-provider-qualification" and .path==".github/workflows/game-provider-qualification.yml"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$ARTIFACT_SHA" --argjson run "$TEST_RUN" '.name=="Lab-0.4.45-device-test-qualified" and .expired==false and .digest==$digest and .workflow_run.id==$run'
+          # GitHub's artifact redirect returned HTTP 503 on the first attempt.
+          # Retry the exact immutable artifact; do not rebuild or bypass the digest.
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > qualified.tmp && echo "$ARTIFACT_SHA  qualified.tmp" | sha256sum -c -; then
+              mv qualified.tmp qualified.zip
+              break
+            fi
+            rm -f qualified.tmp
+            sleep "$((attempt * 3))"
+          done
+          test -f qualified.zip
+          echo "$ARTIFACT_SHA  qualified.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, hashlib
+          names={"DeckBild-Lab-0.4.45.zip","SHA256SUMS","stability-tests.log","legacy-tests.log"}
+          with zipfile.ZipFile("qualified.zip") as z:
+              assert len(z.infolist())==len(names) and set(z.namelist())==names and z.testzip() is None
+              out=Path("release");out.mkdir()
+              for name in sorted(names):
+                  (out/name).write_bytes(z.read(name))
+          p=out/"DeckBild-Lab-0.4.45.zip"
+          expected=hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n"
+          assert (out/"SHA256SUMS").read_text()==expected
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+          PY
+      - name: Publish only the already qualified bytes to the ordinary updater
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.4.45 >/dev/null 2>&1; then
+            echo 'Existing release: verify only; never overwrite.'
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.44
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.4.45" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            cat > notes.md <<'EOF'
+          **Korrektur des regulären Messablaufs.**
+
+          Der experimentelle private Proton-Test wird nicht mehr automatisch ausgeführt und stuft den bestandenen regulären FSR-Test nicht mehr herab. Der bereits qualifizierte isolierte Witcher-Provider-Test und die GPU-Zeitmessungen bleiben erhalten. Keine Änderung der Spielinstallation durch den isolierten FSR-Test, keine neue aktive Realism-Verarbeitung.
+
+          Nächster Entwicklungsschritt ist ein tatsächlicher Spieltest mit dem bestehenden, ausdrücklich ausgewählten verwalteten FSR-3.1-Profil ohne Frame Generation. Lab bleibt der einzige Messcontroller. Der verwaltete Beobachterpfad ist noch nicht im laufenden Spiel bestätigt; der private Proton-Forschungszweig bleibt separat. Keine Wiederholung der bisherigen isolierten Gerätetests allein zur Freigabe dieses Updates erforderlich.
+
+          Geprüfter Quellstand: https://github.com/linuskemmann-bot/DeckBild-Lab/commit/9de613530e261a5ed15076537fc75b18c888411f
+          Qualifizierung: https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/47198982208
+          EOF
+            gh release create v0.4.45 release/* --target "$TESTED_SHA" --latest --title 'DeckBild Lab 0.4.45 – Stabile FSR-Prüfung' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.4.45 --pattern DeckBild-Lab-0.4.45.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-Lab-0.4.45.zip release/DeckBild-Lab-0.4.45.zip
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum release/DeckBild-Lab-0.4.45.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.4.45" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.45.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.4.45" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'

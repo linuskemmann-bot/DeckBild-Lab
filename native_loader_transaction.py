@@ -27,6 +27,8 @@ class Transaction:
         self.guard()
         self.fd=os.open(self.folder,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
         try:
+            st=os.fstat(self.fd)
+            require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and not st.st_mode&0o022)
             self.lock=os.open(LOCK,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600,dir_fd=self.fd)
             st=os.fstat(self.lock)
             require(stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and st.st_nlink==1 and not st.st_mode&0o077)
@@ -43,11 +45,11 @@ class Transaction:
         except FileNotFoundError:return None
         with os.fdopen(fd,"rb") as f:
             s=os.fstat(f.fileno())
-            require(stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid() and s.st_size<=limit)
+            require(stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid() and s.st_nlink==1 and not s.st_mode&0o022 and s.st_size<=limit)
             raw=f.read(limit+1)
             require(len(raw)==s.st_size and len(raw)<=limit)
             after=os.fstat(f.fileno())
-            require((s.st_size,s.st_mtime_ns,s.st_ctime_ns)==(after.st_size,after.st_mtime_ns,after.st_ctime_ns))
+            require((s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)==(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns,after.st_ctime_ns))
         return raw
     def digest(self,name):
         raw=self.read(name,LIMIT)
