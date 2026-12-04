@@ -1,8 +1,8 @@
-name: Qualify live GPU receipt without publication
+name: Qualify exact Lab 0.4.51 GPU receipt release candidate
 on:
   push:
     branches: [experimental/live-depth-motion-readback-2026-12-04]
-    paths: ['.github/workflows/managed-observation-transport.yml','build_live_transport_test.py','observation_transport.py','test_observation_transport.py']
+    paths: ['.github/workflows/managed-observation-transport.yml','build_live_release_candidate.py','observation_transport.py','test_observation_transport.py']
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.50/DeckBild-Lab-0.4.50.zip
-          python3 build_live_transport_test.py /tmp/base.zip out
+          python3 build_live_release_candidate.py /tmp/base.zip out
           (cd out && sha256sum -c SHA256SUMS)
       - name: Test actual packaged transport and controller
         run: |
@@ -27,7 +27,7 @@ jobs:
           python3 -m unittest -v test_live_readback test_direct_input test_observer_route test_observation_transport test_fixed_measurement test_provider_package test_fsr_checkpoint 2>&1 | tee "$GITHUB_WORKSPACE/out/transport-tests.log"
       - uses: actions/upload-artifact@v4
         with:
-          name: Lab-live-readback-transport-test-only
+          name: Lab-0.4.51-live-readback-CI
           path: |
             out/*.zip
             out/SHA256SUMS
