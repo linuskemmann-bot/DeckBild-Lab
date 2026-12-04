@@ -2,7 +2,7 @@ name: Paired GPU depth and motion – real FSR parity
 on:
   push:
     branches: [experimental/paired-depth-motion-gpu-2026-12-04]
-    paths: ['.github/workflows/paired-depth-motion-gpu.yml','experiments/native-render-probe/Paired*','experiments/native-render-probe/PairDispatchAdapter.h','paired_gpu_summary.py','test_paired_gpu_summary.py']
+    paths: ['.github/workflows/paired-depth-motion-gpu.yml','experiments/native-render-probe/Paired*','experiments/native-render-probe/PairDispatchAdapter.h','experiments/native-render-probe/ProviderPairSnapshot.h','experiments/native-render-probe/WitcherFormatProviderFixture.cpp','paired_gpu_summary.py','test_paired_gpu_summary.py']
 permissions:
   contents: read
 jobs:
@@ -61,6 +61,18 @@ jobs:
           set result=%errorlevel%
           type provider.log
           if not "%result%"=="0" exit /b %result%
+      - name: Observed Witcher format and dimensions with same-list GPU snapshot
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ipinned-source\experiments\realism-lite\d3d12 experiments\native-render-probe\WitcherFormatProviderFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:witcher-format.exe
+          if errorlevel 1 exit /b 1
+          set DECKBILD_PROVIDER_VERSION=3.1.6
+          witcher-format.exe experiments\native-render-probe\PairedDepthMotion.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll > witcher-format.log
+          set result=%errorlevel%
+          type witcher-format.log
+          if not "%result%"=="0" exit /b %result%
       - name: Validate actual GPU counters and aggregate values
         shell: pwsh
         run: |
@@ -74,5 +86,7 @@ jobs:
             provider.log
             paired-evidence.json
             paired-provider.exe
+            witcher-format.log
+            witcher-format.exe
             experiments/native-render-probe/PairedDepthMotion.hlsl
           if-no-files-found: error
