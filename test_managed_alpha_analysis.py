@@ -58,3 +58,20 @@ class ManagedAlphaTests(unittest.TestCase):
         r=receipt(transport={"source":"retained_checkpoint","cache":"saved","attempts":1})
         r["stages"]["gameplay"]["data"]["observation_status"]="passed"
         with self.assertRaises(ValueError):encode(r)
+
+    def test_typeless_depth_is_only_conditional_candidate(self):
+        r=receipt((A.replace("depth_fmt=41","depth_fmt=39"),D))
+        encode(r);a=analyze(r);m=a["managed_alpha"]
+        self.assertEqual(m["backend_candidates"],0)
+        self.assertEqual(m["conditional_depth_candidates"],1)
+        self.assertEqual(m["backend_issues"],{})
+        self.assertIn("verified_r32_float_depth_view",m["required_owner_proof"])
+        self.assertEqual(m["next_gate"],"managed_depth_view_and_owner_proof")
+        self.assertFalse(m["runtime_approved"]);self.assertFalse(m["execution"])
+        self.assertFalse(m["streams_joined"])
+
+    def test_packed_depth_stencil_remains_unsupported(self):
+        m=analyze(receipt((A.replace("depth_fmt=41","depth_fmt=45"),D)))["managed_alpha"]
+        self.assertEqual(m["backend_issues"],{"depth_format":1})
+        self.assertEqual(m["conditional_depth_candidates"],0)
+        self.assertEqual(m["next_gate"],"managed_descriptor_compatibility")

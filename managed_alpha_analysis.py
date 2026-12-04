@@ -30,7 +30,9 @@ def backend_issues(row):
     if row["color_size"]!=row["render"] or row["depth_size"]!=row["render"] or row["motion_size"]!=row["render"] or row["output_size"]!=row["target"]:
         issues.append("texture_geometry")
     if row["color_fmt"] not in (2,10):issues.append("color_format")
-    if row["depth_fmt"]!=41:issues.append("depth_format")
+    # R32_TYPELESS is a conditional candidate only; the log cannot prove the
+    # actual DSV flags, plane count or the owner-authorized R32_FLOAT SRV.
+    if row["depth_fmt"] not in (39,41):issues.append("depth_format")
     if row["motion_fmt"] not in (16,34):issues.append("motion_format")
     if row["output_fmt"] not in (2,10):issues.append("output_format")
     if not row["declared_read"] or [row["color_state"],row["depth_state"],row["motion_state"],row["output_state"]]!=[4,4,4,2]:
@@ -66,7 +68,7 @@ def assess_managed(game,profile,reason=None):
     selected=profile.get("scale") in ("fsr3","fsr4") and profile.get("fg")=="off"
     out={"selected":selected,"status":"not_applicable" if not selected else "not_reported",
          "reason":reason if selected else None,"transport":game.get("observation_transport"),
-         "samples":{},"backend_candidates":0,"detail_candidates":0,
+         "samples":{},"backend_candidates":0,"conditional_depth_candidates":0,"detail_candidates":0,
          "backend_issues":{},"detail_issues":{},"format_combinations":[],
          "max_candidate_logical_bytes":None,"required_owner_proof":list(REQUIRED),
          "streams_joined":False,"runtime_approved":False,"execution":False,
@@ -81,7 +83,12 @@ def assess_managed(game,profile,reason=None):
         issues=backend_issues(row);bc.update(issues)
         formats[(row["color_fmt"],row["depth_fmt"],row["motion_fmt"],row["output_fmt"])]+=1
         if not issues:
-            out["backend_candidates"]+=1
+            if row["depth_fmt"]==39:
+                out["conditional_depth_candidates"]+=1
+                if "verified_r32_float_depth_view" not in out["required_owner_proof"]:
+                    out["required_owner_proof"].append("verified_r32_float_depth_view")
+            else:
+                out["backend_candidates"]+=1
             budget.append(logical_payload(*row["render"]))
     for row in obs["samples"][DETAILS]:
         issues=detail_issues(row);dc.update(issues)
@@ -91,5 +98,6 @@ def assess_managed(game,profile,reason=None):
         max_candidate_logical_bytes=max(budget) if budget else None)
     if bc or dc:out["next_gate"]="managed_descriptor_compatibility"
     elif not out["detail_candidates"]:out["next_gate"]="managed_context_metadata"
+    elif out["conditional_depth_candidates"]:out["next_gate"]="managed_depth_view_and_owner_proof"
     else:out["next_gate"]="managed_owner_semantics_and_lifetime"
     return out
