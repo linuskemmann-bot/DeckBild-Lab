@@ -4,7 +4,8 @@ from observation_sync import encode
 
 SOURCES={"legacy","final_log","retained_checkpoint"}
 CACHES={"unknown","saved","write_failed"}
-RETRY={"bridge_failed","observation_collect_failed","observation_journal_failed","bridge_probe_failed"}
+RETRY={"bridge_failed","observation_collect_failed","observation_journal_failed","bridge_probe_failed",
+       "observer_profile_read_failed","observer_game_lookup_failed","observer_patch_check_failed"}
 def canonical(t):
     if (type(t) is not dict or set(t)!={"source","cache","attempts"} or
         t["source"] not in SOURCES or t["cache"] not in CACHES or
