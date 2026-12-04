@@ -1,8 +1,8 @@
-name: Qualify exact Lab 0.4.51 GPU receipt release candidate
+name: Qualify exact Lab 0.4.52 GPU receipt release candidate
 on:
   push:
-    branches: [experimental/live-depth-motion-readback-2026-12-04]
-    paths: ['.github/workflows/managed-observation-transport.yml','build_live_release_candidate.py','observation_transport.py','test_observation_transport.py']
+    branches: [experimental/full-lab-acceptance-2026-12-05]
+    paths: ['.github/workflows/managed-observation-transport.yml','build_full_lab_acceptance.py','observation_transport.py','test_observation_transport.py','gameplay_acceptance.py','test_gameplay_acceptance.py']
 permissions:
   contents: read
 jobs:
@@ -16,18 +16,18 @@ jobs:
       - name: Fetch exact published package and build control-only candidate
         run: |
           set -euo pipefail
-          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.50/DeckBild-Lab-0.4.50.zip
-          python3 build_live_release_candidate.py /tmp/base.zip out
+          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.51/DeckBild-Lab-0.4.51.zip
+          python3 build_full_lab_acceptance.py /tmp/base.zip out
           (cd out && sha256sum -c SHA256SUMS)
       - name: Test actual packaged transport and controller
         run: |
           set -euo pipefail
           export PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE"
           cd /tmp
-          python3 -m unittest -v test_live_readback test_direct_input test_observer_route test_observation_transport test_fixed_measurement test_provider_package test_fsr_checkpoint 2>&1 | tee "$GITHUB_WORKSPACE/out/transport-tests.log"
+          python3 -m unittest -v test_gameplay_acceptance test_live_readback test_direct_input test_observer_route test_observation_transport test_fixed_measurement test_provider_package test_fsr_checkpoint 2>&1 | tee "$GITHUB_WORKSPACE/out/transport-tests.log"
       - uses: actions/upload-artifact@v4
         with:
-          name: Lab-0.4.51-live-readback-CI
+          name: Lab-0.4.52-full-acceptance-CI
           path: |
             out/*.zip
             out/SHA256SUMS
