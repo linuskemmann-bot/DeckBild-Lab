@@ -42,7 +42,7 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include experiments\native-render-probe\PairedDepthMotionFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:paired.exe
+          cl /nologo /std:c++17 /EHsc /O2 /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include experiments\native-render-probe\PairedDepthMotionFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:paired.exe
           if errorlevel 1 exit /b 1
           paired.exe experiments\native-render-probe\PairedDepthMotion.hlsl > paired.log
           if errorlevel 1 exit /b 1
@@ -52,12 +52,15 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ipinned-source\experiments\realism-lite\d3d12 experiments\native-render-probe\PairedProviderFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:paired-provider.exe
+          cl /nologo /std:c++17 /EHsc /O2 /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ipinned-source\experiments\realism-lite\d3d12 experiments\native-render-probe\PairedProviderFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:paired-provider.exe
           if errorlevel 1 exit /b 1
           set DECKBILD_PROVIDER_VERSION=3.1.6
+          set DECKBILD_METADATA_ONLY=
+          set DECKBILD_PHYSICAL_D3D12=
           paired-provider.exe experiments\native-render-probe\PairedDepthMotion.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll > provider.log
-          if errorlevel 1 exit /b 1
+          set result=%errorlevel%
           type provider.log
+          if not "%result%"=="0" exit /b %result%
       - name: Validate actual GPU counters and aggregate values
         shell: pwsh
         run: |
