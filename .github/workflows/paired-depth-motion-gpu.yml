@@ -2,7 +2,7 @@ name: Paired GPU depth and motion – real FSR parity
 on:
   push:
     branches: [experimental/paired-depth-motion-gpu-2026-12-04]
-    paths: ['.github/workflows/paired-depth-motion-gpu.yml','experiments/native-render-probe/Paired*','paired_gpu_summary.py','test_paired_gpu_summary.py']
+    paths: ['.github/workflows/paired-depth-motion-gpu.yml','experiments/native-render-probe/Paired*','experiments/native-render-probe/PairDispatchAdapter.h','paired_gpu_summary.py','test_paired_gpu_summary.py']
 permissions:
   contents: read
 jobs:

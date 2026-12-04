@@ -12,6 +12,7 @@
 #include <dx12/ffx_api_dx12.h>
 #include "PrivateSnapshot.h"
 #include "PairedDepthMotionProbe.h"
+#include "PairDispatchAdapter.h"
 static void req(bool v,const char* s){if(!v)throw std::runtime_error(s);}
 #include "runway-fsr-provider.h"
 using deckbild::native_probe::Snapshot;
@@ -116,10 +117,16 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
  deckbild::native_probe::PairedDepthMotionProbe pair;
  if(measured){
   require(probe!=nullptr&&pair.initialize(device,work.q.Get(),probe->root.Get(),probe->pipeline.Get()));
-  deckbild::native_probe::PairConfig config{W,H,W,H,16,16,1,1};
-  deckbild::native_probe::PairLease lease{depth.gpu.Get(),motion.gpu.Get(),work.q.Get(),1,true,true,true};
-  auto bad=lease;bad.lifetimeVerified=false;require(!pair.submit(bad,config));
-  require(pair.submit(lease,config));
+  deckbild::native_probe::PairDispatchOffer offer{{depth.gpu.Get(),motion.gpu.Get(),work.q.Get(),1,true,true,true},work.l.Get(),16};
+  auto bad=offer;bad.lease.lifetimeVerified=false;require(!deckbild::native_probe::submitDispatchPair(pair,&d.header,bad));
+  bad=offer;bad.lease.depth=motion.gpu.Get();require(!deckbild::native_probe::submitDispatchPair(pair,&d.header,bad));
+  bad=offer;bad.callerList=nullptr;require(!deckbild::native_probe::submitDispatchPair(pair,&d.header,bad));
+  auto wrongState=d;wrongState.depth.state=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS;
+  require(!deckbild::native_probe::submitDispatchPair(pair,&wrongState.header,offer));
+  std::array<unsigned char,sizeof(d)> before{};std::memcpy(before.data(),&d,sizeof(d));
+  require(deckbild::native_probe::submitDispatchPair(pair,&d.header,offer));
+  require(std::memcmp(before.data(),&d,sizeof(d))==0);
+  require(!deckbild::native_probe::submitDispatchPair(pair,&d.header,offer));
  }
  require(provider.fn.Dispatch(&context,&d.header)==FFX_API_RETURN_OK);
  transition(work.l.Get(),target.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
