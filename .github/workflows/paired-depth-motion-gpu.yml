@@ -1,0 +1,75 @@
+name: Paired GPU depth and motion – real FSR parity
+on:
+  push:
+    branches: [experimental/paired-depth-motion-gpu-2026-12-04]
+    paths: ['.github/workflows/paired-depth-motion-gpu.yml','experiments/native-render-probe/Paired*','paired_gpu_summary.py','test_paired_gpu_summary.py']
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v test_paired_gpu_summary
+  gpu:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          path: pinned-source
+          sparse-checkout: experiments/realism-lite/d3d12
+          persist-credentials: false
+      - name: Compile paired sampling and execute real D3D12 fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include experiments\native-render-probe\PairedDepthMotionFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:paired.exe
+          if errorlevel 1 exit /b 1
+          paired.exe experiments\native-render-probe\PairedDepthMotion.hlsl > paired.log
+          if errorlevel 1 exit /b 1
+          type paired.log
+      - name: Real FSR provider before/after output parity
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ipinned-source\experiments\realism-lite\d3d12 experiments\native-render-probe\PairedProviderFixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:paired-provider.exe
+          if errorlevel 1 exit /b 1
+          set DECKBILD_PROVIDER_VERSION=3.1.6
+          paired-provider.exe experiments\native-render-probe\PairedDepthMotion.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll > provider.log
+          if errorlevel 1 exit /b 1
+          type provider.log
+      - name: Validate actual GPU counters and aggregate values
+        shell: pwsh
+        run: |
+          python -c "import json;from pathlib import Path;from paired_gpu_summary import summarize;rows=[json.loads(s.split(' ',1)[1]) for s in Path('paired.log').read_text().splitlines() if s.startswith('PAIRED_GPU ')];assert len(rows)==3;out=[summarize(r['counters'],r['grid']) for r in rows];assert out[0]['motion_mean_xy_px']==[3,-4] and out[1]['depth_mean'] is None and out[2]==out[0];print(json.dumps(out,indent=2));Path('paired-evidence.json').write_text(json.dumps(out,indent=2))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paired-depth-motion-gpu-research
+          path: |
+            paired.log
+            provider.log
+            paired-evidence.json
+            paired-provider.exe
+            experiments/native-render-probe/PairedDepthMotion.hlsl
+          if-no-files-found: error
