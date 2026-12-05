@@ -1,0 +1,59 @@
+name: Publish frozen device acceptance candidate 0.4.55
+on:
+  push:
+    branches: [experimental/runtime-identity-contract-2026-12-05]
+    paths: ['.github/workflows/final-device-candidate-publish.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: final-device-candidate-0.4.55
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild-Lab
+      TESTED_SHA: 9f4587a988e94aceb1d3f5b2cf6d23686b52a203
+    steps:
+      - name: Fetch exact successful candidate and validate final preflight
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47519891933 | jq -e '.conclusion=="success" and .head_sha=="03d614ec0657ff1cb5d9b3bb29524f854c78c28f"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47517830304 | jq -e '.conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47518918478 | jq -e '.conclusion=="success"'
+          gh api "repos/$GH_REPO/actions/runs/47511934462" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha'
+          gh api "repos/$GH_REPO/actions/artifacts/15928744425" | jq -e '.expired==false and .digest=="sha256:4fc471601ebc0e754e69c471e73121416e88a24d2a027521955333db6f0d5575" and .workflow_run.id==47511934462'
+          gh api "repos/$GH_REPO/actions/artifacts/15928744425/zip" > qualified.zip
+          echo '4fc471601ebc0e754e69c471e73121416e88a24d2a027521955333db6f0d5575  qualified.zip' | sha256sum -c
+          mkdir unpacked release
+          unzip -q qualified.zip -d unpacked
+          (cd unpacked && sha256sum -c SHA256SUMS)
+          cp "unpacked/DeckBild-Lab-0.4.55.zip" release/
+          (cd release && sha256sum 'DeckBild-Lab-0.4.55.zip' > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS)
+      - name: Publish only unchanged tested package and confirm ordinary updater
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          Geräteabnahmekandidat für DeckBild 0.3.93 und LAB 0.4.55. Bitte nur als gemeinsames Versionspaar verwenden.
+          Die vollständige kontrollierte LAB-Live-Integration (8/8), native FSR-3.1.6-Readbacks, Auflösungsmatrix, Paketregression und tatsächliche Originalbibliotheks-Installation sind bestanden. Software-Vulkan und simulierte Performance-Telemetrie; keine physische Steam-Deck-Abnahme, kein Modellbetrieb und keine Garantie eines erfolgreichen Spieltests. Keine Änderung der geprüften ZIP-Dateien.
+          EOF
+          if ! gh release view v0.4.55 >/dev/null 2>&1; then
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.53
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.4.55" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            gh release create v0.4.55 release/* --target "$TESTED_SHA" --latest --title 'DeckBild-Lab 0.4.55 – Geräteabnahmekandidat' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.4.55 --pattern 'DeckBild-Lab-0.4.55.zip' --pattern SHA256SUMS --dir downloaded
+          cmp 'downloaded/DeckBild-Lab-0.4.55.zip' 'release/DeckBild-Lab-0.4.55.zip'
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum 'release/DeckBild-Lab-0.4.55.zip' | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.4.55" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.55.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.4.55" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
+          echo "FINAL_RELEASE_VERIFIED v0.4.55 $digest"
