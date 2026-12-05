@@ -1,8 +1,8 @@
-name: Native depth-plane Lab canonical evidence
+name: Native depth-plane Lab 0.4.53 exact candidate
 on:
   push:
     branches: [experimental/native-depth-plane-2026-12-05]
-    paths: ['.github/workflows/native-plane-schema.yml','live_readback_schema.py','test_gameplay_acceptance.py']
+    paths: ['.github/workflows/native-plane-schema.yml','live_readback_schema.py','test_gameplay_acceptance.py','build_native_plane_candidate.py']
 permissions:
   contents: read
 jobs:
@@ -17,8 +17,17 @@ jobs:
           set -euo pipefail
           curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.52/DeckBild-Lab-0.4.52.zip
           echo '82330d54c3508af611b4d30d4e57022355035f4c23f3e2d55e9a9236a03558fa  /tmp/base.zip' | sha256sum -c
-          unzip -q /tmp/base.zip -d package
-          cp live_readback_schema.py 'package/DeckBild Lab/'
-          export PYTHONPATH="$PWD/package/DeckBild Lab:$PWD"
+          python3 build_native_plane_candidate.py /tmp/base.zip out
+          (cd out && sha256sum -c SHA256SUMS)
+          export PYTHONPATH="$PWD/out/fixture/DeckBild Lab:$PWD"
+          ROOT="$PWD"
           cd /tmp
-          python3 -m unittest -v test_gameplay_acceptance test_live_readback test_direct_input test_observer_route test_observation_transport test_fixed_measurement
+          python3 -m unittest -v test_gameplay_acceptance test_live_readback test_direct_input test_observer_route test_observation_transport test_fixed_measurement 2>&1 | tee "$ROOT/out/transport-tests.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.53-native-depth-CI
+          path: |
+            out/*.zip
+            out/SHA256SUMS
+            out/*.log
+          if-no-files-found: error
