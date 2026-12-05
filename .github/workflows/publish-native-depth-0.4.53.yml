@@ -1,0 +1,85 @@
+name: Publish exact qualified Lab 0.4.53 test package
+on:
+  push:
+    branches: [experimental/native-depth-plane-2026-12-05]
+    paths: ['.github/workflows/publish-native-depth-0.4.53.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-lab-0.4.53
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 872871a768d6eb97500fd65e60b0037e97f150cb
+      TEST_RUN: '47503395155'
+      ARTIFACT_ID: '15925552744'
+      ARTIFACT_SHA: 'c90a0492629ecd366f2cbd30566521d70dca8be82308430a86194add304ce9f5'
+    steps:
+      - name: Verify the exact successful workflow and download its immutable artifact
+        run: |
+          set -euo pipefail
+          gh api "repos/linuskemmann-bot/DeckBild/actions/runs/47503753325" | jq -e '.conclusion=="success" and .head_sha=="107389487bb492b0aa6e06829d4802768f07371d"'
+          gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha and .head_branch=="experimental/native-depth-plane-2026-12-05" and .path==".github/workflows/native-plane-schema.yml"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$ARTIFACT_SHA" --argjson run "$TEST_RUN" '.name=="Lab-0.4.53-native-depth-CI" and .expired==false and .digest==$digest and .workflow_run.id==$run'
+          # GitHub's artifact redirect returned HTTP 503 on the first attempt.
+          # Retry the exact immutable artifact; do not rebuild or bypass the digest.
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > qualified.tmp && echo "$ARTIFACT_SHA  qualified.tmp" | sha256sum -c -; then
+              mv qualified.tmp qualified.zip
+              break
+            fi
+            rm -f qualified.tmp
+            sleep "$((attempt * 3))"
+          done
+          test -f qualified.zip
+          echo "$ARTIFACT_SHA  qualified.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, hashlib
+          names={"DeckBild-Lab-0.4.53.zip","SHA256SUMS","transport-tests.log"}
+          with zipfile.ZipFile("qualified.zip") as z:
+              assert len(z.infolist())==len(names) and set(z.namelist())==names and z.testzip() is None
+              out=Path("release");out.mkdir()
+              for name in sorted(names):
+                  (out/name).write_bytes(z.read(name))
+          p=out/"DeckBild-Lab-0.4.53.zip"
+          expected=hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n"
+          assert (out/"SHA256SUMS").read_text()==expected
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+          PY
+      - name: Publish only the already qualified bytes to the ordinary updater
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.4.53 >/dev/null 2>&1; then
+            echo 'Existing release: verify only; never overwrite.'
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.52
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.4.53" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            cat > notes.md <<'EOF'
+          **Auswertung nativer Depth-Stencil-Tiefenebenen.**
+
+          Übernimmt validierte Tiefenwerte und Bewegungsvektoren aus DeckBild 0.3.88. Neue native Layout- und Kopierbudgetprüfung, historische Berichte kompatibel, unveränderte vollständige Abnahmekriterien. Keine neuen Schaltflächen, kein Rohdatenexport, keine neuronale Verarbeitung. Physische Geräteabnahme offen.
+          Gemeinsame Prüfung: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47503753325
+          Lab-Qualifizierung: https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/47503395155
+          EOF
+            gh release create v0.4.53 release/* --target "$TESTED_SHA" --latest --title 'DeckBild Lab 0.4.53 – Native Depth-Auswertung' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.4.53 --pattern DeckBild-Lab-0.4.53.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-Lab-0.4.53.zip release/DeckBild-Lab-0.4.53.zip
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum release/DeckBild-Lab-0.4.53.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.4.53" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.53.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.4.53" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
