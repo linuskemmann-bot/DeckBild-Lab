@@ -1,4 +1,4 @@
-"""Exact published Lab 0.4.53 -> resource-state admission schema, preserve acceptance."""
+"""Exact published Lab 0.4.53 -> identity-gated 0.4.55 review candidate."""
 import ast,copy,json,sys,zipfile
 from pathlib import Path
 from build_provider_package import ROOT,validate,require,sha
@@ -31,11 +31,12 @@ with zipfile.ZipFile(base) as old:
     s=replace(s,'ok=finished and data["input_acceptance"]["complete"]','''from runtime_identity_schema import qualified
             ok=finished and data["input_acceptance"]["complete"] and qualified(data.get("runtime_identity"),run)''')
     f=old.read(ROOT+"fixed_report.py").decode()
-    f=replace(f,'"0.4.51","0.4.52","0.4.53")','"0.4.51","0.4.52","0.4.53","0.4.55")')
+    f=replace(f,'"0.4.51","0.4.52","0.4.53")','"0.4.51","0.4.52","0.4.53","0.4.54","0.4.55")')
     f=replace(f,'"live_readback_evidence","live_readback_status","input_acceptance")','"live_readback_evidence","live_readback_status","input_acceptance","runtime_identity")')
     f=replace(f,'    validate_live(data)\n','''    validate_live(data)
     if "runtime_identity" in data:
         from runtime_identity_schema import canonical
+        require(type(data["runtime_identity"]) is dict)
         canonical(data["runtime_identity"],data["runtime_identity"].get("run_id"))
 ''')
     f=replace(f,'            validate_live(data,report["run_id"])','''            validate_live(data,report["run_id"])
