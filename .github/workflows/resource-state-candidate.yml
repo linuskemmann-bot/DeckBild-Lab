@@ -1,0 +1,33 @@
+name: Resource-state exact Lab candidate 0.4.54
+on:
+  push:
+    branches: [experimental/resource-state-contract-2026-12-05]
+    paths: ['.github/workflows/resource-state-candidate.yml','live_readback_schema.py','test_gameplay_acceptance.py','build_resource_state_candidate.py']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test exact new Lab candidate
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.53/DeckBild-Lab-0.4.53.zip
+          echo 'ab389bec543dae04d8f78506d3ca90d71b76089bab17ed0fdd93eca2cc24a038  /tmp/base.zip' | sha256sum -c
+          python3 build_resource_state_candidate.py /tmp/base.zip out
+          (cd out && sha256sum -c SHA256SUMS)
+          export PYTHONPATH="$PWD/out/fixture/DeckBild Lab:$PWD"
+          ROOT="$PWD"
+          cd /tmp
+          python3 -m unittest -v test_gameplay_acceptance test_live_readback test_direct_input test_observer_route test_observation_transport test_fixed_measurement 2>&1 | tee "$ROOT/out/transport-tests.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lab-0.4.54-resource-state-CI
+          path: |
+            out/*.zip
+            out/SHA256SUMS
+            out/*.log
+          if-no-files-found: error
