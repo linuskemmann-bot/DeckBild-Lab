@@ -27,10 +27,13 @@ class Identity(unittest.TestCase):
         r=receipt();r["module"]["path"]="/private"
         self.assertFalse(qualified(r,RUN))
     def test_report_field(self):
-        from test_gameplay_acceptance import fixture
+        from test_live_readback import data, RUN as FIXTURE_RUN
+        from live_readback_schema import empty
         from gameplay_acceptance import evaluate
         from fixed_report import gameplay,render_inputs
-        d=fixture();d["render_inputs"]=render_inputs(d);d["input_acceptance"]=evaluate(d,RUN)
+        self.assertEqual(FIXTURE_RUN,RUN)
+        d=data();d.update(live_readback_status="empty",live_readback_evidence=empty(RUN))
+        d["render_inputs"]=render_inputs(d);d["input_acceptance"]=evaluate(d,RUN)
         d["runtime_identity"]=receipt();gameplay(d)
         d["runtime_identity"]["corroborated"]=False
         with self.assertRaises(ValueError):gameplay(d)
