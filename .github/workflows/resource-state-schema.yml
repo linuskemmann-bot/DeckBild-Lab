@@ -1,0 +1,24 @@
+name: Resource-state Lab schema contract
+on:
+  push:
+    branches: [experimental/resource-state-contract-2026-12-05]
+    paths: ['.github/workflows/resource-state-schema.yml','live_readback_schema.py','test_gameplay_acceptance.py','build_native_plane_candidate.py']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact published Lab and replace only native receipt schema for tests
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.53/DeckBild-Lab-0.4.53.zip
+          echo 'ab389bec543dae04d8f78506d3ca90d71b76089bab17ed0fdd93eca2cc24a038  /tmp/base.zip' | sha256sum -c
+          unzip -q /tmp/base.zip -d package
+          cp live_readback_schema.py 'package/DeckBild Lab/'
+          export PYTHONPATH="$PWD/package/DeckBild Lab:$PWD"
+          cd /tmp
+          python3 -m unittest -v test_gameplay_acceptance test_live_readback test_direct_input test_observer_route test_observation_transport test_fixed_measurement

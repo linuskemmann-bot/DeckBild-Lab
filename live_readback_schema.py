@@ -59,9 +59,22 @@ def row(v):
     summarize(v["counters"]);return v
 def empty(run):
     return {"schema":SCHEMA,"run_id":run,"rows":[],"malformed":0,"truncated":False,"source":"ffx_provider_same_list","raw_buffer_exported":False,"model_execution":False}
+ADMISSION_KEYS={"revision","sequence","code","mask","phase","lease_bound"}
+def admission(v):
+    require(type(v) is dict and set(v)==ADMISSION_KEYS)
+    uint(v["revision"],2,2);uint(v["sequence"],1,64);uint(v["code"],1,23)
+    uint(v["mask"],0,511);uint(v["phase"],0,6);require(type(v["lease_bound"]) is bool)
+    require(v["lease_bound"]==(v["code"]!=1))
+    if v["code"]==23:require(v["phase"]==1 and v["mask"]==507)
+    return v
 def canonical(v,run):
     require(type(run) is str and re.fullmatch(r"[a-f0-9]{32}",run))
-    require(type(v) is dict and set(v)==set(empty(run)) and v["schema"]==SCHEMA and v["run_id"]==run)
+    require(type(v) is dict and set(v) in (set(empty(run)),set(empty(run))|{"admission"}) and v["schema"]==SCHEMA and v["run_id"]==run)
+    if "admission" in v:
+        a=v["admission"];require(type(a) is list and 0<len(a)<=64)
+        last=0
+        for item in a:
+            admission(item);require(item["sequence"]>last);last=item["sequence"]
     require(v["source"]=="ffx_provider_same_list" and v["raw_buffer_exported"] is False and v["model_execution"] is False)
     require(type(v["truncated"]) is bool);uint(v["malformed"],0,16*1024*1024)
     require(type(v["rows"]) is list and len(v["rows"])<=LIMIT)

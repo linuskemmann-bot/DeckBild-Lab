@@ -29,6 +29,12 @@ class Tests(unittest.TestCase):
         self.assertTrue(evaluate(d,RUN)["complete"])
         d["live_readback_evidence"]["rows"][0]["depth_row_pitch"]=3412
         self.assertFalse(evaluate(d,RUN)["complete"])
+    def test_admission_never_substitutes_for_gpu_values(self):
+        d=fixture();e=d["live_readback_evidence"]
+        e["rows"]=[];e["admission"]=[{"revision":2,"sequence":1,"code":17,"mask":123,"phase":0,"lease_bound":True}]
+        d["live_readback_status"]="empty"
+        self.assertFalse(evaluate(d,RUN)["complete"])
+        self.assertEqual(evaluate(d,RUN)["readbacks"],0)
     def test_reject_incomplete(self):
         for k in ("direct_input_evidence","live_readback_evidence","segments"):
             d=fixture();d.pop(k);self.assertFalse(evaluate(d,RUN)["complete"],k)
