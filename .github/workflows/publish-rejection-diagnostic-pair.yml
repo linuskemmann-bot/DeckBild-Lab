@@ -1,0 +1,57 @@
+name: Publish tested rejection diagnostic 0.4.56
+on:
+  push:
+    branches: [experimental/runtime-identity-contract-2026-12-05]
+    paths: ['.github/workflows/publish-rejection-diagnostic-pair.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-rejection-diagnostic-0.4.56
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild-Lab
+      TESTED_SHA: 9f4587a988e94aceb1d3f5b2cf6d23686b52a203
+    steps:
+      - name: Fetch exact qualified diagnostic packages
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47528674043 | jq -e '.conclusion=="success" and .head_sha=="e219ae8dcc4a4636170682ac6efe03b38f7bd773"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15935943221 | jq -e '.expired==false and .digest=="sha256:a8085f51bec1ab2b159fb9137fab1ea1d72cb9b9629ff29ecaf938d5c741e5e9" and .workflow_run.id==47528674043'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15935943221/zip > qualified.zip
+          echo 'a8085f51bec1ab2b159fb9137fab1ea1d72cb9b9629ff29ecaf938d5c741e5e9  qualified.zip' | sha256sum -c
+          mkdir unpacked release
+          unzip -q qualified.zip -d unpacked
+          (cd unpacked && sha256sum -c SHA256SUMS)
+          cp "unpacked/DeckBild-Lab-0.4.56.zip" release/
+          (cd release && sha256sum 'DeckBild-Lab-0.4.56.zip' > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS)
+      - name: Publish unchanged diagnostic package and verify updater release
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          Diagnosepaar DeckBild 0.3.94 / LAB 0.4.56. Nur gemeinsam aktualisieren.
+          Kein bestätigter Fix für MotionFormat (Code 5). Die Diagnose erfasst 40 zusätzliche skalare Ressourcen- und Gate-Felder bei Format-Ablehnung. Die bestehende GPU-Aufnahmeprüfung bleibt unverändert. Kontrollierter echter FFX/Wine-Integrationstest: vier vollständige Ablehnungsdiagnosen, null GPU-Readbacks, Bericht und Restore erfolgreich; simulierte Performance-Telemetrie. Physische Steam-Deck-Ursache noch offen. Ein einmaliger gezielter Geräte-Diagnoselauf darf weiterhin teilweise anzeigen. Keine Modellfreigabe. Unverändertes geprüftes ZIP aus Lauf 47528674043.
+          Quellstand und Paketgenerator: https://github.com/linuskemmann-bot/DeckBild/tree/e219ae8dcc4a4636170682ac6efe03b38f7bd773
+          EOF
+          if ! gh release view v0.4.56 >/dev/null 2>&1; then
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.4.55
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.4.56" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            gh release create v0.4.56 release/* --target "$TESTED_SHA" --latest --title 'DeckBild-Lab 0.4.56 – gezielte Ressourcendiagnose' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.4.56 --pattern 'DeckBild-Lab-0.4.56.zip' --pattern SHA256SUMS --dir downloaded
+          cmp 'downloaded/DeckBild-Lab-0.4.56.zip' 'release/DeckBild-Lab-0.4.56.zip'
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum 'release/DeckBild-Lab-0.4.56.zip' | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.4.56" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.56.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.4.56" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
+          echo "DIAGNOSTIC_RELEASE_VERIFIED v0.4.56 $digest"
