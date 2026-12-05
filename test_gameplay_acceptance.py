@@ -22,6 +22,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(r["readbacks"],3);self.assertEqual(r["sample_count"],768)
         self.assertAlmostEqual(r["depth"]["mean"],(4194304-1)/(65535*256))
         self.assertEqual(r["motion"]["mean_magnitude"],171/32)
+    def test_native_depth_plane_receipt(self):
+        d=fixture()
+        for row in d["live_readback_evidence"]["rows"]:
+            row.update(native_depth_format=19,depth_row_pitch=3584,copy_bytes=1873188,readback_bytes=1967616)
+        self.assertTrue(evaluate(d,RUN)["complete"])
+        d["live_readback_evidence"]["rows"][0]["depth_row_pitch"]=3412
+        self.assertFalse(evaluate(d,RUN)["complete"])
     def test_reject_incomplete(self):
         for k in ("direct_input_evidence","live_readback_evidence","segments"):
             d=fixture();d.pop(k);self.assertFalse(evaluate(d,RUN)["complete"],k)

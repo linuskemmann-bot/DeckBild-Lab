@@ -31,8 +31,10 @@ def summarize(c):
             "motion_mean_xy_px":[(c[41]-c[42])/(32*c[2]),(c[43]-c[44])/(32*c[2])] if c[2] else None,
             "depth_histogram":c[9:25],"motion_log2_histogram":c[25:41]}
 ROW={"generation","render","depth","motion","grid","scale","copy_bytes","readback_bytes","counters","fence_verified","reset_verified","raw_buffer_exported","model_execution"}
+PLANAR={"native_depth_format","depth_row_pitch"}
 def row(v):
-    require(type(v) is dict and set(v)==ROW)
+    require(type(v) is dict and set(v) in (ROW,ROW|PLANAR))
+    planar="native_depth_format" in v
     uint(v["generation"],1,2**64-1)
     for k in ("render","depth","motion"):
         a=v[k];require(type(a) is list and len(a)==2)
@@ -42,8 +44,17 @@ def row(v):
     require(type(v["scale"]) is list and len(v["scale"])==2)
     for x in v["scale"]:scalar(x)
     w=v["render"][0];pitch=(4*w+255)&~255;stride=(pitch+511)&~511
-    uint(v["copy_bytes"],1,524288);uint(v["readback_bytes"],1,524288)
-    require(v["copy_bytes"]==32*w*4 and v["readback_bytes"]==32*stride)
+    if planar:
+        require(type(v["native_depth_format"]) is int and v["native_depth_format"]==19)
+        dw,dh=v["depth"];z=v["depth_row_pitch"]
+        uint(z,dw*4,65536);require(z%256==0)
+        expected_copy=dw*dh*4+16*w*4
+        expected_readback=((z*dh+511)&~511)+16*stride
+        uint(v["copy_bytes"],1,8*1024*1024);uint(v["readback_bytes"],1,8*1024*1024)
+        require(v["copy_bytes"]==expected_copy and v["readback_bytes"]==expected_readback and expected_copy<=expected_readback)
+    else:
+        uint(v["copy_bytes"],1,524288);uint(v["readback_bytes"],1,524288)
+        require(v["copy_bytes"]==32*w*4 and v["readback_bytes"]==32*stride)
     require(v["fence_verified"] is True and v["reset_verified"] is True and v["raw_buffer_exported"] is False and v["model_execution"] is False)
     summarize(v["counters"]);return v
 def empty(run):
