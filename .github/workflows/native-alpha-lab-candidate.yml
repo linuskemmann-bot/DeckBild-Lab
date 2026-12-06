@@ -1,0 +1,63 @@
+name: REVIEW ONLY versioned native hardware diagnostic candidate
+on:
+  push:
+    branches: [experimental/native-alpha-hardware-probe-2026-12-06]
+    paths: ['.github/workflows/native-alpha-lab-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact successful complete review package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47630794991 | jq -e '.conclusion=="success" and .head_sha=="ccba74769e4cff7dfa6b6cde25914d5d5e1ed17f"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15980010784 | jq -e '.expired==false and .digest=="sha256:204fffe7ca2e2459a04cc7a13440bdee048eb719832e5908b345ea103579f3fc" and .workflow_run.id==47630794991'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15980010784/zip > review.zip
+          echo '204fffe7ca2e2459a04cc7a13440bdee048eb719832e5908b345ea103579f3fc  review.zip' | sha256sum -c
+          unzip -q review.zip -d review
+          (cd review && sha256sum -c SHA256SUMS)
+      - name: Version candidate only and verify old measurement report gates
+        run: |
+          set -euo pipefail
+          python3 build-native-alpha-lab-candidate.py review/DeckBild-Lab-NATIVE-ALPHA-REVIEW-NOT-INSTALLABLE.zip candidate/DeckBild-Lab-0.4.57.zip
+          node --input-type=module --check < 'candidate/fixture/DeckBild Lab/dist/index.js'
+          cp test_native_alpha_probe.py test_native_alpha_lifecycle.py test_native_alpha_diagnostic.py test_fixed_measurement.py 'candidate/fixture/DeckBild Lab/'
+          cd 'candidate/fixture/DeckBild Lab'
+          python3 test_native_alpha_probe.py
+          python3 test_native_alpha_lifecycle.py
+          python3 test_native_alpha_diagnostic.py
+          python3 test_fixed_measurement.py
+      - name: Verify native bundle and mark candidate
+        run: |
+          set -euo pipefail
+          cd 'candidate/fixture/DeckBild Lab'
+          python3 - <<'PY'
+          import native_alpha_probe_package as p
+          from pathlib import Path
+          import tempfile
+          with tempfile.TemporaryDirectory() as d:
+              assert len(p.stage(Path("native-alpha-probe/hardware-review.zip"),Path(d)/"staged")["files"])==17
+          print("VERSIONED_CANDIDATE_NATIVE_ARCHIVE_PASS")
+          PY
+          cd ../..
+          printf '%s\n' 'UNPUBLISHED DIAGNOSTIC CANDIDATE 0.4.57. No Steam Deck hardware run yet. No runtime/game approval. Do not install until explicitly qualified for device review.' > README.txt
+          sha256sum DeckBild-Lab-0.4.57.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-Lab-0.4.57-DIAGNOSTIC-CANDIDATE-REVIEW
+          path: |
+            candidate/DeckBild-Lab-0.4.57.zip
+            candidate/README.txt
+            candidate/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
