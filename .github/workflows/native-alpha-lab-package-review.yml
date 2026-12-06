@@ -1,0 +1,69 @@
+name: REVIEW ONLY exact LAB package with native alpha probe
+on:
+  push:
+    branches: [experimental/native-alpha-hardware-probe-2026-12-06]
+    paths: ['.github/workflows/native-alpha-lab-package-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-alpha-lab-package-review
+  cancel-in-progress: true
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact successful diagnostic LAB package and native hardware archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47528674043 | jq -e '.conclusion=="success" and .head_sha=="e219ae8dcc4a4636170682ac6efe03b38f7bd773"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15935943221 | jq -e '.expired==false and .digest=="sha256:a8085f51bec1ab2b159fb9137fab1ea1d72cb9b9629ff29ecaf938d5c741e5e9" and .workflow_run.id==47528674043'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15935943221/zip > qualified.zip
+          echo 'a8085f51bec1ab2b159fb9137fab1ea1d72cb9b9629ff29ecaf938d5c741e5e9  qualified.zip' | sha256sum -c
+          mkdir base
+          unzip -q qualified.zip -d base
+          (cd base && sha256sum -c SHA256SUMS)
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15979056424 | jq -e '.expired==false and .digest=="sha256:a374776f5b432527f3d05b7c727decf5c7e099c370ea94da3a45eeb7edebc4e9" and .workflow_run.id==47628728187'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15979056424/zip > hardware-review.zip
+      - name: Build exact package extension and validate JavaScript syntax
+        run: |
+          set -euo pipefail
+          python3 build-native-alpha-lab-review.py base/DeckBild-Lab-0.4.56.zip hardware-review.zip candidate/DeckBild-Lab-NATIVE-ALPHA-REVIEW-NOT-INSTALLABLE.zip
+          node --input-type=module --check < 'candidate/fixture/DeckBild Lab/dist/index.js'
+          python3 test_native_alpha_probe.py
+      - name: Verify packaged modules and exact nested hardware bundle
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/candidate/fixture/DeckBild Lab"
+          cd 'candidate/fixture/DeckBild Lab'
+          python3 - <<'PY'
+          import native_alpha_probe_package as p
+          from native_alpha_probe import NativeAlphaProbe
+          from pathlib import Path
+          import tempfile
+          assert NativeAlphaProbe(Path("native-alpha-probe"),None).ready()
+          with tempfile.TemporaryDirectory() as d:
+              m=p.stage(Path("native-alpha-probe/hardware-review.zip"),Path(d)/"staged")
+              assert len(m["files"])==17
+          print("PACKAGED_NATIVE_ALPHA_PROBE_PASS")
+          PY
+      - name: Mark review artifact and record checksum
+        run: |
+          printf '%s\n' 'REVIEW ONLY: not an updater release or installable plugin. No runtime approval. No automatic upload.' > candidate/README.txt
+          (cd candidate && sha256sum DeckBild-Lab-NATIVE-ALPHA-REVIEW-NOT-INSTALLABLE.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-alpha-LAB-PACKAGE-REVIEW-NOT-INSTALLABLE
+          path: |
+            candidate/DeckBild-Lab-NATIVE-ALPHA-REVIEW-NOT-INSTALLABLE.zip
+            candidate/README.txt
+            candidate/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
