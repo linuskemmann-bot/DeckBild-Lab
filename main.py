@@ -246,7 +246,7 @@ class Plugin:
         if confirmed is not True:return 'confirmation_required'
         async with self.fixed.lock:
             async with self.lock:
-                if self.fixed.busy or self.fixed.phase=='save_failed' or self.enabled or self.store.active:return 'measurement_running'
+                if self.fixed.busy or self.fixed.phase=='save_failed' or getattr(self.fixed,'release_pending',None) or self.enabled or self.store.active:return 'measurement_running'
                 if any(b.status()['state']=='running' for b in (self.realism_benchmark,self.fsr_benchmark,self.alpha_probe)):return 'already_running'
                 try:
                     if not await self.fixed.idle():return 'close_games'
