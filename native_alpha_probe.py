@@ -1,4 +1,4 @@
-"""Review-only LAB supervisor; scalar receipts, no upload integration."""
+"""Review-only LAB supervisor; validated scalar receipts and durable journal."""
 import asyncio
 import json
 import math
@@ -84,6 +84,12 @@ class NativeAlphaProbe(HardwareBenchmark):
             self.pending_receipt=dict(schema="lab-native-alpha-receipt-v1",run_id=self.run_id,started_unix=self.started,finished_unix=max(self.started,int(time.time())),result=self.report)
         try:self.persist()
         except (OSError,ValueError,TypeError,KeyError):self.progress="Bericht noch nicht dauerhaft gespeichert."
+    def status(self):
+        value=super().status()
+        # HardwareBenchmark sets a terminal state before process-group cleanup.
+        # Block all competing work until the task and cleanup really finish.
+        if self.task and not self.task.done():value["state"]="running"
+        return value
     def ready(self):
         p=self.root/"hardware-review.zip"
         try:return p.is_file() and not p.is_symlink() and p.stat().st_size==ARCHIVE_SIZE
