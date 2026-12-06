@@ -16,8 +16,8 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
     },[]);
     const running=probe?.state==="running";
     const labels={idle:"Bereit",running:"Läuft",complete:"Messung beendet",failed:"Fehlgeschlagen",cancelled:"Abgebrochen"};
-    const messages={close_games:"Spiel vollständig beenden.",measurement_running:"Andere Messung zuerst beenden.",already_running:"Messung läuft bereits.",package_missing:"Qualifiziertes Testpaket fehlt.",confirmation_required:"Bestätigung erforderlich."};
-    const failures={nonroot_required:"Steam-Benutzer nicht verfügbar",idle_or_memory:"Spiel aktiv oder zu wenig freier Speicher",amd_pci_missing:"AMD-Grafikhardware nicht erkannt",payload_invalid:"Testpaket ungültig",proton_missing:"Unterstütztes Proton fehlt",graphics_session_missing:"Grafiksitzung nicht erkannt",control_timeout:"FSR-Kontrolltest: Zeitlimit",control_failed:"FSR-Kontrolltest fehlgeschlagen",control_invalid:"FSR-Kontrollnachweis ungültig",probe_timeout:"Modelltest: Zeitlimit",probe_failed:"Modelltest fehlgeschlagen",probe_invalid:"Modellnachweis ungültig",worker_failed:"Testdienst fehlgeschlagen"};
+    const messages={close_games:"Spiel vollständig beenden.",measurement_running:"Andere Messung zuerst beenden.",already_running:"Messung läuft bereits.",package_missing:"Qualifiziertes Testpaket fehlt.",confirmation_required:"Bestätigung erforderlich.",save_failed:"Vorherigen Bericht zuerst dauerhaft speichern.",outbox_full:"Berichtswarteschlange voll."};
+    const failures={nonroot_required:"Steam-Benutzer nicht verfügbar",idle_or_memory:"Spiel aktiv oder zu wenig freier Speicher",amd_pci_missing:"AMD-Grafikhardware nicht erkannt",payload_invalid:"Testpaket ungültig",proton_missing:"Unterstütztes Proton fehlt",graphics_session_missing:"Grafiksitzung nicht erkannt",control_timeout:"FSR-Kontrolltest: Zeitlimit",control_failed:"FSR-Kontrolltest fehlgeschlagen",control_invalid:"FSR-Kontrollnachweis ungültig",probe_timeout:"Modelltest: Zeitlimit",probe_failed:"Modelltest fehlgeschlagen",probe_invalid:"Modellnachweis ungültig",worker_failed:"Testdienst fehlgeschlagen",supervisor_failed:"Messdienst ohne gültigen Abschlussbericht",cancelled:"Messung abgebrochen",interrupted:"Messung durch Neustart unterbrochen"};
     const act=async()=>{
         if(locked.current)return;locked.current=true;setBusy(true);setError("");
         try {
@@ -45,6 +45,8 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
         report?.status==="passed"&&metric("FSR-Reset identisch",report.last_reset_bit_exact?"Ja":"Nein"),
         report?.status==="failed"&&info(failures[report.failure_code]??"Test nicht bestätigt."),
         error&&info(error),
-        info("Ergebnis vorerst nur lokal. Einzelprobe ist kein Nachweis dauerhafter Spielleistung.")
+        metric("Bericht",({none:"Noch kein Bericht",pending:"Lokal gespeichert · Versand ausstehend",uploaded:"Privat übertragen · bestätigt",save_failed:"Speichern wird erneut versucht"})[probe?.delivery]??"–"),
+        probe?.sync_error&&info("Privater Versand fehlgeschlagen; Bericht bleibt lokal."),
+        info("Nur skalare Messwerte werden über die eingerichtete private Verbindung übertragen. Einzelprobe ist kein Nachweis dauerhafter Spielleistung.")
     ]});
 }
