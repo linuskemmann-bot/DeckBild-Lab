@@ -1,0 +1,49 @@
+name: REVIEW ONLY native alpha license notice overlay
+on:
+  push:
+    branches: [experimental/native-alpha-hardware-probe-2026-12-06]
+    paths: ['.github/workflows/native-alpha-notices-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: updater
+          persist-credentials: false
+      - name: Fetch exact verified candidate and evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47691100559 | jq -e '.conclusion=="success" and .head_sha=="67eaaf76317244e17c502609cca1c0f8b5cb6682"'
+          fetch DeckBild-Lab 16004597559 evidence 8a4996fe342f9457cf196aa9366ed214483dd5ba9e25b9c98bdc5528c989d6c6
+          fetch DeckBild-Lab 15979557374 candidate 10b8cb1b651c9b44340c33515d75f325c5497609c99db3b331b97776f237bcc7
+          fetch DeckBild 15935943221 base a8085f51bec1ab2b159fb9137fab1ea1d72cb9b9629ff29ecaf938d5c741e5e9
+          (cd candidate && sha256sum -c SHA256SUMS)
+          (cd base && sha256sum -c SHA256SUMS)
+          echo 'd8111434c101ce057453aaa0b54784aa3b9569283cd5566edfbca274387f36e0  base/DeckBild-Lab-0.4.56.zip' | sha256sum -c
+      - name: Add notices only and recheck actual updater
+        run: |
+          set -euo pipefail
+          python3 build-native-alpha-notices-review.py candidate/DeckBild-Lab-0.4.57.zip evidence output/DeckBild-Lab-0.4.57.zip
+          python3 test-native-alpha-updater.py output/DeckBild-Lab-0.4.57.zip updater base/DeckBild-Lab-0.4.56.zip output/updater-preflight.json
+          cp -a evidence/licenses evidence/source evidence/README.txt output/
+          (cd output && sha256sum DeckBild-Lab-0.4.57.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-Lab-0.4.57-NOTICE-OVERLAY-REVIEW
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
