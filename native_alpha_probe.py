@@ -1,12 +1,15 @@
 """Review-only LAB supervisor; scalar receipts, no upload integration."""
+import asyncio
 import json
 import math
+import time
+import uuid
 from hardware_benchmark import HardwareBenchmark
 from native_alpha_probe_package import ARCHIVE_SHA,ARCHIVE_SIZE
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
           "graphics_session_missing","control_timeout","control_failed","control_invalid","probe_timeout",
-          "probe_failed","probe_invalid","worker_failed"}
+          "probe_failed","probe_invalid","worker_failed","supervisor_failed","cancelled","interrupted"}
 COMMON={"schema","status","runtime_approved","physical_game_approved","physical_hardware_attested","archive_sha256"}
 def canonical(r):
     if type(r) is not dict or r.get("schema")!="lab-native-alpha-probe-v1" or r.get("archive_sha256")!=ARCHIVE_SHA:
@@ -28,6 +31,44 @@ def canonical(r):
 class NativeAlphaProbe(HardwareBenchmark):
     CHILD="native_alpha_probe_child.py"
     TIMEOUT=750
+    def __init__(self,root,user,box=None):
+        super().__init__(root,user,None)
+        self.box=box;self.pending_receipt=None;self.receipt_key=None;self.run_id=None;self.started=None
+    def failure(self,code):
+        return canonical(dict(schema="lab-native-alpha-probe-v1",status="failed",failure_code=code,runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False,archive_sha256=ARCHIVE_SHA))
+    def start(self,confirmed,active):
+        if self.pending_receipt is not None:return "save_failed"
+        if self.box is not None:
+            try:
+                if len(self.box.pending())>=128:return "outbox_full"
+            except (OSError,ValueError):return "save_failed"
+        result=super().start(confirmed,active)
+        if result=="started":
+            self.run_id=uuid.uuid4().hex;self.started=int(time.time());self.receipt_key=None
+        return result
+    def persist(self):
+        if self.pending_receipt is None or self.box is None:return
+        self.receipt_key=self.box.enqueue(self.pending_receipt);self.pending_receipt=None
+    def recover(self):
+        if self.box is None:return
+        try:
+            r,_=self.box.latest()
+            if r is not None:
+                import hashlib
+                self.report=r["result"];self.receipt_key=hashlib.sha256(self.box.encode(r)).hexdigest()
+                self.state="complete" if self.report["status"]=="passed" else "failed"
+        except (OSError,ValueError,TypeError,KeyError):self.progress="Gespeicherter Bericht konnte nicht gelesen werden."
+    def delivery(self):
+        if self.pending_receipt is not None:return "save_failed"
+        if self.box is None:return "none"
+        try:return self.box.delivery(self.receipt_key)
+        except (OSError,ValueError,TypeError,KeyError):return "save_failed"
+    def finish_receipt(self):
+        if self.box is None or self.run_id is None or self.report is None:return
+        if self.pending_receipt is None and self.receipt_key is None:
+            self.pending_receipt=dict(schema="lab-native-alpha-receipt-v1",run_id=self.run_id,started_unix=self.started,finished_unix=max(self.started,int(time.time())),result=self.report)
+        try:self.persist()
+        except (OSError,ValueError,TypeError,KeyError):self.progress="Bericht noch nicht dauerhaft gespeichert."
     def ready(self):
         p=self.root/"hardware-review.zip"
         try:return p.is_file() and not p.is_symlink() and p.stat().st_size==ARCHIVE_SIZE
@@ -48,5 +89,17 @@ class NativeAlphaProbe(HardwareBenchmark):
         self.report=report
         self.progress="Messung beendet" if report["status"]=="passed" else report["failure_code"]
     async def run(self):
-        await super().run()
-        if self.report and self.report["status"]=="failed":self.state="failed"
+        try:
+            await super().run()
+            if self.report is None:self.report=self.failure("supervisor_failed")
+            if self.report["status"]=="failed":self.state="failed"
+        except asyncio.CancelledError:
+            self.report=self.failure("cancelled");self.state="cancelled"
+            raise
+        finally:self.finish_receipt()
+    async def stop(self):
+        # A task cancelled before its coroutine starts cannot execute finally.
+        await super().stop()
+        if self.run_id is not None and self.report is None:
+            self.report=self.failure("cancelled");self.state="cancelled";self.finish_receipt()
+        return self.status()
