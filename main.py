@@ -7,6 +7,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
 from worker_lifecycle import start_worker,stop_worker
 from hardware_benchmark import HardwareBenchmark,FSRBenchmark
+from native_alpha_probe import NativeAlphaProbe
 from benchmark_upload import BenchmarkOutbox,FSROutbox
 from adapter_package import package_status
 from launch_plan import plan_launch
@@ -27,6 +28,8 @@ class Plugin:
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
         self.synced=set();self.device=DeviceLogin()
+        self.alpha_probe=NativeAlphaProbe(Path(__file__).resolve().parent/'native-alpha-probe',getattr(decky,'DECKY_USER',None))
+        self.alpha_watch=None
         self.fixed=FixedMeasurement(self,decky.DECKY_PLUGIN_SETTINGS_DIR,decky.DECKY_PLUGIN_RUNTIME_DIR,getattr(decky,'DECKY_USER',None))
         self.pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'recording-enabled.json'
         self.capture_pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'image-analysis.json'
@@ -195,6 +198,7 @@ class Plugin:
         if not isinstance(enabled,bool):raise ValueError('boolean required')
         async with self.lock:
             if enabled and getattr(self,'fixed',None) and self.fixed.busy:return await self.status()
+            if enabled and getattr(self,'alpha_probe',None) and self.alpha_probe.status()['state']=='running':return await self.status()
             if enabled and (self.realism_benchmark.status()['state']=='running' or (hasattr(self,'fsr_benchmark') and self.fsr_benchmark.status()['state']=='running')):return await self.status()
             if persist:
                 self.pref.parent.mkdir(parents=True,exist_ok=True)
@@ -222,11 +226,44 @@ class Plugin:
         return await self.fixed.cancel()
     async def restore_measurement_profile(self,options:str,confirm:bool=False):
         return await self.fixed.restore(options,confirm is True)
+    async def start_native_alpha_probe(self,confirmed:bool):
+        # Match fixed.begin lock order: fixed.lock then plugin.lock.
+        if confirmed is not True:return 'confirmation_required'
+        async with self.fixed.lock:
+            async with self.lock:
+                if self.fixed.busy or self.fixed.phase=='save_failed' or self.enabled or self.store.active:return 'measurement_running'
+                if any(b.status()['state']=='running' for b in (self.realism_benchmark,self.fsr_benchmark,self.alpha_probe)):return 'already_running'
+                try:
+                    if not await self.fixed.idle():return 'close_games'
+                except Exception:return 'close_games'
+                result=self.alpha_probe.start(True,False)
+                if result=='started':self.alpha_watch=asyncio.create_task(self._watch_alpha_probe())
+                return result
+    async def _watch_alpha_probe(self):
+        try:
+            while self.alpha_probe.task and not self.alpha_probe.task.done():
+                done,_=await asyncio.wait((self.alpha_probe.task,),timeout=2)
+                if done:return
+                if not await self.fixed.idle():
+                    await self.alpha_probe.stop();return
+        except asyncio.CancelledError:raise
+        except Exception:await self.alpha_probe.stop()
+    async def stop_native_alpha_probe(self):
+        async with self.lock:
+            if self.alpha_watch and not self.alpha_watch.done():
+                self.alpha_watch.cancel()
+                try:await self.alpha_watch
+                except asyncio.CancelledError:pass
+            self.alpha_watch=None
+            return await self.alpha_probe.stop()
+    async def native_alpha_probe_status(self):
+        return dict(self.alpha_probe.status(),report=self.alpha_probe.report)
     async def start_realism_benchmark(self,confirmed:bool):
         # Serialize against measurement start; an active recording is never
         # an idle benchmark environment, even if no game is focused.
         async with self.lock:
             if getattr(self,'fixed',None) and self.fixed.busy:return 'measurement_running'
+            if getattr(self,'alpha_probe',None) and self.alpha_probe.status()['state']=='running':return 'already_running'
             if confirmed is not True or self.enabled or self.store.active:return 'close_games'
             # Require positive Gamescope idle evidence, not a missing/stale session.
             try:
@@ -238,6 +275,7 @@ class Plugin:
     async def start_fsr_benchmark(self,confirmed:bool):
         async with self.lock:
             if getattr(self,'fixed',None) and self.fixed.busy:return 'measurement_running'
+            if getattr(self,'alpha_probe',None) and self.alpha_probe.status()['state']=='running':return 'already_running'
             if confirmed is not True or self.enabled or self.store.active:return 'close_games'
             if self.realism_benchmark.status()['state']=='running':return 'already_running'
             try:
@@ -329,6 +367,7 @@ class Plugin:
     async def export_reports(self):
         self.store.checkpoint();return self.store.export()
     async def _unload(self):
+        if hasattr(self,'alpha_probe'):await self.stop_native_alpha_probe()
         if hasattr(self,'fixed'):await self.fixed.cancel()
         if hasattr(self,'fsr_benchmark'):await self.fsr_benchmark.stop()
         if hasattr(self,'realism_benchmark'):await self.realism_benchmark.stop()
