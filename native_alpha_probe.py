@@ -6,6 +6,7 @@ import time
 import uuid
 from hardware_benchmark import HardwareBenchmark
 from native_alpha_probe_package import ARCHIVE_SHA,ARCHIVE_SIZE
+from native_alpha_probe_diagnostic import canonical_diagnostic
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
           "graphics_session_missing","control_timeout","control_failed","control_invalid","probe_timeout",
@@ -16,7 +17,12 @@ def canonical(r):
         raise ValueError("identity")
     if any(r.get(k) is not False for k in ("runtime_approved","physical_game_approved","physical_hardware_attested")):raise ValueError("approval")
     if r.get("status")=="failed":
-        if set(r)!=COMMON|{"failure_code"} or r["failure_code"] not in FAILURES:raise ValueError("failure")
+        extra={"failure_code"}|({"diagnostic"} if "diagnostic" in r else set())
+        if set(r)!=COMMON|extra or r["failure_code"] not in FAILURES:raise ValueError("failure")
+        if "diagnostic" in r:
+            d=canonical_diagnostic(r["diagnostic"])
+            if not r["failure_code"].startswith(d["phase"]+"_"):raise ValueError("diagnostic phase")
+            return dict(r,diagnostic=d)
         return dict(r)
     extra={"adapter","pci_id_corroborated","proton","strategy","model_ms","within_2ms","changed_pixels","mean_rgb_delta","max_rgb_delta","last_reset_bit_exact"}
     if r.get("status")!="passed" or set(r)!=COMMON|extra:raise ValueError("schema")
