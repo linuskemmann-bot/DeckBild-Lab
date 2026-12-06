@@ -62,7 +62,7 @@ def build(base,hardware,out):
         changes={PREFIX+"main.py":patch_main(read("main.py").decode(),(HERE/"main.py").read_text()).encode(),
                  PREFIX+"fixed_measurement.py":patch_fixed(read("fixed_measurement.py").decode()).encode(),
                  PREFIX+"dist/index.js":patch_ui(read("dist/index.js").decode()).encode()}
-        add={PREFIX+n:(HERE/n).read_bytes() for n in ("native_alpha_probe.py","native_alpha_probe_child.py","native_alpha_probe_package.py","native_alpha_outbox.py")}
+        add={PREFIX+n:(HERE/n).read_bytes() for n in ("native_alpha_probe.py","native_alpha_probe_child.py","native_alpha_probe_package.py","native_alpha_outbox.py","native_alpha_probe_diagnostic.py")}
         add[PREFIX+"native-alpha-probe/hardware-review.zip"]=hardware.read_bytes()
         check(set(changes)<=set(original) and not set(add)&set(original),"unexpected paths")
         out.parent.mkdir(parents=True,exist_ok=True)
