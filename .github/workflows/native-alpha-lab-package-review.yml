@@ -39,6 +39,7 @@ jobs:
           node --input-type=module --check < 'candidate/fixture/DeckBild Lab/dist/index.js'
           python3 test_native_alpha_probe.py
           python3 test_native_alpha_lifecycle.py
+          python3 test_native_alpha_diagnostic.py
       - name: Verify packaged modules and exact nested hardware bundle
         run: |
           set -euo pipefail
@@ -58,8 +59,8 @@ jobs:
       - name: Test actual packaged RPC and report lifecycle
         run: |
           set -euo pipefail
-          cp test_native_alpha_lifecycle.py 'candidate/fixture/DeckBild Lab/'
-          (cd 'candidate/fixture/DeckBild Lab' && python3 test_native_alpha_lifecycle.py)
+          cp test_native_alpha_lifecycle.py test_native_alpha_diagnostic.py 'candidate/fixture/DeckBild Lab/'
+          (cd 'candidate/fixture/DeckBild Lab' && python3 test_native_alpha_lifecycle.py && python3 test_native_alpha_diagnostic.py)
       - name: Mark review artifact and record checksum
         run: |
           printf '%s\n' 'REVIEW ONLY: not an updater release or installable plugin. No runtime approval. Private scalar receipt path only; no test of real delivery.' > candidate/README.txt
