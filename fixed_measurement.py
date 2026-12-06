@@ -200,7 +200,7 @@ class FixedMeasurement:
             try:
                 if len(self.box.pending())>=128:return {"error":"outbox_full"}
             except (OSError,ValueError):return {"error":"save_failed"}
-            if any(b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark)):
+            if any(b is not None and b.status()["state"]=="running" for b in (self.plugin.realism_benchmark,self.plugin.fsr_benchmark,getattr(self.plugin,"alpha_probe",None))):
                 return {"error":"measurement_busy"}
             self.live_start=not await self.idle();self.stop_requested=False;self.standalone=False;self.render_profiler=None
             await self.plugin.set_recording(False,persist=False)
