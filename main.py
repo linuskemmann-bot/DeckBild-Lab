@@ -8,6 +8,7 @@ from telemetry import Store
 from worker_lifecycle import start_worker,stop_worker
 from hardware_benchmark import HardwareBenchmark,FSRBenchmark
 from native_alpha_probe import NativeAlphaProbe
+from native_alpha_outbox import NativeAlphaOutbox
 from benchmark_upload import BenchmarkOutbox,FSROutbox
 from adapter_package import package_status
 from launch_plan import plan_launch
@@ -28,7 +29,10 @@ class Plugin:
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False;self.sync_pending=None;self.sync_last_ok=None;self.sync_verified=False
         self.sync_total=None;self.sync_other=None;self.sync_last_attempt=None
         self.synced=set();self.device=DeviceLogin()
-        self.alpha_probe=NativeAlphaProbe(Path(__file__).resolve().parent/'native-alpha-probe',getattr(decky,'DECKY_USER',None))
+        self.alpha_outbox=NativeAlphaOutbox(decky.DECKY_PLUGIN_SETTINGS_DIR)
+        self.alpha_probe=NativeAlphaProbe(Path(__file__).resolve().parent/'native-alpha-probe',getattr(decky,'DECKY_USER',None),self.alpha_outbox)
+        self.alpha_probe.recover()
+        self.alpha_sync_error=None
         self.alpha_watch=None
         self.fixed=FixedMeasurement(self,decky.DECKY_PLUGIN_SETTINGS_DIR,decky.DECKY_PLUGIN_RUNTIME_DIR,getattr(decky,'DECKY_USER',None))
         self.pref=Path(decky.DECKY_PLUGIN_SETTINGS_DIR)/'recording-enabled.json'
@@ -52,6 +56,11 @@ class Plugin:
                     async with fixed.lock:
                         if fixed.phase=='save_failed' and not fixed.busy:await fixed.finish('interrupted')
                 except (OSError,ValueError,TypeError,KeyError):fixed.error='save_failed'
+            # Native probe local recovery is independent of the private connection.
+            alpha=getattr(self,'alpha_probe',None)
+            if alpha and alpha.pending_receipt is not None:
+                try:alpha.persist()
+                except (OSError,ValueError,TypeError,KeyError):pass
             if not self.sync.config():return
             try:
                 cfg=self.sync.config()
@@ -66,6 +75,12 @@ class Plugin:
                             sent=await asyncio.to_thread(fixed.box.send_one)
                             if sent=='uploaded' and fixed.error=='sync_failed':fixed.error=None
                     except Exception:fixed.error='sync_failed'
+                # New probe uses the same private repository guard and receipt semantics.
+                if alpha:
+                    try:
+                        if self.alpha_outbox.pending():await asyncio.to_thread(self.alpha_outbox.send_one)
+                        self.alpha_sync_error=None
+                    except Exception:self.alpha_sync_error='sync_failed'
                 # Preserve earlier pending synthetic reports.
                 box=getattr(self,'benchmark_outbox',None)
                 if box and box.pending():
@@ -257,7 +272,7 @@ class Plugin:
             self.alpha_watch=None
             return await self.alpha_probe.stop()
     async def native_alpha_probe_status(self):
-        return dict(self.alpha_probe.status(),report=self.alpha_probe.report)
+        return dict(self.alpha_probe.status(),report=self.alpha_probe.report,delivery=self.alpha_probe.delivery(),sync_error=self.alpha_sync_error)
     async def start_realism_benchmark(self,confirmed:bool):
         # Serialize against measurement start; an active recording is never
         # an idle benchmark environment, even if no game is focused.
