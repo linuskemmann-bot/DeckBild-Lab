@@ -1,0 +1,98 @@
+"""Non-root native alpha probe; private prefixes, no game injection or network."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import pwd
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from native_alpha_probe_package import stage,ARCHIVE_SHA
+from hardware_benchmark_child import active_steam_app,enough_memory
+from fsr_launch_matrix import candidates,command,context,win
+from fsr_graphics_env import graphics_env
+
+def idle():
+    return not active_steam_app() and enough_memory()
+def fail(code):
+    print("alpha_probe_json="+json.dumps({"schema":"lab-native-alpha-probe-v1","status":"failed","failure_code":code,
+          "runtime_approved":False,"physical_game_approved":False,"physical_hardware_attested":False,
+          "archive_sha256":ARCHIVE_SHA}),flush=True)
+def amd_devices():
+    ids=set()
+    for path in Path("/sys/bus/pci/devices").glob("*"):
+        try:
+            if (path/"vendor").read_text().strip()=="0x1002" and (path/"class").read_text().strip().startswith("0x03"):
+                ids.add(int((path/"device").read_text().strip(),16))
+        except (OSError,ValueError):continue
+    return ids
+def run_mode(root,package,mode,steam,exe,strategy,env):
+    target=root/mode;shutil.copytree(package/"fixture",target)
+    e=context(target,steam,exe,strategy,env)
+    e.update(STEAM_COMPAT_INSTALL_PATH=str(target),WINEDLLOVERRIDES="dxgi,d3d12,d3d12core=n",
+             DECKBILD_REALISM_SUBMIT_OBSERVE="0",DECKBILD_REALISM_LIVE_READBACK="0")
+    args=[win(target/"amd_fidelityfx_loader_dx12.dll"),win(target/"out"),"853","533","1280","800",mode]
+    cmd=command(steam,exe,strategy,target/"alpha-native-owner.exe",args)
+    if cmd is None:return -125
+    cmd=list(cmd);cmd[cmd.index("runinprefix")]="run"
+    with (target/"stdout.log").open("wb") as out:
+        try:return subprocess.run(cmd,cwd=target,env=e,stdout=out,stderr=subprocess.STDOUT,timeout=240).returncode
+        except subprocess.TimeoutExpired:return -124
+        except OSError:return -125
+def main():
+    if os.geteuid()==0 or len(sys.argv)!=2:return fail("nonroot_required")
+    if not idle():return fail("idle_or_memory")
+    user=pwd.getpwuid(os.geteuid());home=Path(user.pw_dir).resolve()
+    devices=amd_devices()
+    if not devices:return fail("amd_pci_missing")
+    with tempfile.TemporaryDirectory(prefix=".deckbild-native-alpha-",dir=home) as tmp:
+        root=Path(tmp);package=root/"package"
+        try:
+            stage(Path(sys.argv[1])/"hardware-review.zip",package)
+            spec=importlib.util.spec_from_file_location("native_alpha_verify",package/"verify-alpha-native-hardware-probe.py")
+            verify=importlib.util.module_from_spec(spec);spec.loader.exec_module(verify)
+        except Exception:return fail("payload_invalid")
+        print("alpha_probe_progress=preflight",flush=True)
+        env={"HOME":str(home),"USER":user.pw_name,"LOGNAME":user.pw_name,"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"}
+        runtime=Path("/run/user")/str(user.pw_uid)
+        if runtime.is_dir() and runtime.stat().st_uid==user.pw_uid:env["XDG_RUNTIME_DIR"]=str(runtime)
+        # One selected Proton, native graphics environment, independent control first.
+        # No retries of an active model frame. Retry a control only on a later
+        # explicitly started session; never race a possibly surviving Wine process.
+        route=next(iter(candidates(home)),None)
+        if route is None:return fail("proton_missing")
+        kind,steam,exe=route
+        local,g=graphics_env(env,steam,home,user.pw_uid)
+        strategy="runtime" if command(steam,exe,"runtime",package/"fixture/alpha-native-owner.exe",[]) is not None else "direct"
+        if not (g.get("display") or g.get("wayland")):return fail("graphics_session_missing")
+        if not idle():return fail("idle_or_memory")
+        rc=run_mode(root,package,"bypass",steam,exe,strategy,local)
+        if rc!=0:return fail("control_timeout" if rc==-124 else "control_failed")
+        try:
+            adapter,_=verify.receipts(root/"bypass/stdout.log","bypass")
+            if adapter["device"] not in devices:raise ValueError("adapter not corroborated by PCI")
+            for i in range(3):verify.read_frame(root/"bypass"/f"out-{i}.f32")
+        except Exception:return fail("control_invalid")
+        if not idle():return fail("idle_or_memory")
+        print("alpha_probe_progress=probe",flush=True)
+        rc=run_mode(root,package,"probe",steam,exe,strategy,local)
+        if rc!=0:return fail("probe_timeout" if rc==-124 else "probe_failed")
+        if not idle():return fail("idle_or_memory")
+        try:
+            r=verify.verify(root)
+            if r["adapters"]["probe"]!=adapter:raise ValueError("adapter changed")
+            report={"schema":"lab-native-alpha-probe-v1","status":"passed","runtime_approved":False,
+                    "physical_game_approved":False,"physical_hardware_attested":False,"archive_sha256":ARCHIVE_SHA,
+                    "adapter":adapter,"pci_id_corroborated":True,"proton":kind,"strategy":strategy,
+                    "model_ms":r["model_ms"],"within_2ms":r["within_2ms"],"changed_pixels":r["changed_pixels"],
+                    "mean_rgb_delta":r["mean_rgb_delta"],"max_rgb_delta":r["max_rgb_delta"],"last_reset_bit_exact":r["last_reset_bit_exact"]}
+        except Exception:return fail("probe_invalid")
+    # Only small fixed scalar fields, no paths/raw logs/frames. No upload here.
+    print("alpha_probe_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
+if __name__=="__main__":
+    try:main()
+    except Exception:fail("worker_failed")
