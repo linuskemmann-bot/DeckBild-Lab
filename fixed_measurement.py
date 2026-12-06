@@ -520,9 +520,9 @@ class FixedMeasurement:
         # One-button workflow. Separate durable receipt, unchanged fixed schema.
         alpha=getattr(self.plugin,"alpha_probe",None)
         if alpha is None or not alpha.ready() or not await self.idle():return
+        if alpha.start(True,False)!="started":return
         self.benchmark=alpha
         try:
-            if alpha.start(True,False)!="started":return
             while not alpha.task.done():
                 done,_=await asyncio.wait((alpha.task,),timeout=2)
                 if not done and not await self.idle():
