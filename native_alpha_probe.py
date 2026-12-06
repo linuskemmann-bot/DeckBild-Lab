@@ -7,6 +7,7 @@ import uuid
 from hardware_benchmark import HardwareBenchmark
 from native_alpha_probe_package import ARCHIVE_SHA,ARCHIVE_SIZE
 from native_alpha_probe_diagnostic import canonical_diagnostic
+from native_alpha_contents_fetch import canonical_download
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
           "graphics_session_missing","payload_download_failed","control_timeout","control_failed","control_invalid","probe_timeout",
@@ -17,8 +18,11 @@ def canonical(r):
         raise ValueError("identity")
     if any(r.get(k) is not False for k in ("runtime_approved","physical_game_approved","physical_hardware_attested")):raise ValueError("approval")
     if r.get("status")=="failed":
-        extra={"failure_code"}|({"diagnostic"} if "diagnostic" in r else set())
+        extra={"failure_code"}|({"diagnostic"} if "diagnostic" in r else set())|({"download_diagnostic"} if "download_diagnostic" in r else set())
         if set(r)!=COMMON|extra or r["failure_code"] not in FAILURES:raise ValueError("failure")
+        if "download_diagnostic" in r:
+            if r["failure_code"]!="payload_download_failed" or "diagnostic" in r:raise ValueError("download diagnostic phase")
+            return dict(r,download_diagnostic=canonical_download(r["download_diagnostic"]))
         if "diagnostic" in r:
             d=canonical_diagnostic(r["diagnostic"])
             if not r["failure_code"].startswith(d["phase"]+"_"):raise ValueError("diagnostic phase")
