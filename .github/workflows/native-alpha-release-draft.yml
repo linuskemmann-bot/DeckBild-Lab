@@ -1,0 +1,52 @@
+name: Prepare unpublished LAB 0.4.57 diagnostic release draft
+on:
+  push:
+    branches: [experimental/native-alpha-hardware-probe-2026-12-06]
+    paths: ['.github/workflows/native-alpha-release-draft.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: native-alpha-0.4.57-draft
+  cancel-in-progress: false
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild-Lab
+      CANDIDATE_SHA: 134d1c7b0461e8cff8467136bd00fd2b50895a7c
+      ZIP_SHA: 50ad268aad7ffd404f0a2cd97583d0981d2005503a91126f6718c250f1cdceba
+    steps:
+      - name: Fetch exact notice-reviewed diagnostic package
+        run: |
+          set -euo pipefail
+          gh api repos/$GH_REPO/actions/runs/47691285384 | jq -e '.conclusion=="success" and .head_sha=="8b2a40fb033cec22b53abcaf1e45694799d1f8fe"'
+          gh api repos/$GH_REPO/actions/artifacts/16005272578 | jq -e '.expired==false and .digest=="sha256:f224308d33799345b1b41a593602c658f4c94890b9c8552d4aa22d8701cf8a7f" and .workflow_run.id==47691285384'
+          gh api repos/$GH_REPO/actions/artifacts/16005272578/zip > reviewed.zip
+          echo 'f224308d33799345b1b41a593602c658f4c94890b9c8552d4aa22d8701cf8a7f  reviewed.zip' | sha256sum -c
+          unzip -q reviewed.zip -d reviewed
+          (cd reviewed && sha256sum -c SHA256SUMS)
+          echo "$ZIP_SHA  reviewed/DeckBild-Lab-0.4.57.zip" | sha256sum -c
+          jq -e --arg sha "$ZIP_SHA" '.status=="passed" and .package_sha256==$sha and .runtime_approved==false and .published==false' reviewed/updater-preflight.json
+          mkdir release
+          cp reviewed/DeckBild-Lab-0.4.57.zip reviewed/SHA256SUMS release/
+          tar -czf release/native-alpha-source-and-license-REVIEW.tar.gz -C reviewed licenses source README.txt updater-preflight.json
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.56"'
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e 'all(.[]; .tag_name!="v0.4.57")'
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.4.57" >/dev/null 2>&1; then echo 'Refusing to reuse tag'; exit 1; fi
+      - name: Create DRAFT ONLY; do not make available to updater
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          **NICHT VERÖFFENTLICHT – Diagnoseentwurf.**
+          LAB 0.4.57 bereitet die V11-Einzelprobe bei geschlossenem Spiel vor. Kein aktives Modell im Spiel, keine Alpha-Freigabe. 43/43 Pakettests und tatsächlicher Direct-Updater-Validator bestanden; statische Fähigkeitenanalyse unvollständig. Keine physische Ausführung auf Steam Deck. Bestehende LAB-Berichte und Profile unverändert; zusätzliche isolierte private Messberichte.
+          Vor Veröffentlichung: Lizenz-/Corresponding-Source-Freigabe für die modifizierte OptiScaler-DLL und projektspezifische Teile prüfen. Das beigefügte Source-Evidence-Archiv ist ein Review-Nachweis, keine vollständige Lizenzfreigabe. Kein neuer Lizenzgrant für DeckBild oder Modellgewichte. Keine Veröffentlichung dieses Entwurfs durch Automatisierung.
+          Paket: unveränderte geprüfte Bytes aus 47691285384. Basis LAB 0.4.56; Kandidat 47631065985. Native DLL Build 85a1c4c; V11 Caller 45e74da.
+          EOF
+          gh release create v0.4.57 release/* --target "$CANDIDATE_SHA" --draft --latest=false --title 'DeckBild-Lab 0.4.57 – V11 Hardwarediagnose (ENTWURF)' --notes-file notes.md
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e --arg digest "sha256:$ZIP_SHA" '.[] | select(.tag_name=="v0.4.57") | select(.draft==true and .target_commitish=="134d1c7b0461e8cff8467136bd00fd2b50895a7c" and any(.assets[]; .name=="DeckBild-Lab-0.4.57.zip" and .digest==$digest)) | {id,html_url,tag_name,draft,assets:[.assets[]|{name,digest,size}]}'
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.56"'
+          echo 'DRAFT_VERIFIED_NO_PUBLICATION'
