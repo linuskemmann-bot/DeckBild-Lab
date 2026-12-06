@@ -9,7 +9,7 @@ from native_alpha_probe_package import ARCHIVE_SHA,ARCHIVE_SIZE
 from native_alpha_probe_diagnostic import canonical_diagnostic
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
-          "graphics_session_missing","control_timeout","control_failed","control_invalid","probe_timeout",
+          "graphics_session_missing","payload_download_failed","control_timeout","control_failed","control_invalid","probe_timeout",
           "probe_failed","probe_invalid","worker_failed","supervisor_failed","cancelled","interrupted"}
 COMMON={"schema","status","runtime_approved","physical_game_approved","physical_hardware_attested","archive_sha256"}
 def canonical(r):
