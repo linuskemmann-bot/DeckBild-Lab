@@ -17,7 +17,7 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
     const running=probe?.state==="running";
     const labels={idle:"Bereit",running:"Läuft",complete:"Messung beendet",failed:"Fehlgeschlagen",cancelled:"Abgebrochen"};
     const messages={close_games:"Spiel vollständig beenden.",measurement_running:"Andere Messung zuerst beenden.",already_running:"Messung läuft bereits.",package_missing:"Qualifiziertes Testpaket fehlt.",confirmation_required:"Bestätigung erforderlich.",save_failed:"Vorherigen Bericht zuerst dauerhaft speichern.",outbox_full:"Berichtswarteschlange voll."};
-    const failures={nonroot_required:"Steam-Benutzer nicht verfügbar",idle_or_memory:"Spiel aktiv oder zu wenig freier Speicher",amd_pci_missing:"AMD-Grafikhardware nicht erkannt",payload_invalid:"Testpaket ungültig",proton_missing:"Unterstütztes Proton fehlt",graphics_session_missing:"Grafiksitzung nicht erkannt",control_timeout:"FSR-Kontrolltest: Zeitlimit",control_failed:"FSR-Kontrolltest fehlgeschlagen",control_invalid:"FSR-Kontrollnachweis ungültig",probe_timeout:"Modelltest: Zeitlimit",probe_failed:"Modelltest fehlgeschlagen",probe_invalid:"Modellnachweis ungültig",worker_failed:"Testdienst fehlgeschlagen",supervisor_failed:"Messdienst ohne gültigen Abschlussbericht",cancelled:"Messung abgebrochen",interrupted:"Messung durch Neustart unterbrochen"};
+    const failures={nonroot_required:"Steam-Benutzer nicht verfügbar",idle_or_memory:"Spiel aktiv oder zu wenig freier Speicher",amd_pci_missing:"AMD-Grafikhardware nicht erkannt",payload_invalid:"Testpaket ungültig",proton_missing:"Unterstütztes Proton fehlt",graphics_session_missing:"Grafiksitzung nicht erkannt",control_timeout:"FSR-Kontrolltest: Zeitlimit",control_failed:"FSR-Kontrolltest fehlgeschlagen",control_invalid:"FSR-Kontrollnachweis ungültig",probe_timeout:"Modelltest: Zeitlimit",probe_failed:"Modelltest fehlgeschlagen",probe_invalid:"Modellnachweis ungültig",payload_download_failed:"Privates Testpaket konnte nicht sicher geladen werden",worker_failed:"Testdienst fehlgeschlagen",supervisor_failed:"Messdienst ohne gültigen Abschlussbericht",cancelled:"Messung abgebrochen",interrupted:"Messung durch Neustart unterbrochen"};
     const act=async()=>{
         if(locked.current)return;locked.current=true;setBusy(true);setError("");
         try {
@@ -35,11 +35,11 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
     const info=(message)=>row(SP_JSX.jsx("div",{style:note,children:message}));
     const report=probe?.report;
     return SP_JSX.jsxs(DFL.PanelSection,{title:"V11 · Hardware-Einzelprobe (Review)",children:[
-        info("Spiel schließen. Ein isolierter Testframe, keine Änderungen an Spielen oder Grafikprofilen. Noch keine Spielfreigabe."),
+        info("Spiel schließen. Das Testpaket wird bei Start einmalig privat geladen (ca. 120 MB). Keine Spieländerungen."),
         row(SP_JSX.jsx(DFL.ButtonItem,{layout:"below",disabled:busy||(!running&&(mainBusy||fixedActive||!probe?.ready)),onClick:()=>void act(),children:running?"Einzelprobe stoppen":"V11-Hardwareprobe starten"})),
         metric("Status",probe?(labels[probe.state]??"Unbekannt"):"Backend nicht verfügbar"),
         probe?.progress&&running&&info(probe.progress),
-        !probe?.ready&&probe&&info("Qualifiziertes Testpaket nicht verfügbar."),
+        !probe?.ready&&probe&&info("Private LAB-Verbindung fehlt."),
         report?.status==="passed"&&metric("Modelllaufzeit",report.model_ms.toFixed(3)+" ms"),
         report?.status==="passed"&&metric("Ziel ≤ 2 ms",report.within_2ms?"Erreicht":"Überschritten"),
         report?.status==="passed"&&metric("FSR-Reset identisch",report.last_reset_bit_exact?"Ja":"Nein"),
