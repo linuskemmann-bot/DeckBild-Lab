@@ -1,0 +1,51 @@
+name: REVIEW ONLY native alpha probe LAB backend
+on:
+  push:
+    branches: [experimental/native-alpha-hardware-probe-2026-12-06]
+    paths: ['.github/workflows/native-alpha-hardware-lab-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-alpha-lab-review
+  cancel-in-progress: true
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate backend syntax and package/receipt negative cases
+        run: |
+          set -euo pipefail
+          python3 -m py_compile main.py fixed_measurement.py native_alpha_probe.py native_alpha_probe_child.py native_alpha_probe_package.py
+          python3 test_native_alpha_probe.py
+      - name: Fetch and stage the exact qualified hardware review package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47628728187 | jq -e '.conclusion=="success" and .head_sha=="d04226a781167b2d45f848761743d119a0b2a830"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15979056424 | jq -e '.expired==false and .digest=="sha256:a374776f5b432527f3d05b7c727decf5c7e099c370ea94da3a45eeb7edebc4e9" and .workflow_run.id==47628728187'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15979056424/zip > hardware-review.zip
+          python3 - <<'PY'
+          from native_alpha_probe_package import stage
+          from pathlib import Path
+          import json
+          m=stage(Path("hardware-review.zip"),Path("staged-review"))
+          print("NATIVE_ALPHA_LAB_STAGE_PASS",len(m["files"]),"files",json.dumps({k:m[k] for k in ("schema","caller_revision","dll_revision","runtime_approved","physical_game_approved")}))
+          PY
+      - name: Preserve review backend source and pinned artifact identity only
+        run: |
+          mkdir -p review
+          cp native_alpha_probe{,_child,_package}.py test_native_alpha_probe.py main.py fixed_measurement.py review/
+          printf '%s\n' 'REVIEW ONLY: no installable LAB update. No device or gameplay approval.' 'Source package: run47628728187 artifact15979056424.' > review/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-alpha-LAB-BACKEND-REVIEW-NOT-INSTALLABLE
+          path: review/
+          if-no-files-found: error
+          retention-days: 30
