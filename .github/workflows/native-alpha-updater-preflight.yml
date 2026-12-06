@@ -1,0 +1,96 @@
+name: REVIEW ONLY exact native alpha updater admission and source evidence
+on:
+  push:
+    branches: [experimental/native-alpha-hardware-probe-2026-12-06]
+    paths: ['.github/workflows/native-alpha-updater-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: updater
+          persist-credentials: false
+      - name: Fetch qualified candidate and exact previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47631065985 | jq -e '.conclusion=="success" and .head_sha=="134d1c7b0461e8cff8467136bd00fd2b50895a7c"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15979557374 | jq -e '.expired==false and .digest=="sha256:10b8cb1b651c9b44340c33515d75f325c5497609c99db3b331b97776f237bcc7" and .workflow_run.id==47631065985'
+          fetch DeckBild-Lab 15979557374 candidate 10b8cb1b651c9b44340c33515d75f325c5497609c99db3b331b97776f237bcc7
+          fetch DeckBild 15935943221 base a8085f51bec1ab2b159fb9137fab1ea1d72cb9b9629ff29ecaf938d5c741e5e9
+          (cd candidate && sha256sum -c SHA256SUMS)
+          (cd base && sha256sum -c SHA256SUMS)
+          echo 'd8111434c101ce057453aaa0b54784aa3b9569283cd5566edfbca274387f36e0  base/DeckBild-Lab-0.4.56.zip' | sha256sum -c
+          mkdir evidence
+          gh api repos/linuskemmann-bot/DeckBild-Lab/releases/latest | jq -e '.tag_name=="v0.4.56" and .draft==false and .prerelease==false'
+          gh api repos/linuskemmann-bot/DeckBild/releases/latest | jq -e '.tag_name=="v0.3.95" and .draft==false and .prerelease==false'
+      - name: Run real Direct Updater archive and security validator
+        run: |
+          set -euo pipefail
+          python3 test-native-alpha-updater.py candidate/DeckBild-Lab-0.4.57.zip updater base/DeckBild-Lab-0.4.56.zip evidence/updater-preflight.json
+      - name: Record immutable upstream source and license references
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/licenses evidence/source
+          fetch_raw() { curl -fsSL --retry 4 "https://raw.githubusercontent.com/$1/$2/$3" -o "$4"; test -s "$4"; }
+          fetch_raw optiscaler/OptiScaler 90d9568d576d93ebb2d6c1c207596d21e9900651 LICENSE evidence/licenses/OptiScaler-GPL-3.0.txt
+          fetch_raw GPUOpen-LibrariesAndSDKs/FidelityFX-SDK 7539ae8b6568ad29ed78a753404351daf3b5cca7 Kits/FidelityFX/docs/license.md evidence/licenses/AMD-FidelityFX-license.md
+          fetch_raw doitsujin/dxvk v2.7.1 LICENSE evidence/licenses/DXVK-LICENSE.txt
+          fetch_raw HansKristian-Work/vkd3d-proton v3.0.1 LICENSE evidence/licenses/VKD3D-LGPL-2.1.txt
+          fetch_raw HansKristian-Work/vkd3d-proton v3.0.1 COPYING evidence/licenses/VKD3D-COPYING.txt
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47627009542/jobs | jq -e 'any(.jobs[]; .id==146010653365 and .conclusion=="success")'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15977633337 | jq -e '.expired==false and .digest=="sha256:8032e281bd18b5d5f0f4e691ca87497cb7af68d8bd727dfe93d6dc36fe07e2b1" and .workflow_run.id==47627009542'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15977633337/zip > source-review.zip
+          echo '8032e281bd18b5d5f0f4e691ca87497cb7af68d8bd727dfe93d6dc36fe07e2b1  source-review.zip' | sha256sum -c
+          unzip -q source-review.zip -d native
+          (cd native; echo "$(tr -d '\r\n' < OptiScaler.sha256)  OptiScaler.dll" | sha256sum -c)
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile,io
+          p=pathlib.Path("native")
+          meta=json.loads((p/"evidence.json").read_text(encoding="utf-8-sig"))
+          assert meta["host_commit"]=="85a1c4caccbbbcdba2f6d7ab346f24ffbdeaa743" and not meta["actual_game_route"] and not meta["runtime_approved"]
+          with zipfile.ZipFile("candidate/DeckBild-Lab-0.4.57.zip") as outer:
+              with zipfile.ZipFile(io.BytesIO(outer.read("DeckBild Lab/native-alpha-probe/hardware-review.zip"))) as inner:
+                  assert hashlib.sha256(inner.read("fixture/dxgi.dll")).hexdigest()==(p/"OptiScaler.sha256").read_text().strip()
+          # Already published CI source evidence only, no training data or private records.
+          import shutil
+          for f in p.iterdir():
+              if f.is_file() and (f.suffix in (".h",".inc",".patch",".json") or f.name=="OptiScaler.sha256"):
+                  shutil.copyfile(f,pathlib.Path("evidence/source")/f.name)
+          assert pathlib.Path("evidence/source/upstream.patch").is_file()
+          assert pathlib.Path("evidence/source/deckbild-qualified-weights.h").is_file()
+          print("SOURCE_EVIDENCE_MATCHES_CANDIDATE")
+          PY
+          cat > evidence/README.txt <<'EOF'
+          REVIEW ONLY. No distribution or runtime approval.
+          Exact updater validation of LAB 0.4.57, not a physical test.
+          Original OptiScaler is GPL-3.0, VKD3D-Proton is LGPL-2.1-or-later, DXVK is zlib, AMD signed binaries have their own redistribution terms.
+          The copied notices and already available source evidence are inputs for a distribution review, not a new license grant or a complete corresponding-source certification.
+          Source: https://github.com/optiscaler/OptiScaler/tree/90d9568d576d93ebb2d6c1c207596d21e9900651
+          Build and instrumentation: https://github.com/linuskemmann-bot/DeckBild/tree/85a1c4caccbbbcdba2f6d7ab346f24ffbdeaa743
+          Caller: https://github.com/linuskemmann-bot/DeckBild/tree/45e74daae5b7a180d4e37f103e6a0e511e7b2c24
+          SDK: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/7539ae8b6568ad29ed78a753404351daf3b5cca7
+          DXVK: https://github.com/doitsujin/dxvk/tree/v2.7.1
+          VKD3D-Proton: https://github.com/HansKristian-Work/vkd3d-proton/tree/v3.0.1
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-alpha-updater-and-distribution-review
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
