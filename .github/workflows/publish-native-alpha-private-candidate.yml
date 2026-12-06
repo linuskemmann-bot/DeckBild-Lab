@@ -1,0 +1,60 @@
+name: Publish LAB 0.4.58 code-only hardware diagnostic
+on:
+  push:
+    branches: [experimental/native-alpha-hardware-probe-2026-12-06]
+    paths: ['.github/workflows/publish-native-alpha-private-candidate.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lab-release-0.4.58
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild-Lab
+      CANDIDATE_SHA: 32caac429a57a68fa14b3743ac03425d1e3984a1
+      ZIP_SHA: 2c1426255f08f71081ba00b0d4087fb657a5582ee7a14ddcd8cd84414bc678fb
+    steps:
+      - name: Fetch exact successful code-only candidate
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/47705932747" | jq -e '.conclusion=="success" and .head_sha=="32caac429a57a68fa14b3743ac03425d1e3984a1"'
+          gh api "repos/$GH_REPO/actions/artifacts/16010798790" | jq -e '.expired==false and .digest=="sha256:d68315a5c3df143186adc459ac6befc6b9d18940e8eb78da7cf512059bb1f58f" and .workflow_run.id==47705932747'
+          gh api "repos/$GH_REPO/actions/artifacts/16010798790/zip" > candidate.zip
+          echo 'd68315a5c3df143186adc459ac6befc6b9d18940e8eb78da7cf512059bb1f58f  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d release
+          (cd release && sha256sum -c SHA256SUMS)
+          echo "$ZIP_SHA  release/DeckBild-Lab-0.4.58.zip" | sha256sum -c
+          jq -e --arg sha "$ZIP_SHA" '.status=="passed" and .package_sha256==$sha and .runtime_approved==false and .published==false' release/updater-preflight.json
+          python3 - <<'PY'
+          import zipfile,json,pathlib
+          p=pathlib.Path("release/DeckBild-Lab-0.4.58.zip")
+          assert p.stat().st_size==1848711
+          with zipfile.ZipFile(p) as z:
+              assert not any(n.endswith("hardware-review.zip") for n in z.namelist())
+              assert json.loads(z.read("DeckBild Lab/plugin.json"))["version"]=="0.4.58"
+              assert "DeckBild Lab/native_alpha_private_fetch.py" in z.namelist()
+          print("PUBLIC_PACKAGE_NO_NATIVE_PAYLOAD")
+          PY
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.56"'
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e 'all(.[]; .tag_name!="v0.4.58") and any(.[]; .tag_name=="v0.4.57" and .draft==true)'
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.4.58" >/dev/null 2>&1; then echo 'Refusing to reuse tag'; exit 1; fi
+      - name: Publish only verified LAB code and verify latest
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          ## LAB 0.4.58 – V11 Hardwarediagnose
+          Reines Diagnoseupdate, keine aktive Spielintegration und keine Freigabe des neuronalen Modells für Spiele. DeckBild 0.3.95 bleibt unverändert.
+          - Neue V11-Hardware-Einzelprobe bei vollständig geschlossenem Spiel.
+          - Das öffentliche LAB-ZIP enthält kein natives V11-Testarchiv. Dieses wird ausschließlich auf expliziten Start über die bereits konfigurierte private LAB-Verbindung abgerufen, auf die exakte SHA256-Prüfsumme geprüft und als nicht privilegierter Testprozess verwendet. Keine neuen Zugangsdaten oder Rechte.
+          - 53/53 Pakettests, Original-Direct-Updater-Validator und echter authentifizierter Abruf des privaten Testarchivs in CI bestanden. Physische Geräteausführung und Übertragung auf dem Steam Deck noch nicht bestätigt.
+          - Ohne vorhandene private LAB-Verbindung bleibt die Probe gesperrt. Vorherige LAB-Messfunktionen bleiben erhalten.
+          - Die neue Shader-Fusion ist nicht Teil dieses Updates.
+          EOF
+          gh release create v0.4.58 release/DeckBild-Lab-0.4.58.zip release/SHA256SUMS --target "$CANDIDATE_SHA" --latest --title 'DeckBild-Lab 0.4.58 – V11 Hardwarediagnose' --notes-file notes.md
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$ZIP_SHA" 'select(.tag_name=="v0.4.58" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.58.zip" and .digest==$digest)) | {id,html_url,tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size}]}'
+          echo 'LAB_0_4_58_LATEST_VERIFIED'
