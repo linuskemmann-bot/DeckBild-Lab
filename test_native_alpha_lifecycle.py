@@ -118,4 +118,66 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.probe.start(False,False),"close_games")
         self.assertIsNone(self.box.active())
 
+class Controller(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        # Load the actual RPC implementation from whichever package/source
+        # directory the qualification runner selected. Only Decky is stubbed.
+        import importlib.util
+        from native_alpha_probe import __file__ as source
+        self.decky=types.ModuleType("decky")
+        self.decky.logger=types.SimpleNamespace(warning=lambda *a,**k:None,info=lambda *a,**k:None,error=lambda *a,**k:None)
+        self.modpatch=patch.dict(sys.modules,{"decky":self.decky});self.modpatch.start();self.addCleanup(self.modpatch.stop)
+        spec=importlib.util.spec_from_file_location("probe_controller_review",Path(source).with_name("main.py"))
+        mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+        self.plugin=mod.Plugin()
+        p=self.plugin
+        p.lock=asyncio.Lock();p.fixed=types.SimpleNamespace(lock=asyncio.Lock(),busy=False,phase="idle",release_pending=None,idle=AsyncMock(return_value=True))
+        p.enabled=False;p.store=types.SimpleNamespace(active=None)
+        p.realism_benchmark=types.SimpleNamespace(status=lambda:{"state":"idle"})
+        p.fsr_benchmark=types.SimpleNamespace(status=lambda:{"state":"idle"})
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        p.alpha_probe=NativeAlphaProbe(Path(self.temp.name),"test",None);p.alpha_probe.ready=lambda:True
+        p.alpha_watch=None;p.alpha_sync_error=None
+        self.addAsyncCleanup(p.stop_native_alpha_probe)
+    async def test_confirmation_and_fixed_cleanup_gate(self):
+        p=self.plugin
+        self.assertEqual(await p.start_native_alpha_probe(False),"confirmation_required")
+        p.fixed.release_pending="pending"
+        self.assertEqual(await p.start_native_alpha_probe(True),"measurement_running")
+        p.fixed.release_pending=None;p.fixed.busy=True
+        self.assertEqual(await p.start_native_alpha_probe(True),"measurement_running")
+        p.fixed.busy=False;p.fixed.idle.return_value=False
+        self.assertEqual(await p.start_native_alpha_probe(True),"close_games")
+    async def test_parallel_start_and_conflicting_benchmarks(self):
+        p=self.plugin
+        async def hold(probe):await asyncio.Event().wait()
+        with patch.object(HardwareBenchmark,"run",hold):
+            replies=await asyncio.gather(p.start_native_alpha_probe(True),p.start_native_alpha_probe(True))
+            self.assertCountEqual(replies,["started","already_running"])
+            self.assertEqual(await p.start_realism_benchmark(True),"already_running")
+            self.assertEqual(await p.start_fsr_benchmark(True),"already_running")
+            await p.stop_native_alpha_probe()
+    async def test_old_watch_cannot_cancel_new_task(self):
+        p=self.plugin
+        old=asyncio.create_task(asyncio.sleep(0));await old
+        new=asyncio.create_task(asyncio.Event().wait())
+        p.alpha_probe.task=new
+        try:
+            p.fixed.idle.return_value=False
+            await p._watch_alpha_probe(old)
+            self.assertFalse(new.done())
+        finally:
+            new.cancel()
+            try:await new
+            except asyncio.CancelledError:pass
+    async def test_status_stays_running_during_cleanup(self):
+        p=self.plugin.alpha_probe
+        task=asyncio.create_task(asyncio.Event().wait())
+        p.task=task;p.state="complete"
+        try:self.assertEqual(p.status()["state"],"running")
+        finally:
+            task.cancel()
+            try:await task
+            except asyncio.CancelledError:pass
+
 if __name__=="__main__":unittest.main(verbosity=2)
