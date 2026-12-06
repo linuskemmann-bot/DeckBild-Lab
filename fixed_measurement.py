@@ -516,6 +516,20 @@ class FixedMeasurement:
                 observation_error if obs is None and observation_error and pstatus!="missing" else
                 "short_session" if self.elapsed<120 else "gameplay_incomplete")
         self.slot("gameplay","passed" if ok else "partial" if obs or retained else "failed",reason,data)
+    async def measure_native_alpha(self):
+        # One-button workflow. Separate durable receipt, unchanged fixed schema.
+        alpha=getattr(self.plugin,"alpha_probe",None)
+        if alpha is None or not alpha.ready() or not await self.idle():return
+        self.benchmark=alpha
+        try:
+            if alpha.start(True,False)!="started":return
+            while not alpha.task.done():
+                done,_=await asyncio.wait((alpha.task,),timeout=2)
+                if not done and not await self.idle():
+                    await alpha.stop();return
+            await alpha.task
+        finally:
+            await alpha.stop();self.benchmark=None
     async def run(self):
         reason="not_started"
         try:
@@ -524,6 +538,7 @@ class FixedMeasurement:
                 self.slot("hardware","blocked","game_running")
                 self.slot("fsr","blocked","game_running")
             else:
+                await self.measure_native_alpha()
                 await self.measure_benchmark("hardware",HardwareBenchmark,canonical_hardware)
                 await self.measure_benchmark("fsr",FSRBenchmark,canonical_fsr)
             await self.measure_game()
