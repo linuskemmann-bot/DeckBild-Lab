@@ -2,7 +2,7 @@
 import asyncio,os,tempfile,threading
 from pathlib import Path
 from native_alpha_probe import NativeAlphaProbe
-from native_alpha_private_fetch import fetch
+from native_alpha_contents_fetch import fetch_any as fetch,DownloadFailure
 class PrivateNativeAlphaProbe(NativeAlphaProbe):
     def ready(self):
         try:return self.box is not None and self.box.sync.config() is not None
@@ -27,6 +27,9 @@ class PrivateNativeAlphaProbe(NativeAlphaProbe):
         except asyncio.CancelledError:
             if self.report is None:self.report=self.failure("cancelled");self.state="cancelled"
             raise
+        except DownloadFailure as e:
+            from native_alpha_probe import canonical
+            self.report=canonical(dict(self.failure("payload_download_failed"),download_diagnostic=e.diagnostic));self.state="failed"
         except Exception:
             self.report=self.failure("payload_download_failed");self.state="failed"
         finally:
