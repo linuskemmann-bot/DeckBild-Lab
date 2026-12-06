@@ -252,17 +252,19 @@ class Plugin:
                     if not await self.fixed.idle():return 'close_games'
                 except Exception:return 'close_games'
                 result=self.alpha_probe.start(True,False)
-                if result=='started':self.alpha_watch=asyncio.create_task(self._watch_alpha_probe())
+                if result=='started':self.alpha_watch=asyncio.create_task(self._watch_alpha_probe(self.alpha_probe.task))
                 return result
-    async def _watch_alpha_probe(self):
+    async def _watch_alpha_probe(self,task):
         try:
-            while self.alpha_probe.task and not self.alpha_probe.task.done():
-                done,_=await asyncio.wait((self.alpha_probe.task,),timeout=2)
-                if done:return
-                if not await self.fixed.idle():
+            while task is self.alpha_probe.task and not task.done():
+                done,_=await asyncio.wait((task,),timeout=2)
+                if done or task is not self.alpha_probe.task:return
+                idle=await self.fixed.idle()
+                if not idle and task is self.alpha_probe.task and not task.done():
                     await self.alpha_probe.stop();return
         except asyncio.CancelledError:raise
-        except Exception:await self.alpha_probe.stop()
+        except Exception:
+            if task is self.alpha_probe.task and not task.done():await self.alpha_probe.stop()
     async def stop_native_alpha_probe(self):
         async with self.lock:
             if self.alpha_watch and not self.alpha_watch.done():
