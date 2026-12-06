@@ -37,21 +37,36 @@ class NativeAlphaProbe(HardwareBenchmark):
     def failure(self,code):
         return canonical(dict(schema="lab-native-alpha-probe-v1",status="failed",failure_code=code,runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False,archive_sha256=ARCHIVE_SHA))
     def start(self,confirmed,active):
+        if confirmed is not True or active:return "close_games"
+        if self.task and not self.task.done():return "already_running"
         if self.pending_receipt is not None:return "save_failed"
+        if not self.ready():return "package_missing"
+        run_id=uuid.uuid4().hex;started=int(time.time())
         if self.box is not None:
             try:
                 if len(self.box.pending())>=128:return "outbox_full"
+                self.box.begin(run_id,started)
             except (OSError,ValueError):return "save_failed"
-        result=super().start(confirmed,active)
+        try:
+            result=super().start(confirmed,active)
+        except Exception:
+            # Leave the journal for recovery rather than silently losing it.
+            return "save_failed"
         if result=="started":
-            self.run_id=uuid.uuid4().hex;self.started=int(time.time());self.receipt_key=None
+            self.run_id=run_id;self.started=started;self.receipt_key=None
+        elif self.box is not None:
+            try:self.box.clear_active(run_id)
+            except (OSError,ValueError):return "save_failed"
         return result
     def persist(self):
         if self.pending_receipt is None or self.box is None:return
-        self.receipt_key=self.box.enqueue(self.pending_receipt);self.pending_receipt=None
+        key=self.box.enqueue(self.pending_receipt)
+        self.box.clear_active(self.pending_receipt['run_id'])
+        self.receipt_key=key;self.pending_receipt=None
     def recover(self):
         if self.box is None:return
         try:
+            self.box.recover_active(int(time.time()))
             r,_=self.box.latest()
             if r is not None:
                 import hashlib
