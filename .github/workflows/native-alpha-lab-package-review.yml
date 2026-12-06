@@ -38,6 +38,7 @@ jobs:
           python3 build-native-alpha-lab-review.py base/DeckBild-Lab-0.4.56.zip hardware-review.zip candidate/DeckBild-Lab-NATIVE-ALPHA-REVIEW-NOT-INSTALLABLE.zip
           node --input-type=module --check < 'candidate/fixture/DeckBild Lab/dist/index.js'
           python3 test_native_alpha_probe.py
+          python3 test_native_alpha_lifecycle.py
       - name: Verify packaged modules and exact nested hardware bundle
         run: |
           set -euo pipefail
@@ -54,9 +55,14 @@ jobs:
               assert len(m["files"])==17
           print("PACKAGED_NATIVE_ALPHA_PROBE_PASS")
           PY
+      - name: Test actual packaged RPC and report lifecycle
+        run: |
+          set -euo pipefail
+          cp test_native_alpha_lifecycle.py 'candidate/fixture/DeckBild Lab/'
+          (cd 'candidate/fixture/DeckBild Lab' && python3 test_native_alpha_lifecycle.py)
       - name: Mark review artifact and record checksum
         run: |
-          printf '%s\n' 'REVIEW ONLY: not an updater release or installable plugin. No runtime approval. No automatic upload.' > candidate/README.txt
+          printf '%s\n' 'REVIEW ONLY: not an updater release or installable plugin. No runtime approval. Private scalar receipt path only; no test of real delivery.' > candidate/README.txt
           (cd candidate && sha256sum DeckBild-Lab-NATIVE-ALPHA-REVIEW-NOT-INSTALLABLE.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
