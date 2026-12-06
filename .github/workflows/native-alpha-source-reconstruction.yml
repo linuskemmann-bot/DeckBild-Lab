@@ -1,0 +1,108 @@
+name: REVIEW ONLY reconstruct exact native DLL corresponding-source inputs
+on:
+  push:
+    branches: [experimental/native-alpha-hardware-probe-2026-12-06]
+    paths: ['.github/workflows/native-alpha-source-reconstruction.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 85a1c4caccbbbcdba2f6d7ab346f24ffbdeaa743
+          path: host
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: e747601ccb412636145d52094c07d41384dd84c8
+          path: lab-source
+          persist-credentials: false
+      - name: Fetch exact generated sources and reviewed DLL
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47627009542/jobs | jq -e 'any(.jobs[]; .id==146010653365 and .conclusion=="success")'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15977633337 | jq -e '.expired==false and .digest=="sha256:8032e281bd18b5d5f0f4e691ca87497cb7af68d8bd727dfe93d6dc36fe07e2b1" and .workflow_run.id==47627009542'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15977633337/zip > native.zip
+          echo '8032e281bd18b5d5f0f4e691ca87497cb7af68d8bd727dfe93d6dc36fe07e2b1  native.zip' | sha256sum -c
+          unzip -q native.zip -d native
+          (cd native; echo "$(tr -d '\r\n' < OptiScaler.sha256)  OptiScaler.dll" | sha256sum -c)
+          test "$(git -C host rev-parse HEAD)" = 85a1c4caccbbbcdba2f6d7ab346f24ffbdeaa743
+          test "$(git -C upstream rev-parse HEAD)" = 90d9568d576d93ebb2d6c1c207596d21e9900651
+          git -C upstream submodule status --recursive > submodules.txt
+          cp native/deckbild-precompiled.h native/deckbild-qualified-weights.h host/experiments/realism-lite/d3d12/
+      - name: Reapply original instrumentation in exact build order
+        run: |
+          set -euo pipefail
+          p=host/experiments/realism-lite/optiscaler-input
+          for script in instrument-submit-observe instrument-list-lifecycle instrument-binding-observe instrument-session-details instrument-direct-inputs instrument-live-readback instrument-provider-identity instrument-provider-binding instrument-alpha-provider instrument-alpha-review prepare-rejection-diagnostic; do
+            python3 "$p/$script.py" upstream
+          done
+          python3 "$p/align-release-pe.py" patch upstream
+          git -C upstream diff --binary > reconstructed.patch
+          git -C upstream status --porcelain --untracked-files=all > reconstructed-status.txt
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re
+          native=pathlib.Path("native"); upstream=pathlib.Path("upstream");dest=upstream/"OptiScaler/inputs"
+          norm=lambda b:b.removeprefix(b"\xef\xbb\xbf").replace(b"\r\n",b"\n")
+          # Compare every original emitted source/header and the complete tracked diff.
+          names=[p.name for p in native.iterdir() if p.suffix in (".h",".inc")]
+          assert len(names)>=15,names
+          for name in sorted(names):
+              a,b=native/name,dest/name
+              assert b.is_file(),name
+              assert norm(a.read_bytes())==norm(b.read_bytes()),name
+          # Original patch was generated using Windows checkout and Set-Content;
+          # normalize transport EOL/BOM only, never discard changed source text.
+          original=norm((native/"upstream.patch").read_bytes()).rstrip(b"\n")
+          recreated=norm(pathlib.Path("reconstructed.patch").read_bytes()).rstrip(b"\n")
+          assert original==recreated,"tracked source patch differs"
+          status=pathlib.Path("reconstructed-status.txt").read_text().splitlines()
+          print("NATIVE_SOURCE_RECONSTRUCTION_PASS",json.dumps({"exact_headers":len(names),"tracked_patch_equal_normalized":True,"changed_entries":len(status),"dll_rebuilt":False,"distribution_approved":False}))
+          pathlib.Path("source-check.json").write_text(json.dumps({"exact_headers":len(names),"tracked_patch_equal_normalized":True,"changed_entries":len(status),"dll_sha256":(native/"OptiScaler.sha256").read_text().strip(),"dll_rebuilt":False,"distribution_approved":False,"runtime_approved":False},indent=2)+"\n")
+          PY
+      - name: Archive reconstructed source inputs and original build recipe
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          cp source-check.json submodules.txt reconstructed.patch reconstructed-status.txt native/upstream.patch native/model.json native/OptiScaler.sha256 evidence/
+          cp host/.github/workflows/alpha-native-active-review.yml evidence/original-build.yml
+          cp lab-source/fsr_compile_shaders.cpp evidence/
+          # Archive all changed files and exact original generated inputs.
+          # The upstream commit and recursive submodules remain immutable references.
+          python3 - <<'PY'
+          import pathlib,shutil
+          root=pathlib.Path("upstream");out=pathlib.Path("evidence/modified-source")
+          for line in pathlib.Path("reconstructed-status.txt").read_text().splitlines():
+              rel=line[3:];p=pathlib.PurePosixPath(rel)
+              assert not p.is_absolute() and ".." not in p.parts and '"' not in rel
+              f=root/rel
+              assert f.is_file() and not f.is_symlink(),rel
+              d=out/rel;d.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(f,d)
+          PY
+          cp -a host/experiments/realism-lite/d3d12 evidence/model-and-shader-source
+          cp -a host/experiments/realism-lite/optiscaler-input evidence/instrumentation-source
+          cp upstream/LICENSE evidence/OptiScaler-LICENSE
+          printf '%s\n' 'REVIEW ONLY: reconstructed native build inputs; no new license grant, publication, binary rebuild, or game approval.' 'Upstream OptiScaler 90d9568d576d93ebb2d6c1c207596d21e9900651; host 85a1c4caccbbbcdba2f6d7ab346f24ffbdeaa743; SDK 7539ae8b6568ad29ed78a753404351daf3b5cca7.' 'The complete original build recipe and pinned submodule revisions are included. No claim of full legal corresponding-source sufficiency.' > evidence/README.txt
+          (cd evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-alpha-reconstructed-source-REVIEW
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
