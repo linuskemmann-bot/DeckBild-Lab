@@ -14,9 +14,13 @@ def once(s,a,b):
 def between(s,start,end):
     a=s.index(start);b=s.index(end,a+len(start));return s[a:b]
 def patch_main(s,source):
-    s=once(s,"from hardware_benchmark import HardwareBenchmark,FSRBenchmark","from hardware_benchmark import HardwareBenchmark,FSRBenchmark\nfrom native_alpha_probe import NativeAlphaProbe")
+    s=once(s,"from hardware_benchmark import HardwareBenchmark,FSRBenchmark","from hardware_benchmark import HardwareBenchmark,FSRBenchmark\nfrom native_alpha_probe import NativeAlphaProbe\nfrom native_alpha_outbox import NativeAlphaOutbox")
     a="        self.fixed=FixedMeasurement("
-    s=once(s,a,"        self.alpha_probe=NativeAlphaProbe(Path(__file__).resolve().parent/'native-alpha-probe',getattr(decky,'DECKY_USER',None))\n        self.alpha_watch=None\n"+a)
+    s=once(s,a,between(source,"        self.alpha_outbox=NativeAlphaOutbox(","        self.fixed=FixedMeasurement(")+a)
+    a="            if not self.sync.config():return"
+    s=once(s,a,between(source,"            # Native probe local recovery","            if not self.sync.config():return")+a)
+    a="                # Preserve earlier pending synthetic reports."
+    s=once(s,a,between(source,"                # New probe uses the same private repository guard","                # Preserve earlier pending synthetic reports.")+a)
     a="            if enabled and getattr(self,'fixed',None) and self.fixed.busy:return await self.status()"
     s=once(s,a,a+"\n            if enabled and getattr(self,'alpha_probe',None) and self.alpha_probe.status()['state']=='running':return await self.status()")
     methods=between(source,"    async def start_native_alpha_probe(","    async def start_realism_benchmark(")
@@ -58,7 +62,7 @@ def build(base,hardware,out):
         changes={PREFIX+"main.py":patch_main(read("main.py").decode(),(HERE/"main.py").read_text()).encode(),
                  PREFIX+"fixed_measurement.py":patch_fixed(read("fixed_measurement.py").decode()).encode(),
                  PREFIX+"dist/index.js":patch_ui(read("dist/index.js").decode()).encode()}
-        add={PREFIX+n:(HERE/n).read_bytes() for n in ("native_alpha_probe.py","native_alpha_probe_child.py","native_alpha_probe_package.py")}
+        add={PREFIX+n:(HERE/n).read_bytes() for n in ("native_alpha_probe.py","native_alpha_probe_child.py","native_alpha_probe_package.py","native_alpha_outbox.py")}
         add[PREFIX+"native-alpha-probe/hardware-review.zip"]=hardware.read_bytes()
         check(set(changes)<=set(original) and not set(add)&set(original),"unexpected paths")
         out.parent.mkdir(parents=True,exist_ok=True)
