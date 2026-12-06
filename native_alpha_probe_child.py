@@ -15,13 +15,16 @@ from native_alpha_probe_package import stage,ARCHIVE_SHA
 from hardware_benchmark_child import active_steam_app,enough_memory
 from fsr_launch_matrix import candidates,command,context,win
 from fsr_graphics_env import graphics_env
+from native_alpha_probe_diagnostic import diagnose
 
 def idle():
     return not active_steam_app() and enough_memory()
-def fail(code):
-    print("alpha_probe_json="+json.dumps({"schema":"lab-native-alpha-probe-v1","status":"failed","failure_code":code,
+def fail(code,diagnostic=None):
+    report={"schema":"lab-native-alpha-probe-v1","status":"failed","failure_code":code,
           "runtime_approved":False,"physical_game_approved":False,"physical_hardware_attested":False,
-          "archive_sha256":ARCHIVE_SHA}),flush=True)
+          "archive_sha256":ARCHIVE_SHA}
+    if diagnostic is not None:report["diagnostic"]=diagnostic
+    print("alpha_probe_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
 def amd_devices():
     ids=set()
     for path in Path("/sys/bus/pci/devices").glob("*"):
@@ -67,20 +70,24 @@ def main():
         if route is None:return fail("proton_missing")
         kind,steam,exe=route
         local,g=graphics_env(env,steam,home,user.pw_uid)
-        strategy="runtime" if command(steam,exe,"runtime",package/"fixture/alpha-native-owner.exe",[]) is not None else "direct"
-        if not (g.get("display") or g.get("wayland")):return fail("graphics_session_missing")
+        # Actual device report 8af5789: GE-Proton10-32/direct passed
+        # D3D12 + FSR 3.1.6 even without DISPLAY/WAYLAND. The fixture
+        # is offscreen. Missing display variables are not a failure.
+        strategy="direct"
+        def diagnostic(mode,rc):
+            return diagnose(root/mode/"stdout.log",mode,kind,strategy,rc,g)
         if not idle():return fail("idle_or_memory")
         rc=run_mode(root,package,"bypass",steam,exe,strategy,local)
-        if rc!=0:return fail("control_timeout" if rc==-124 else "control_failed")
+        if rc!=0:return fail("control_timeout" if rc==-124 else "control_failed",diagnostic("bypass",rc))
         try:
             adapter,_=verify.receipts(root/"bypass/stdout.log","bypass")
             if adapter["device"] not in devices:raise ValueError("adapter not corroborated by PCI")
             for i in range(3):verify.read_frame(root/"bypass"/f"out-{i}.f32")
-        except Exception:return fail("control_invalid")
+        except Exception:return fail("control_invalid",diagnostic("bypass",0))
         if not idle():return fail("idle_or_memory")
         print("alpha_probe_progress=probe",flush=True)
         rc=run_mode(root,package,"probe",steam,exe,strategy,local)
-        if rc!=0:return fail("probe_timeout" if rc==-124 else "probe_failed")
+        if rc!=0:return fail("probe_timeout" if rc==-124 else "probe_failed",diagnostic("probe",rc))
         if not idle():return fail("idle_or_memory")
         try:
             r=verify.verify(root)
@@ -90,7 +97,7 @@ def main():
                     "adapter":adapter,"pci_id_corroborated":True,"proton":kind,"strategy":strategy,
                     "model_ms":r["model_ms"],"within_2ms":r["within_2ms"],"changed_pixels":r["changed_pixels"],
                     "mean_rgb_delta":r["mean_rgb_delta"],"max_rgb_delta":r["max_rgb_delta"],"last_reset_bit_exact":r["last_reset_bit_exact"]}
-        except Exception:return fail("probe_invalid")
+        except Exception:return fail("probe_invalid",diagnostic("probe",0))
     # Only small fixed scalar fields, no paths/raw logs/frames. No upload here.
     print("alpha_probe_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":
