@@ -8,7 +8,7 @@ from hardware_benchmark import HardwareBenchmark
 from native_alpha_probe_package import ARCHIVE_SHA,ARCHIVE_SIZE
 from native_alpha_probe_diagnostic import canonical_diagnostic
 from native_alpha_contents_fetch import canonical_download
-from native_alpha_comparison import canonical as canonical_comparison
+from native_alpha_comparison import canonical as canonical_comparison,failure as comparison_failure
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
           "graphics_session_missing","payload_download_failed","control_timeout","control_failed","control_invalid","probe_timeout",
@@ -49,7 +49,7 @@ class NativeAlphaProbe(HardwareBenchmark):
     TIMEOUT=1250 # review-only: four sequential launches may be needed
     def __init__(self,root,user,box=None):
         super().__init__(root,user,None)
-        self.box=box;self.pending_receipt=None;self.receipt_key=None;self.run_id=None;self.started=None
+        self.box=box;self.pending_receipt=None;self.receipt_key=None;self.run_id=None;self.started=None;self.checkpoint=None
     def failure(self,code):
         return canonical(dict(schema="lab-native-alpha-probe-v1",status="failed",failure_code=code,runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False,archive_sha256=ARCHIVE_SHA))
     def start(self,confirmed,active):
@@ -69,7 +69,7 @@ class NativeAlphaProbe(HardwareBenchmark):
             # Leave the journal for recovery rather than silently losing it.
             return "save_failed"
         if result=="started":
-            self.run_id=run_id;self.started=started;self.receipt_key=None
+            self.run_id=run_id;self.started=started;self.receipt_key=None;self.checkpoint=None
         elif self.box is not None:
             try:self.box.clear_active(run_id)
             except (OSError,ValueError):return "save_failed"
@@ -120,19 +120,28 @@ class NativeAlphaProbe(HardwareBenchmark):
             if s=="alpha_probe_progress=preflight":self.progress="Isolierter FSR-Kontrolltest"
             elif s=="alpha_probe_progress=probe":self.progress="Einzelner V11-Modellframe"
             elif s=="alpha_probe_progress=comparison":self.progress="Isolierter Vergleich mit optimiertem V11"
+            elif s.startswith("alpha_probe_checkpoint_json="):
+                if report is not None or self.checkpoint is not None:raise ValueError("checkpoint order")
+                cp=canonical(json.loads(s.partition("=")[2]))
+                if cp["status"]!="passed" or "comparison" in cp:raise ValueError("invalid checkpoint")
+                self.checkpoint=cp
             elif s.startswith("alpha_probe_json="):
                 if report is not None:raise ValueError("duplicate report")
                 report=canonical(json.loads(s.partition("=")[2]))
         if await p.wait()!=0 or report is None:raise ValueError("child failure")
+        if self.checkpoint is not None and ("comparison" not in report or {k:v for k,v in report.items() if k!="comparison"}!=self.checkpoint):raise ValueError("checkpoint changed")
         self.report=report
         self.progress="Messung beendet" if report["status"]=="passed" else report["failure_code"]
+    def interrupted_report(self,code):
+        if self.checkpoint is not None:return canonical(dict(self.checkpoint,comparison=comparison_failure("comparison_interrupted")))
+        return self.failure(code)
     async def run(self):
         try:
             await super().run()
-            if self.report is None:self.report=self.failure("supervisor_failed")
+            if self.report is None:self.report=self.interrupted_report("supervisor_failed")
             if self.report["status"]=="failed":self.state="failed"
         except asyncio.CancelledError:
-            self.report=self.failure("cancelled");self.state="cancelled"
+            self.report=self.interrupted_report("cancelled");self.state="cancelled"
             raise
         finally:self.finish_receipt()
     async def stop(self):
