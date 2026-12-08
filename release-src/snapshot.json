@@ -1,0 +1,1296 @@
+{
+  "base_zip_sha256": "9176e451cd8032050cd944be292ca9f047aede10f107a69bc960204036917e8b",
+  "entries": [
+    {
+      "bytes": 0,
+      "directory": true,
+      "editable": false,
+      "external_attr": 1106051088,
+      "path": "DeckBild Lab/",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 17737,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/gamescope_metrics.py",
+      "sha256": "5d8dc6eae59923f2adfb87f7e00d8e6fc209ace876039e812828a16fc39a4bbd"
+    },
+    {
+      "bytes": 1029,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/package.json",
+      "sha256": "a656c9af667dae972e8b4dc9e5e8005520e47881ddb48fb547566f279cce4ea9"
+    },
+    {
+      "bytes": 3050,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/render_bridge.py",
+      "sha256": "25f841087dd3596d325135d5577d91aef49139ad07fea52c96f7600be6bc4d73"
+    },
+    {
+      "bytes": 5126,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/hardware.py",
+      "sha256": "fdd1d354ba81ddfa1057a2a754f6b99bfb88ca7a5c96b83e92434205a53a3d47"
+    },
+    {
+      "bytes": 4832,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/adapter_discovery.py",
+      "sha256": "8b78c6abf141d32cbbcbd741e77188d6264f36637a1802c661c7bd51f995821c"
+    },
+    {
+      "bytes": 8582,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism_evidence.py",
+      "sha256": "52b73747bc9ebc73d48df321dac74c2009caf95dfc13729915239d38bc6872d0"
+    },
+    {
+      "bytes": 0,
+      "directory": true,
+      "editable": false,
+      "external_attr": 1106051088,
+      "path": "DeckBild Lab/dist/",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 34254,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/dist/index.js",
+      "sha256": "41f7405110c34bdb6e5be2923f16193d7fe1e14d822fa9aa3b6946acadc00280"
+    },
+    {
+      "bytes": 41,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/COMMIT.txt",
+      "sha256": "801fad5ec6814ac17ac9083a38f8f16947439ce66479d169ebb2760dcf814d90"
+    },
+    {
+      "bytes": 7562,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/private_sync.py",
+      "sha256": "b7dd3fcdf3a0b01f19b6f488c8e3d61cf897a60ade7f9e0e6c102749a92ceaa6"
+    },
+    {
+      "bytes": 0,
+      "directory": true,
+      "editable": false,
+      "external_attr": 1106051088,
+      "path": "DeckBild Lab/realism-benchmark/",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 8336,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/w32_f4.f32",
+      "sha256": "e920df2f5a2f5dd3e6dbff210561414b53988548057635c63637f9a39f3a411c"
+    },
+    {
+      "bytes": 1552,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/previous388.f32",
+      "sha256": "639ca9b26261cfb9b8f6e24f9f4154f39490c93ef364b81ace1df2ac5088e5ca"
+    },
+    {
+      "bytes": 10252,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/previous388.json",
+      "sha256": "b434899bc3c6f6a8ec4149f7d95b4eccb900a629f5df372432ec8cf969d959c0"
+    },
+    {
+      "bytes": 10298,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/w12_f2.json",
+      "sha256": "55a64d8514cfb62e66d4b516838c3e4952d05eb6cae5af7f7cf6dc236325c6b8"
+    },
+    {
+      "bytes": 1313,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/SHA256SUMS",
+      "sha256": "da1e088c7b4ad1448d9e36dbfae194ff205c854bea1d5c8cb92668b5fea1ef66"
+    },
+    {
+      "bytes": 41,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/COMMIT.txt",
+      "sha256": "a0499bd15de4875c76e09e1525caff2cc1360ebd91459a6b0e7ff25d8d3d3ab8"
+    },
+    {
+      "bytes": 22000,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/downsample-fixed.spv",
+      "sha256": "c0ab9cec0988395bb3d5620ec8f1fdc4db27381defeb44c41bb6396baacfd677"
+    },
+    {
+      "bytes": 9048,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/arch-infer-32-2.spv",
+      "sha256": "f1bb636beddceb425e0cf94fdf08a8c71268c21215ddd063e8386a6de90929f9"
+    },
+    {
+      "bytes": 53890,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/w32_f4.json",
+      "sha256": "4a4e23a3cf6c9cc8cbddcd8005d4ef94e4db3fa5ec4dc764820af929501a1373"
+    },
+    {
+      "bytes": 1519088,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2179203072,
+      "path": "DeckBild Lab/realism-benchmark/factorial-bench",
+      "sha256": "83fb5d9cb647680fff5e0aac608b27fa34b3dd4eb629f57eca6f057fbf941e31"
+    },
+    {
+      "bytes": 13328,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/arch-composite.spv",
+      "sha256": "237b2a8510c202eb722a6054a7e5d8ed07d22cceae8b65a5d7ae06c0635f1357"
+    },
+    {
+      "bytes": 725,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/run-factorial-hardware.sh",
+      "sha256": "665ad78d0282504358dd3adcf50c31f6d1fe6ab0b0b714c9403b0805264d64fa"
+    },
+    {
+      "bytes": 7784,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/arch-infer-12-1.spv",
+      "sha256": "d6a677ae6bc5448247cd32a3d2a52eb311e8463b6eeb9399fcbd32dd6f26e655"
+    },
+    {
+      "bytes": 53921,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/w32_f2.json",
+      "sha256": "ce534384cb5309b00ce2b011bdee6e71635f482f3ed9535d77e526df67d509a2"
+    },
+    {
+      "bytes": 1552,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/w12_f2.f32",
+      "sha256": "5719d697ae015d1ad82398e703594028165d2954b43a9361b2d91722190ba846"
+    },
+    {
+      "bytes": 8336,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/w32_f2.f32",
+      "sha256": "d6d2bc8b5ca8a28f0eafbee9501eb86655b8bef7c4de6f39240377ba0466d0d9"
+    },
+    {
+      "bytes": 880,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/realism-benchmark/FACTORIAL-HARDWARE.md",
+      "sha256": "f971e7a75653b65b1bd743b803f8b0274939ad7fc29052756ce64544092d6275"
+    },
+    {
+      "bytes": 5408,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/graphics.py",
+      "sha256": "49cf0124f21f9527ad16751335952eddc84c0e80478bbe069a61e1cbbb37d4ce"
+    },
+    {
+      "bytes": 25469,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/main.py",
+      "sha256": "ea5fe7cc26f47c117344379fba4000939e52123e4d84b95f85ae012ccfa6e98e"
+    },
+    {
+      "bytes": 6498,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/device_auth.py",
+      "sha256": "f2e8d5cd614504efc92a512083201c0c4f6be2ac7f9da31a2394ba889d538c53"
+    },
+    {
+      "bytes": 10824,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/hardware_benchmark_child.py",
+      "sha256": "9d11b6ef29ae216435a0f3c3eb84f5817dfc209cf37ef2ce4978011421b68ba7"
+    },
+    {
+      "bytes": 6651,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/worker.py",
+      "sha256": "162715de408ead5199e3e6a96e291c58d2b3cff41962c20e06cb0d24cfb8156b"
+    },
+    {
+      "bytes": 6118,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/optiscaler_setup.py",
+      "sha256": "4d5ea4589909e24a11f376f4849906cfb2042c40451736479327c1a0ec4a2f6b"
+    },
+    {
+      "bytes": 11018,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/telemetry.py",
+      "sha256": "b408f93bfc893523cda898d35afbdc7b467fdede91eef4a163f180b7401ba906"
+    },
+    {
+      "bytes": 0,
+      "directory": true,
+      "editable": false,
+      "external_attr": 1106051088,
+      "path": "DeckBild Lab/adapter/",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 1490,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/adapter/ReShade-LICENSE.md",
+      "sha256": "d2bb5eb908e9aa7ac2f7f4cf6441d62e1f6ac1256cf22bb5289516c9f30e5f0a"
+    },
+    {
+      "bytes": 164864,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/adapter/DeckBildLabMetadata.addon64",
+      "sha256": "e4bb9173df2583d4315a08bb8165361b953035f9be97dab681fce92fdb4f7c12"
+    },
+    {
+      "bytes": 8256,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/adapter/reshade-metadata.cpp",
+      "sha256": "f5a42e00ed9479f8cd7e3aced03f9e220aa515e02c0c1001dff1b300fbf277d6"
+    },
+    {
+      "bytes": 3496,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/adapter/README.md",
+      "sha256": "cec6c3218d3427dd703c226e522d70df86b23bf5e4911c502cd67ed076981c35"
+    },
+    {
+      "bytes": 874,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/adapter/DeckBildLabProbe.fx",
+      "sha256": "e75b016439ccbbd672f4ea69af958eecadfeed412eb7e0a689316f089d495e19"
+    },
+    {
+      "bytes": 18478,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/README.md",
+      "sha256": "6d2add57937913a3f0923a7c08156b2d9a8ce1311ffb1c1f55a05656b9144638"
+    },
+    {
+      "bytes": 6412,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/benchmark_upload.py",
+      "sha256": "5176634f79f12b369d5a43043b7a8cd122147ec301962e2e6c809fecef9b1de1"
+    },
+    {
+      "bytes": 6091,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/adapter_install.py",
+      "sha256": "556a8fbbabb72dc4069aac7e0872532e5fd7610cb6f4d9d35c47008c8ee14830"
+    },
+    {
+      "bytes": 1379,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/worker_lifecycle.py",
+      "sha256": "f25eb3016b98a27a1d57f9f74e7092d8b9aa32966135635cfb84d92dd3afd739"
+    },
+    {
+      "bytes": 2979,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/THIRD-PARTY-LICENSE.txt",
+      "sha256": "5239deb890c39d36533425342df51184e0224ede1b3782963ba3f65ea95c702c"
+    },
+    {
+      "bytes": 1172,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/adapter_package.py",
+      "sha256": "5b0f495bad87fa638330be67a2cd785b6bb54cfb85d89cd21ce5d9b70a89f95d"
+    },
+    {
+      "bytes": 12468,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/hardware_benchmark.py",
+      "sha256": "e265d32098a082aae5a07e8c89835f33d8f1c0ab0bf04193a634e0a65ccd4053"
+    },
+    {
+      "bytes": 2539,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/launch_plan.py",
+      "sha256": "b24807a302a36cf086f01390f292dcb03412e250996a1cdc0cb0079409daf033"
+    },
+    {
+      "bytes": 300,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/plugin.json",
+      "sha256": "feabd1a6675749ff1ae825c38e657e923170bab73f697078c30000a07f4334eb"
+    },
+    {
+      "bytes": 11191,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_benchmark_child.py",
+      "sha256": "c646b232536612305e8b11e8f33cceff48fddcb792737ff5ace58383989bfbab"
+    },
+    {
+      "bytes": 1124,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/README.txt",
+      "sha256": "1cc0d0e9636f1c6c518bf2bd5585e2b01ffb343de275d7fbf83c7088dabba2a1"
+    },
+    {
+      "bytes": 3486,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/runway-scene-pool.hlsl",
+      "sha256": "accdfe41b370170ac87782dc180149644092473b26a1b2113a713e67084f73b7"
+    },
+    {
+      "bytes": 2137,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/scene-linear-compose.hlsl",
+      "sha256": "e50bdadf1b4de7256b560de71a502aa2b359ffd47fd4b835f215afa275d724b8"
+    },
+    {
+      "bytes": 530432,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/direct-fsr.exe",
+      "sha256": "81a77b0c7e1fb11724bafc36617d53f496cc2a2b350066e21a8196aedec033ad"
+    },
+    {
+      "bytes": 7899,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/standalone-fsr-test.py",
+      "sha256": "5f19f6bd7eb654eef8cd3ae414e40649ba6566872e802852f870d014bfb79b5b"
+    },
+    {
+      "bytes": 2540,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/runway-cnn.hlsl",
+      "sha256": "0a65a258b57d5ae651d19fbd461ef8594b8fc4b52bcdb2e0461395090ec4ec0d"
+    },
+    {
+      "bytes": 444,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/runway-texture-read.hlsl",
+      "sha256": "998d3a92fe6993733ab30df7e7a11df46c845893c579e4fd5fd14dbf9780d1eb"
+    },
+    {
+      "bytes": 73,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/runway-linear-texture.hlsl",
+      "sha256": "c62b7d2d079227d7116e2e291146d28557f31ecf4336e62eb1bb5d1cd379d775"
+    },
+    {
+      "bytes": 2969,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/manifest.json",
+      "sha256": "3bf67eb38a2de5584b47acefe246c3521c7af6065307db511cb7d3f5a3ee40fb"
+    },
+    {
+      "bytes": 49152,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-3-motion.f32",
+      "sha256": "2aae7dc846aaf25f1cadf55f1666862046c6db9d65d84bdc07fa039dac405606"
+    },
+    {
+      "bytes": 49152,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-0-motion.f32",
+      "sha256": "2aae7dc846aaf25f1cadf55f1666862046c6db9d65d84bdc07fa039dac405606"
+    },
+    {
+      "bytes": 24576,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-5-depth.f32",
+      "sha256": "4cab6cb61c37d2ee9978e8f0fea2881d35be023fe0823001e077cac12bfaea96"
+    },
+    {
+      "bytes": 98304,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-0-color.f32",
+      "sha256": "f3425ecb7be1c903fdeef0ca51059f7bb09d1ada1a1602b23205493c69658afd"
+    },
+    {
+      "bytes": 49152,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-5-motion.f32",
+      "sha256": "e2ff9aa3c05598adb404fd5c4aa7f109d6bef3a4ba5ce535ca24de342c42fd58"
+    },
+    {
+      "bytes": 98304,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-0-old-color.f32",
+      "sha256": "724a517f95631d34b8d01e821f4404da4751f8ca24eb666344717981186a84b1"
+    },
+    {
+      "bytes": 98304,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-1-color.f32",
+      "sha256": "79164a0488e691c9c4b91920a03eaa0c37af258aad3e3c51002caa0f8b579cce"
+    },
+    {
+      "bytes": 49152,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-4-motion.f32",
+      "sha256": "e2ff9aa3c05598adb404fd5c4aa7f109d6bef3a4ba5ce535ca24de342c42fd58"
+    },
+    {
+      "bytes": 98304,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-5-color.f32",
+      "sha256": "ad9121b34948ebda65f50365a81b2d3202f0f4e1dfaac8763847eb2a38761ca2"
+    },
+    {
+      "bytes": 4428,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/weights.f32",
+      "sha256": "6ea17bb244b6be760c63e539407f8fdc6b180676a2cfa7815761f9e73da1a6de"
+    },
+    {
+      "bytes": 49152,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-2-motion.f32",
+      "sha256": "e2ff9aa3c05598adb404fd5c4aa7f109d6bef3a4ba5ce535ca24de342c42fd58"
+    },
+    {
+      "bytes": 49152,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-1-motion.f32",
+      "sha256": "e2ff9aa3c05598adb404fd5c4aa7f109d6bef3a4ba5ce535ca24de342c42fd58"
+    },
+    {
+      "bytes": 24576,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-2-depth.f32",
+      "sha256": "4cab6cb61c37d2ee9978e8f0fea2881d35be023fe0823001e077cac12bfaea96"
+    },
+    {
+      "bytes": 98304,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-3-color.f32",
+      "sha256": "2d92c23de9a45333ccaf846526cd5c70ca4ba9c161fc607da844117ed0cf4f83"
+    },
+    {
+      "bytes": 98304,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-2-color.f32",
+      "sha256": "47710dc2958ef2000e08c5a60f5ea575abee07a35f8ae8181337a2abea38a62a"
+    },
+    {
+      "bytes": 24576,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-0-depth.f32",
+      "sha256": "3bc42c2d8a5a5f44c7fed5689317e383349a00744fa5611fa841e4d8c8b2e20b"
+    },
+    {
+      "bytes": 24576,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-1-depth.f32",
+      "sha256": "ced582d40df13a578dbb6aa0b1b2e7b602c18f846d9dc88d22430a69450b3890"
+    },
+    {
+      "bytes": 24576,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-0-old-depth.f32",
+      "sha256": "3bc42c2d8a5a5f44c7fed5689317e383349a00744fa5611fa841e4d8c8b2e20b"
+    },
+    {
+      "bytes": 24576,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-3-depth.f32",
+      "sha256": "3bc42c2d8a5a5f44c7fed5689317e383349a00744fa5611fa841e4d8c8b2e20b"
+    },
+    {
+      "bytes": 98304,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-4-color.f32",
+      "sha256": "2ad0ecd3128411f67f93fc13033039d9e8bc1763f468a947963ef63964622fb2"
+    },
+    {
+      "bytes": 24576,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/data/frame-4-depth.f32",
+      "sha256": "ced582d40df13a578dbb6aa0b1b2e7b602c18f846d9dc88d22430a69450b3890"
+    },
+    {
+      "bytes": 5134,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_report.py",
+      "sha256": "5cbdd6653847db45f06e73dc210ad3c8aaadda351d86c5b269fd0de2b28a937b"
+    },
+    {
+      "bytes": 5404,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_diagnostics.py",
+      "sha256": "98636a3314b663064d88c738ea4f1462c6457979af84ff45b79b14b231d3ab19"
+    },
+    {
+      "bytes": 5394,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_preflight.py",
+      "sha256": "f81085d4c146c0cb9cbdf35c78823c54f8e65640d9a7717953f8d3de12e9216b"
+    },
+    {
+      "bytes": 186368,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-preflight.exe",
+      "sha256": "4da24f2ac182c192c6df0780d78f611482af87fbe7bd386ddfd89268c370c2b9"
+    },
+    {
+      "bytes": 66,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-preflight.sha256",
+      "sha256": "b706da55aebb4a65c13bff42b85fec1c179c83658344c0f63072fbee0cfa00e5"
+    },
+    {
+      "bytes": 8009,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_launch_matrix.py",
+      "sha256": "5f6425c0ed5f3675bbb768ff5afc42430e08733b590bae884b3f5e91b1f53a51"
+    },
+    {
+      "bytes": 5332,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_full_test.py",
+      "sha256": "5e2846afd0bc4a23be7933719ff72424d2c98153ddbe419468db270e99a6558d"
+    },
+    {
+      "bytes": 4223,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_graphics_env.py",
+      "sha256": "2addecc0661ddfa244a530469edc99b6658f0b80ec1d6861d322d0a27b2d00ec"
+    },
+    {
+      "bytes": 4583,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_render_diag.py",
+      "sha256": "79e6d5fbc9b8681407f3f02f8a5e0e52df3ef617813d9a6829d596246e3965f0"
+    },
+    {
+      "bytes": 3694,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_timing_device.py",
+      "sha256": "4aaea858659b8e328b1fbb1ba7aa5dc5af78d58c26e676430c09a35b01fd7103"
+    },
+    {
+      "bytes": 2631,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_timing_report.py",
+      "sha256": "a10e195f16c30181ed586d4b6da61f9a66488f8e6ef49002b7d90bcd99339bd0"
+    },
+    {
+      "bytes": 5070,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr_gpu_timing.py",
+      "sha256": "fac975436812f29bb2d63e44ddc5bb03d4f381e5888be8c2ffe1b37c94c0daff"
+    },
+    {
+      "bytes": 536064,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/timed-fsr.exe",
+      "sha256": "964091762648efe863f13f66531eec0edf5863b71197fb81b23d6d58807e73ee"
+    },
+    {
+      "bytes": 65,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/timed-fsr.sha256",
+      "sha256": "4a0ab8baa64aa2286947d0d2b705b8b9d6edf61cab0cb4d3b2effd45ff5c563a"
+    },
+    {
+      "bytes": 41721,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fixed_measurement.py",
+      "sha256": "25f226f83a16db513ef77bf59f069ad541ff6bacdd4578dae305214dc6fcd9f8"
+    },
+    {
+      "bytes": 19046,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fixed_report.py",
+      "sha256": "c5d2ffa265ad648bc6715cc35571a6fe7b3dce85bcc0aed7769d0ba888e9901e"
+    },
+    {
+      "bytes": 9763,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/observation_sync.py",
+      "sha256": "f9b3e66dcadbc3a7915dbe0765781402862ec8c0cc267431f7fc299bd2cb7b28"
+    },
+    {
+      "bytes": 6097,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/game_observation.py",
+      "sha256": "52e924892ffe56f93856c11140868457f624d960fd82d004b2b1a7e4d5757783"
+    },
+    {
+      "bytes": 5008,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_route.py",
+      "sha256": "adb3f0c56ec0631a98da11462442a1a226e16ab04f69a5680c269422fc11657c"
+    },
+    {
+      "bytes": 7109,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_abi.py",
+      "sha256": "ffeca47a86f14e008a38d32e261efff8378b658953668506b1f0f3772f428d09"
+    },
+    {
+      "bytes": 11586,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/render_inventory.py",
+      "sha256": "be480c6c046e9b5a834a6dcf2498c5aa844ef1330fe29bb6cc103d976af6b42c"
+    },
+    {
+      "bytes": 11181,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/interface_catalog.py",
+      "sha256": "ab3fdba36273b793ad82324310b78217cce5f4460d7c0d130f07eddaff63adae"
+    },
+    {
+      "bytes": 5859,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/vulkan_capabilities.py",
+      "sha256": "abf1b321804eac2673c0cb85ff358134d84047ac18f81af655f96c871d3010cc"
+    },
+    {
+      "bytes": 13332,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/material_inventory.py",
+      "sha256": "859d3bfb2f0d01a33f6e4c9ddf344fa0f51c135ae1b14d926cdb7dd82250f303"
+    },
+    {
+      "bytes": 4740,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/observer_preflight.py",
+      "sha256": "1db9cdbd2a19df1a260550de66c088d142fe98f837cc78cb335a394883368e0e"
+    },
+    {
+      "bytes": 3095,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/forwarder_abi.py",
+      "sha256": "2bdb5f271194199c5e7ddd85013b87c14dcf4d266d425bf627511b01ed29b616"
+    },
+    {
+      "bytes": 4377,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_render_evidence.py",
+      "sha256": "74be7bf4550508d73d394689fe813fcd6ea2d22bc13aea3af868f9c072a7ba89"
+    },
+    {
+      "bytes": 5672,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_dispatch_receipt.py",
+      "sha256": "9ca0d166b6850aa348efa8e038be3cb90c89c5863ac92dd76e4a99ce71496fdf"
+    },
+    {
+      "bytes": 7701,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/semantic_evidence.py",
+      "sha256": "23dd8c787e04024efed3a2386c92c029a6bd392a0a60b18a51a64b442178bbed"
+    },
+    {
+      "bytes": 8021,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/analyze_measurement.py",
+      "sha256": "a67971fb50f0c24176196f4f421d1397f5ff2139809caf924f2a63c48357b182"
+    },
+    {
+      "bytes": 3569,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/namespace_trial_receipt.py",
+      "sha256": "4e4e63771db938bb8f577b700b22b888045efc3c8ce4f64e55842f2005700ca3"
+    },
+    {
+      "bytes": 3226,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fixed_namespace_trial.py",
+      "sha256": "58ab4d8f1183f5865a5660c2e5ca574d30ef1de0335da29e31053a501b7194d0"
+    },
+    {
+      "bytes": 8557,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/private_proton_fixture.py",
+      "sha256": "190f59f4ba1c53ac622770dc450c8a79def1303a140cd3b6f44b5a7fbec70440"
+    },
+    {
+      "bytes": 887,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/private_namespace_support.py",
+      "sha256": "788c5793f87fe2935d23dd6c9efec54bf0a75274777bad647168ec3dc89d68e7"
+    },
+    {
+      "bytes": 5299,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/provider_trial_receipt.py",
+      "sha256": "931ee513d03bb31a1b1a4238cdd1a32ec0e01196971b6fa9e1625e2d9eb9db01"
+    },
+    {
+      "bytes": 1883,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/provider_trial_worker.py",
+      "sha256": "8a9f9e3e13fd3dfdbb0125de27e18ba3b30350fffdbabee8c9860f4f93361b07"
+    },
+    {
+      "bytes": 3259,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/provider_trial_runner.py",
+      "sha256": "9f22f8b2032582e7f412ab47d5ab5d9f6337e331e6e0495c3956069926e64305"
+    },
+    {
+      "bytes": 7663,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/game_provider_trial.py",
+      "sha256": "7e9b03650beb69abc92c228b508d2720d5a2f53ba449ae2d21833e1fec687385"
+    },
+    {
+      "bytes": 3963,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fixed_provider_trial.py",
+      "sha256": "acca1d0bd51609171e493eb0b7ca3fd13991308ef6ec0b2f7d946848a4fa8245"
+    },
+    {
+      "bytes": 1718,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/qualify_ffx_forwarder.py",
+      "sha256": "53c3780637d8ec7ee1d7eda8b675f89d5ba67b9332bc0a71c390df81ac4ac360"
+    },
+    {
+      "bytes": 352768,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/provider-qualification/provider-fixture.exe",
+      "sha256": "0d5211a358aa1a83f8e97e2d5f4d19476ffde859c5c66c732f9db8a361635b11"
+    },
+    {
+      "bytes": 1567,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/provider-qualification/BufferStatistics.hlsl",
+      "sha256": "47451e64870ec511f976818c3497ece2cd8dd4e087344960a9ba28b587770f11"
+    },
+    {
+      "bytes": 238080,
+      "directory": false,
+      "editable": false,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/provider-qualification/NativeSessionForwarder.dll",
+      "sha256": "a6eb5cc58703830ad7b14f687545084a098fd1d0412503cce09e531ef9255cf1"
+    },
+    {
+      "bytes": 283,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/fsr-benchmark/provider-qualification/manifest.json",
+      "sha256": "b0a95f150aec9e075402b26e337da0cbe73fc1c6604825a4294278ffbe8c5efc"
+    },
+    {
+      "bytes": 1714,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/observation_transport.py",
+      "sha256": "9f6cc26f89db3af976d7b8074109b6bbe3c3a728beb789df3c324101d9e822e9"
+    },
+    {
+      "bytes": 1766,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/observer_route_schema.py",
+      "sha256": "d0f06edd564e1571051a0674ffcafe22337466b59f2dfd627fe03b477d8c55d5"
+    },
+    {
+      "bytes": 1541,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/observer_route_client.py",
+      "sha256": "00b0518bf9900f43d81594d0541ef1da3f1ffc9efa87da6ff119c26f4efe24f9"
+    },
+    {
+      "bytes": 2329,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/direct_input_schema.py",
+      "sha256": "4950c72268ce0487f7ed6edf21c3b10608db31e55af344f859137cfc55991486"
+    },
+    {
+      "bytes": 1351,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/direct_input_client.py",
+      "sha256": "de3cb217bbe88abc57c121c342e4c550225082d45f652e31189c05535d785138"
+    },
+    {
+      "bytes": 5983,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/live_readback_schema.py",
+      "sha256": "75def1c8e2ece5c2186577a11970fa193170f14f29cda0140f3a9e02da76d9d3"
+    },
+    {
+      "bytes": 1366,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/live_readback_client.py",
+      "sha256": "b37f6bdc4bda6f9ec4f140e53efc572e0cd9b0f2dc1d4624d580183f3b442717"
+    },
+    {
+      "bytes": 4239,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/gameplay_acceptance.py",
+      "sha256": "e72250d69bb0643d721c71f2910850dceb540be8e3d110ed58f306d0775e3e73"
+    },
+    {
+      "bytes": 2516,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/runtime_identity_schema.py",
+      "sha256": "bf246cc4c85768bb43f89206c2228e2f99819639516fd40581e4bdb746067187"
+    },
+    {
+      "bytes": 17892,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_probe.py",
+      "sha256": "490174744ad0203bc9c18b06439ec06a76a4b30977e7a5b756756bfb9e689d15"
+    },
+    {
+      "bytes": 8390,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_probe_child.py",
+      "sha256": "10740047413eea04753536a1c6c547944ed08ba7b17e2d98cbcd7db607a952bc"
+    },
+    {
+      "bytes": 3449,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_probe_package.py",
+      "sha256": "07f22ee1296c273b67adb1d981d2d8540cf26e2f23bd03f1623b2a98d4805e1e"
+    },
+    {
+      "bytes": 4782,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_outbox.py",
+      "sha256": "068c4aa40aeea87d711af282785e20fffc0f6ddc6359df9c18dad5ca25eaf80c"
+    },
+    {
+      "bytes": 3610,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_probe_diagnostic.py",
+      "sha256": "f3d38277c6d541cf64f8e332d28284b5f8622d11de1b93248682b1cf21d1073c"
+    },
+    {
+      "bytes": 35149,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native-alpha-probe/third-party/OptiScaler-GPL-3.0.txt",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+    },
+    {
+      "bytes": 65770,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native-alpha-probe/third-party/AMD-FidelityFX-license.md",
+      "sha256": "32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb"
+    },
+    {
+      "bytes": 1074,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native-alpha-probe/third-party/DXVK-LICENSE.txt",
+      "sha256": "a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64"
+    },
+    {
+      "bytes": 26530,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native-alpha-probe/third-party/VKD3D-LGPL-2.1.txt",
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+    },
+    {
+      "bytes": 800,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native-alpha-probe/third-party/VKD3D-COPYING.txt",
+      "sha256": "f51ad4bf5a3bd2b5f383fe28150b23d01e6f5d7b620b194150e7c6a620c43c1f"
+    },
+    {
+      "bytes": 3030,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native-alpha-probe/third-party/source-provenance.json",
+      "sha256": "b944f66d78146be8e0ca94d8f2899cf4696f859a88f53eb8e747c4ef5830c123"
+    },
+    {
+      "bytes": 968,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native-alpha-probe/third-party/SOURCE-REVIEW.txt",
+      "sha256": "935a57f8ee4e6091472274487acf6e2bf8ec2a7c1f698d2ed9048d1391f656cc"
+    },
+    {
+      "bytes": 3693,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_private_fetch.py",
+      "sha256": "b6edf310a24827518f0d031fe38158d70a15402eae1f41c536518aba0625e87a"
+    },
+    {
+      "bytes": 8265,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_private_probe.py",
+      "sha256": "4d44622b31106ba140a396b4aabc7c04897fb78db143de2621ac9165c17e3e7a"
+    },
+    {
+      "bytes": 6045,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_contents_fetch.py",
+      "sha256": "7019515669d0c790c357e1921559c8d8060337478491e56293a3796f807c6c66"
+    },
+    {
+      "bytes": 9426,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_comparison.py",
+      "sha256": "7d43c273bd5c73ffbad9094c4803baa3529e894dfead7b2a853ab5cbe08e666b"
+    },
+    {
+      "bytes": 2540,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_overlay_fetch.py",
+      "sha256": "18625df63a5a852aee34c0683f3785ab4fd339699bcd7e829e9994c88ef82487"
+    },
+    {
+      "bytes": 2394,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_supervisor_diagnostic.py",
+      "sha256": "90dbd6932ddbf07a2e5b543679a458d95f440d7a931612642e8f55735f172f38"
+    },
+    {
+      "bytes": 7055,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_specialization.py",
+      "sha256": "c2618fa494e95f84ce0270223493883cd5225aba330b74701acff436b526663a"
+    },
+    {
+      "bytes": 2588,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_specialization_fetch.py",
+      "sha256": "dffc4dc03bec62020e06d84ad03b918ed72ecf2a70ec90e92b59c87c67f45a8e"
+    },
+    {
+      "bytes": 7614,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_stage_profile.py",
+      "sha256": "c03a8b9c696efaacafca8121e2594dfe46b23aa3f890df5aaf37c0d09a394036"
+    },
+    {
+      "bytes": 2573,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_stage_profile_fetch.py",
+      "sha256": "47476dd5ea278ca13c195286af4e83b5b753faf008a4d03216397384d83657f8"
+    },
+    {
+      "bytes": 4359,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_stage_timing_receipt.py",
+      "sha256": "ea43f646a5709662d7a1a83663d5a03232da9ce2a33b4a076e4656ca333b408e"
+    },
+    {
+      "bytes": 8471,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_next_review.py",
+      "sha256": "e819cc3cfcea8c7ada024251fbac67e78817646d54178ce74e31b1615edd2533"
+    },
+    {
+      "bytes": 3144,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_next_fetch.py",
+      "sha256": "7c692781e5a3b50bbe211d8104bb243672082769157cb787d50e4e6130415508"
+    },
+    {
+      "bytes": 4255,
+      "directory": false,
+      "editable": true,
+      "external_attr": 2175008768,
+      "path": "DeckBild Lab/native_alpha_next_receipt.py",
+      "sha256": "cf0af5166390a193817cbff1441792f9a4e085ecadfd881623ace588179e4791"
+    }
+  ],
+  "runtime_approved": false,
+  "schema": "deckbild-release-source-snapshot-v2",
+  "version": "0.4.63"
+}

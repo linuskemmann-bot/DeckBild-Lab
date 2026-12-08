@@ -1,0 +1,10 @@
+REVIEW ONLY. No distribution or runtime approval.
+Exact updater validation of LAB 0.4.57, not a physical test.
+Original OptiScaler is GPL-3.0, VKD3D-Proton is LGPL-2.1-or-later, DXVK is zlib, AMD signed binaries have their own redistribution terms.
+The copied notices and already available source evidence are inputs for a distribution review, not a new license grant or a complete corresponding-source certification.
+Source: https://github.com/optiscaler/OptiScaler/tree/90d9568d576d93ebb2d6c1c207596d21e9900651
+Build and instrumentation: https://github.com/linuskemmann-bot/DeckBild/tree/85a1c4caccbbbcdba2f6d7ab346f24ffbdeaa743
+Caller: https://github.com/linuskemmann-bot/DeckBild/tree/45e74daae5b7a180d4e37f103e6a0e511e7b2c24
+SDK: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/7539ae8b6568ad29ed78a753404351daf3b5cca7
+DXVK: https://github.com/doitsujin/dxvk/tree/v2.7.1
+VKD3D-Proton: https://github.com/HansKristian-Work/vkd3d-proton/tree/v3.0.1

@@ -1,0 +1,16 @@
+{
+  "name": "DeckBild Lab",
+  "author": "DeckBild",
+  "flags": [
+    "debug"
+  ],
+  "api_version": 1,
+  "publish": {
+    "tags": [
+      "benchmark",
+      "research"
+    ],
+    "description": "Isolated local gameplay telemetry. No graphics injection or system changes."
+  },
+  "version": "0.4.63"
+}
