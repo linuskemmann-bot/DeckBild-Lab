@@ -74,7 +74,7 @@ def compare_reports(reference,optimized,devices):
                 baseline_within_2ms=reference["within_2ms"],fused_within_2ms=optimized["within_2ms"],
                 exact_frames=matches,compared_frames=6,adapter=a,fixture_only=True,runtime_approved=False,
                 physical_game_approved=False,physical_hardware_attested=False,overlay_sha256=OVERLAY_SHA)
-FAILURES={"baseline_invalid","not_idle","overlay_download_failed","overlay_invalid","control_failed","control_invalid","probe_failed","probe_invalid"}
+FAILURES={"comparison_interrupted","baseline_invalid","not_idle","overlay_download_failed","overlay_invalid","control_failed","control_invalid","probe_failed","probe_invalid"}
 COMMON={"schema","status","fixture_only","runtime_approved","physical_game_approved","physical_hardware_attested","overlay_sha256"}
 def failure(code):
     return canonical(dict(schema="lab-native-alpha-comparison-v1",status="failed",failure_code=code,fixture_only=True,runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False,overlay_sha256=OVERLAY_SHA))
