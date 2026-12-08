@@ -12,6 +12,7 @@ from native_alpha_supervisor_diagnostic import canonical as canonical_supervisor
 from native_alpha_comparison import canonical as canonical_comparison,failure as comparison_failure,OVERLAY_SHA as REFERENCE_SHA
 from native_alpha_specialization import canonical as canonical_specialization,failure as specialization_failure
 from native_alpha_stage_profile import canonical as canonical_profile,failure as profile_failure
+from native_alpha_next_receipt import CURRENT_SHA,ORDER,canonical as canonical_variant,failure as variant_failure
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
           "graphics_session_missing","payload_download_failed","control_timeout","control_failed","control_invalid","probe_timeout",
@@ -37,10 +38,13 @@ def canonical(r):
         return dict(r)
     extra={"adapter","pci_id_corroborated","proton","strategy","model_ms","within_2ms","changed_pixels","mean_rgb_delta","max_rgb_delta","last_reset_bit_exact"}
     if "reference_overlay_sha256" in r:
-        if r["reference_overlay_sha256"]!=REFERENCE_SHA or "comparison" in r:raise ValueError("reference identity")
         extra.add("reference_overlay_sha256")
-        if "specialization" in r:extra.add("specialization")
-        if "stage_profile" in r:extra.add("stage_profile")
+        if r["reference_overlay_sha256"]==CURRENT_SHA:
+            extra.add("variants")
+        elif r["reference_overlay_sha256"]==REFERENCE_SHA:
+            if "specialization" in r:extra.add("specialization")
+            if "stage_profile" in r:extra.add("stage_profile")
+        else:raise ValueError("reference identity")
     elif "comparison" in r:extra.add("comparison")
     if r.get("status")!="passed" or set(r)!=COMMON|extra:raise ValueError("schema")
     a=r["adapter"]
@@ -50,6 +54,15 @@ def canonical(r):
     cost,mean,maximum=(r[k] for k in ("model_ms","mean_rgb_delta","max_rgb_delta"))
     if any(type(x) not in (float,int) or not math.isfinite(x) or x<=0 for x in (cost,mean,maximum)) or mean>maximum:raise ValueError("metrics")
     if r["within_2ms"] is not (cost<=2) or type(r["changed_pixels"]) is not int or not 0<r["changed_pixels"]<=1280*800:raise ValueError("metrics")
+    if "variants" in r:
+        v=r["variants"]
+        if type(v) is not dict or not set(v)<=set(ORDER):raise ValueError("variant set")
+        clean={}
+        for k,item in v.items():
+            c=canonical_variant(k,item)
+            if c["status"]!="failed" and (c["adapter"]!=a or c["reference_model_ms"]!=cost or c["reference_within_2ms"] is not r["within_2ms"]):raise ValueError("variant reference mismatch")
+            clean[k]=c
+        r=dict(r,variants=clean)
     if "specialization" in r:
         c=canonical_specialization(r["specialization"])
         if c["status"]!="failed" and (c["adapter"]!=a or c["reference_model_ms"]!=cost or c["reference_within_2ms"] is not r["within_2ms"]):raise ValueError("specialization reference mismatch")
@@ -66,13 +79,13 @@ def canonical(r):
 class NativeAlphaProbe(HardwareBenchmark):
     CHILD="native_alpha_probe_child.py"
     CAPTURE_WORKER_SIGNALS=True
-    TIMEOUT=1850 # up to six sequential initialized private launches
+    TIMEOUT=2450 # up to eight sequential initialized private launches
     def __init__(self,root,user,box=None):
         super().__init__(root,user,None)
         self.box=box;self.pending_receipt=None;self.receipt_key=None;self.run_id=None;self.started=None;self.checkpoint=None
         self.reset_worker_signals()
     def reset_worker_signals(self):
-        self.worker_stage='user_guard';self.worker_last_stage='user_guard';self.profiling_started=False;self.worker_entered=False;self.worker_exit=None;self.worker_reason=None;self.worker_stderr=StderrSignals()
+        self.worker_stage='user_guard';self.worker_last_stage='user_guard';self.profiling_started=False;self.current_variant=None;self.worker_entered=False;self.worker_exit=None;self.worker_reason=None;self.worker_stderr=StderrSignals()
     def worker_phase(self,phase):
         self.worker_stage=phase
         if phase in ("user_guard","spawn","startup","preflight","control","probe","comparison"):self.worker_last_stage=phase
@@ -164,12 +177,21 @@ class NativeAlphaProbe(HardwareBenchmark):
             elif s=="alpha_probe_progress=probe":self.worker_phase("probe");self.progress="Einzelner V11-Modellframe"
             elif s=="alpha_probe_progress=comparison":self.worker_phase("comparison");self.progress="Isolierter Vergleich mit spezialisiertem V11"
             elif s=="alpha_probe_progress=profiling":self.worker_phase("comparison");self.profiling_started=True;self.progress="Separate GPU-Detailmessung der Fusion"
+            elif s.startswith("alpha_probe_progress=variant:"):
+                variant=s.partition(":")[2]
+                if variant not in ORDER or self.checkpoint is None or self.checkpoint.get("reference_overlay_sha256")!=CURRENT_SHA or variant in self.checkpoint["variants"] or self.current_variant is not None:raise ValueError("variant order")
+                self.current_variant=variant;self.worker_phase("comparison");self.progress={"pack_stem":"V11 Pack-Stem Vergleich","tile":"V11 Residual-Tile Vergleich","profile":"GPU-Detailmessung der Spezialisierung"}[variant]
             elif s.startswith("alpha_probe_checkpoint_json="):
                 phase=self.worker_stage;self.worker_phase("invalid_receipt")
                 if report is not None:raise ValueError("checkpoint order")
                 cp=canonical(json.loads(s.partition("=")[2]))
                 if cp["status"]!="passed" or "comparison" in cp or "stage_profile" in cp:raise ValueError("invalid checkpoint")
-                if self.checkpoint is None:
+                if cp.get("reference_overlay_sha256")==CURRENT_SHA:
+                    if self.checkpoint is None:
+                        if cp["variants"]:raise ValueError("first variant checkpoint")
+                    elif not self.valid_variant_extension(cp):raise ValueError("variant checkpoint changed")
+                    self.current_variant=None
+                elif self.checkpoint is None:
                     if "specialization" in cp:raise ValueError("first checkpoint")
                 elif ("specialization" in self.checkpoint or "reference_overlay_sha256" not in self.checkpoint or "specialization" not in cp or {k:v for k,v in cp.items() if k!="specialization"}!=self.checkpoint):raise ValueError("checkpoint order or changed reference")
                 self.checkpoint=cp;self.worker_phase(phase)
@@ -181,7 +203,9 @@ class NativeAlphaProbe(HardwareBenchmark):
         if self.worker_exit!=0:self.worker_phase("child_exit");raise ValueError("child failure")
         if report is None:self.worker_phase("no_report");raise ValueError("child report missing")
         if self.checkpoint is not None:
-            if "reference_overlay_sha256" in self.checkpoint:
+            if self.checkpoint.get("reference_overlay_sha256")==CURRENT_SHA:
+                valid=self.valid_variant_extension(report)
+            elif "reference_overlay_sha256" in self.checkpoint:
                 added=set(report)-set(self.checkpoint)
                 valid=bool(added) and added<={"specialization","stage_profile"} and all(report.get(k)==v for k,v in self.checkpoint.items())
                 if self.profiling_started:valid=valid and "stage_profile" in added
@@ -190,8 +214,19 @@ class NativeAlphaProbe(HardwareBenchmark):
             if not valid:self.worker_phase("invalid_receipt");raise ValueError("checkpoint changed")
         self.report=report
         self.progress="Messung beendet" if report["status"]=="passed" else report["failure_code"]
+    def valid_variant_extension(self,report):
+        cp=self.checkpoint
+        if self.current_variant not in ORDER or report.get("reference_overlay_sha256")!=CURRENT_SHA:return False
+        if {k:v for k,v in report.items() if k!="variants"}!={k:v for k,v in cp.items() if k!="variants"}:return False
+        old,new=cp["variants"],report["variants"]
+        return set(new)-set(old)=={self.current_variant} and all(new.get(k)==v for k,v in old.items())
     def interrupted_report(self,code):
         if self.checkpoint is not None:
+            if self.checkpoint.get("reference_overlay_sha256")==CURRENT_SHA:
+                variants=dict(self.checkpoint["variants"])
+                for variant in ORDER:
+                    if variant not in variants:variants[variant]=variant_failure(variant,"comparison_interrupted")
+                return canonical(dict(self.checkpoint,variants=variants))
             if "reference_overlay_sha256" in self.checkpoint:
                 if self.profiling_started or "specialization" in self.checkpoint:return canonical(dict(self.checkpoint,stage_profile=profile_failure("comparison_interrupted")))
                 return canonical(dict(self.checkpoint,specialization=specialization_failure("comparison_interrupted")))
