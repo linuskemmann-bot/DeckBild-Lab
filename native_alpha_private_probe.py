@@ -119,3 +119,36 @@ class ProfilePrivateNativeAlphaProbe(SpecializationPrivateNativeAlphaProbe):
         error=getattr(self,"profile_failure",None)
         if error is not None and self.report["status"]=="passed" and "reference_overlay_sha256" in self.report and "stage_profile" not in self.report:
             self.report=canonical(dict(self.report,stage_profile=error))
+
+class NextPrivateNativeAlphaProbe(PrivateNativeAlphaProbe):
+    """Mandatory current reference; independent optional candidate downloads."""
+    async def fetch_optional(self):
+        from native_alpha_next_fetch import fetch_specialized,fetch_next
+        from native_alpha_next_receipt import ORDER,failure,canonical as canonical_variant
+        self.variant_failures={}
+        async def download(fn,*args):
+            stop=threading.Event()
+            task=asyncio.create_task(asyncio.to_thread(fn,self.box.sync,self.root,stop,*args))
+            try:return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                stop.set()
+                try:await task
+                except Exception:pass
+                raise
+        self.progress="Aktuelle V11-Referenz wird geprüft"
+        await download(fetch_specialized)
+        for variant in ORDER:
+            self.progress={"pack_stem":"Pack-Stem-Paket wird geprüft","tile":"Residual-Tile-Paket wird geprüft","profile":"GPU-Profilingpaket wird geprüft"}[variant]
+            try:await download(fetch_next,{"pack_stem":"pack-stem","tile":"tile","profile":"profile"}[variant])
+            except DownloadFailure as e:
+                self.variant_failures[variant]=canonical_variant(variant,dict(failure(variant,"overlay_download_failed"),download_diagnostic=e.diagnostic))
+            except Exception:
+                self.variant_failures[variant]=failure(variant,"overlay_download_failed")
+    async def read_result(self):
+        from native_alpha_probe import canonical
+        await super().read_result()
+        if self.report.get("status")=="passed" and "variants" in self.report:
+            variants=dict(self.report["variants"])
+            for name,error in getattr(self,"variant_failures",{}).items():
+                if name not in variants:variants[name]=error
+            self.report=canonical(dict(self.report,variants=variants))
