@@ -1,0 +1,85 @@
+name: Actual packaged native launch software smoke
+on:
+  push:
+    branches: [experimental/native-alpha-supervisor-fix-2026-12-08]
+    paths: ['.github/workflows/native-alpha-packaged-smoke.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Fetch exact released LAB and both qualified archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3"; echo "$4  $3" | sha256sum -c; }
+          fetch DeckBild-Lab 16152440552 release-artifact.zip 07f41a661f291337d23179b2770c7373fe1f9f8c071ec84e2b5203b5707a99c0
+          unzip -q release-artifact.zip -d release
+          echo '2403e5dd159f10793b8361294e1b54db460d7681d5f45a0ed5e4bf61b69820ee  release/DeckBild-Lab-0.4.60.zip' | sha256sum -c
+          mkdir -p /tmp/lab-real-release /tmp/lab-smoke-input
+          unzip -q release/DeckBild-Lab-0.4.60.zip -d /tmp/lab-real-release
+          fetch DeckBild 15979056424 /tmp/lab-smoke-input/hardware-review.zip a374776f5b432527f3d05b7c727decf5c7e099c370ea94da3a45eeb7edebc4e9
+          fetch DeckBild 16150057918 overlay-artifact.zip a655f798a06b085b2231eef1420be0412c8ced1172aa92179238d9bdf5eff942
+          unzip -q overlay-artifact.zip -d /tmp/lab-smoke-input
+          (cd /tmp/lab-smoke-input && sha256sum -c SHA256SUMS)
+      - name: Software Vulkan and Wine only; no physical GPU or Proton qualification
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine64 mesa-vulkan-drivers vulkan-tools xvfb xauth
+          sudo useradd -m -s /bin/bash labreview
+          sudo install -d -o labreview -g labreview /tmp/lab-smoke
+          cat >/tmp/lab-smoke-input/wine-transport <<'SH'
+          #!/bin/bash
+          set -eu
+          test "$1" = run
+          shift
+          export WINEARCH=win64 WINEPREFIX="$STEAM_COMPAT_DATA_PATH/pfx"
+          exec xvfb-run -a /usr/lib/wine/wine64 "$@"
+          SH
+          chmod 755 /tmp/lab-smoke-input/wine-transport
+      - name: Execute actual packaged staging and run_mode with explicit software transport
+        run: |
+          set -euo pipefail
+          cat >/tmp/lab-smoke-input/smoke.py <<'PY'
+          import hashlib,json,os,re,sys
+          from pathlib import Path
+          sys.path.insert(0,"/tmp/lab-real-release/DeckBild Lab")
+          from native_alpha_probe_child import run_mode
+          from native_alpha_probe_package import stage
+          from native_alpha_comparison import stage_fused
+          root=Path("/tmp/lab-smoke");source=Path("/tmp/lab-smoke-input")
+          stage(source/"hardware-review.zip",root/"package")
+          stage_fused(source/"fused-overlay.zip",root/"package",root/"fused-package")
+          icd=next(Path("/usr/share/vulkan/icd.d").glob("*lvp*.json"))
+          env=dict(HOME="/home/labreview",USER="labreview",LOGNAME="labreview",PATH="/usr/bin:/bin",LANG="C.UTF-8",
+                   VK_ICD_FILENAMES=str(icd),DXVK_FILTER_DEVICE_NAME="llvmpipe",VKD3D_DEBUG="info")
+          hashes={}
+          for variant in ("package","fused-package"):
+              result=root/(variant+"-results");result.mkdir()
+              for mode in ("bypass","probe"):
+                  rc=run_mode(result,root/variant,mode,root,source/"wine-transport","direct",env)
+                  log=(result/mode/"stdout.log").read_text(errors="replace")
+                  print(log[-16000:],flush=True)
+                  assert rc==0,(variant,mode,rc)
+                  assert re.search(r"^NATIVE_REVIEW_ADAPTER vendor=65541 device=0 software_flag=[01]$",log,re.M)
+                  assert log.count("NATIVE_REVIEW_BACKEND_OPEN_PASS version=3.1.6")==1
+                  rows=[dict(x.split("=",1) for x in line.split()) for line in re.findall(r"^NATIVE_ALPHA_FRAME (.*)$",log,re.M)]
+                  assert len(rows)==3 and [r["route"] for r in rows]==(["1","1","1"] if mode=="bypass" else ["3","2","2"])
+                  assert all(r["retired"]=="1" and r["runtime_approved"]=="0" for r in rows)
+                  for i in range(3):
+                      f=result/mode/f"out-{i}.f32"
+                      assert f.stat().st_size==1280*800*16
+                      hashes[variant,mode,i]=hashlib.sha256(f.read_bytes()).hexdigest()
+                      f.unlink()
+          for mode in ("bypass","probe"):
+              for i in range(3):assert hashes["package",mode,i]==hashes["fused-package",mode,i]
+          assert hashes["package","probe",0]!=hashes["package","bypass",0]
+          assert hashes["package","probe",2]==hashes["package","bypass",2]
+          print("PACKAGED_LAUNCH_SOFTWARE_SMOKE_PASS frames=12 pairs=6 physical_hardware_attested=false proton_qualified=false")
+          PY
+          sudo -u labreview env -i HOME=/home/labreview PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/python3 -I -u /tmp/lab-smoke-input/smoke.py
