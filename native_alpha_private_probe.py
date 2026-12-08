@@ -4,6 +4,7 @@ from pathlib import Path
 from native_alpha_probe import NativeAlphaProbe
 from native_alpha_contents_fetch import fetch_any as fetch,DownloadFailure
 class PrivateNativeAlphaProbe(NativeAlphaProbe):
+    async def fetch_optional(self):pass
     def ready(self):
         try:return self.box is not None and self.box.sync.config() is not None
         except (OSError,ValueError,TypeError):return False
@@ -21,6 +22,7 @@ class PrivateNativeAlphaProbe(NativeAlphaProbe):
                     try:await task
                     except Exception:pass
                     raise
+                await self.fetch_optional()
                 # Only expose read-only, hash-verified payload to the Steam user.
                 os.chmod(name,0o755)
                 await super().run()
@@ -35,3 +37,29 @@ class PrivateNativeAlphaProbe(NativeAlphaProbe):
         finally:
             self.root=original
             self.finish_receipt()
+
+class ComparisonPrivateNativeAlphaProbe(PrivateNativeAlphaProbe):
+    """Optional second variant, never a prerequisite for the reference run."""
+    async def fetch_optional(self):
+        from native_alpha_overlay_fetch import fetch_overlay
+        from native_alpha_comparison import canonical as canonical_comparison,failure
+        self.overlay_failure=None
+        self.progress="Privates V11-Vergleichspaket wird geprüft"
+        stop=threading.Event()
+        task=asyncio.create_task(asyncio.to_thread(fetch_overlay,self.box.sync,self.root,stop))
+        try:await asyncio.shield(task)
+        except asyncio.CancelledError:
+            stop.set()
+            try:await task
+            except Exception:pass
+            raise
+        except DownloadFailure as e:
+            self.overlay_failure=canonical_comparison(dict(failure("overlay_download_failed"),download_diagnostic=e.diagnostic))
+        except Exception:
+            self.overlay_failure=failure("overlay_download_failed")
+    async def read_result(self):
+        from native_alpha_probe import canonical
+        await super().read_result()
+        error=getattr(self,"overlay_failure",None)
+        if error is not None and self.report["status"]=="passed" and "comparison" not in self.report:
+            self.report=canonical(dict(self.report,comparison=error))
