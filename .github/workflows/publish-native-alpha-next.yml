@@ -1,0 +1,65 @@
+name: Publish LAB 0.4.63 exact code-only next candidates
+on:
+  push:
+    branches: [experimental/v11-next-candidates-2026-12-08]
+    paths: ['.github/workflows/publish-native-alpha-next.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lab-release-0.4.63
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild-Lab
+      CANDIDATE_SHA: ac570ca179cc1ffd0680c735b2cac233315712fb
+      ZIP_SHA: 9176e451cd8032050cd944be292ca9f047aede10f107a69bc960204036917e8b
+    steps:
+      - name: Fetch exact successful code-only candidate
+        run: |
+          set -euo pipefail
+          # Private gates verified independently before this commit:
+          # 48099343441 (24 frames, 18 exact pairs, timing receipt),
+          # 48095889419 (handoff), 48089118947 (authenticated staging).
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48087507401 | jq -e '.conclusion=="success" and .head_sha=="e340e021e7b1cfbd2f8eeeda688e3164fede4ab0"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48086418971 | jq -e '.conclusion=="success" and .head_sha=="fa45d09601864566c34121f463a309f0f8e046fa"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48086014970 | jq -e '.conclusion=="success" and .head_sha=="93e882b3bd4c1319138b33d43f90ccee21312ebd"'
+          gh api "repos/$GH_REPO/actions/runs/48095513162" | jq -e '.conclusion=="success" and .head_sha=="ac570ca179cc1ffd0680c735b2cac233315712fb"'
+          gh api "repos/$GH_REPO/actions/artifacts/16184066200" | jq -e '.expired==false and .digest=="sha256:051ed66ad29f23298db55cf8df25b3c8a89713f4bd0b6000bcddebad51e7a0e9" and .workflow_run.id==48095513162'
+          gh api "repos/$GH_REPO/actions/artifacts/16184066200/zip" > candidate.zip
+          echo '051ed66ad29f23298db55cf8df25b3c8a89713f4bd0b6000bcddebad51e7a0e9  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d release
+          (cd release && sha256sum -c SHA256SUMS)
+          echo "$ZIP_SHA  release/DeckBild-Lab-0.4.63.zip" | sha256sum -c
+          jq -e --arg sha "$ZIP_SHA" '.status=="passed" and .package_sha256==$sha and .runtime_approved==false and .published==false' release/updater-preflight.json
+          python3 - <<'PY'
+          import zipfile,json,pathlib
+          p=pathlib.Path("release/DeckBild-Lab-0.4.63.zip")
+          assert p.stat().st_size==1878597
+          with zipfile.ZipFile(p) as z:
+              assert not any(n.endswith(("hardware-review.zip","fused-overlay.zip","fused-dxgi.dll","specialization-overlay.zip","specialized-dxgi.dll","stage-timing-overlay.zip","timing-dxgi.dll","timing-alpha-native-owner.exe","pack-stem-overlay.zip","pack-stem-dxgi.dll","residual-tile-overlay.zip","tiled-dxgi.dll","specialized-profile-overlay.zip")) for n in z.namelist())
+              assert json.loads(z.read("DeckBild Lab/plugin.json"))["version"]=="0.4.63"
+              assert all("DeckBild Lab/"+n in z.namelist() for n in ("native_alpha_next_review.py","native_alpha_next_fetch.py","native_alpha_next_receipt.py"))
+          print("PUBLIC_PACKAGE_NO_NATIVE_PAYLOAD")
+          PY
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.62"'
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e 'all(.[]; .tag_name!="v0.4.63") and any(.[]; .tag_name=="v0.4.57" and .draft==true)'
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.4.63" >/dev/null 2>&1; then echo 'Refusing to reuse tag'; exit 1; fi
+      - name: Publish only verified LAB code and verify latest
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          ## LAB 0.4.63 – V11 Pack-Stem, Residual-Tile und spezialisiertes Profiling
+          Keine Spielaktivierung. DeckBild 0.3.95 unverändert. Native Review-Pakete bleiben privat.
+          - Aktuelle Spezialisierung als Referenz; zwei unabhängige Optimierungskandidaten und separate Detailmessung dieser Referenz.
+          - Ein vorhandener Messknopf, private Downloads ca. 147 MB, keine zusätzliche Spielausführung für die nativen Proben.
+          - 154/154 Regressionstests, Direct Updater, authentifizierte CI-Abrufe, Software-Wine-Gesamtlauf 24 Frames/18 bitgleiche Paare und eine Timingquittung, Root-zu-Nonroot-Übergabe bestanden.
+          - Neue Varianten noch nicht auf physischer RDNA2-Hardware geprüft. Keine Laufzeit- oder Spielzulassung.
+          EOF
+          gh release create v0.4.63 release/DeckBild-Lab-0.4.63.zip release/SHA256SUMS --target "$CANDIDATE_SHA" --latest --title 'DeckBild-Lab 0.4.63 – V11 Pack-Stem, Residual-Tile und Profiling' --notes-file notes.md
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$ZIP_SHA" 'select(.tag_name=="v0.4.63" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.63.zip" and .digest==$digest)) | {id,html_url,tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size}]}'
+          echo 'LAB_0_4_63_LATEST_VERIFIED'
