@@ -91,3 +91,31 @@ class SpecializationPrivateNativeAlphaProbe(ComparisonPrivateNativeAlphaProbe):
         error=getattr(self,"specialization_failure",None)
         if error is not None and self.report["status"]=="passed" and "reference_overlay_sha256" in self.report and "specialization" not in self.report:
             self.report=canonical(dict(self.report,specialization=error))
+
+class ProfilePrivateNativeAlphaProbe(SpecializationPrivateNativeAlphaProbe):
+    """Optional independent profile, not a prerequisite for performance comparison."""
+    async def fetch_optional(self):
+        from native_alpha_stage_profile_fetch import fetch_profile
+        from native_alpha_stage_profile import canonical as canonical_profile,failure
+        self.profile_failure=None
+        await super().fetch_optional()
+        if self.overlay_failure is not None:return
+        self.progress="Privates V11-Profilingpaket wird geprüft"
+        stop=threading.Event()
+        task=asyncio.create_task(asyncio.to_thread(fetch_profile,self.box.sync,self.root,stop))
+        try:await asyncio.shield(task)
+        except asyncio.CancelledError:
+            stop.set()
+            try:await task
+            except Exception:pass
+            raise
+        except DownloadFailure as e:
+            self.profile_failure=canonical_profile(dict(failure("overlay_download_failed"),download_diagnostic=e.diagnostic))
+        except Exception:
+            self.profile_failure=failure("overlay_download_failed")
+    async def read_result(self):
+        from native_alpha_probe import canonical
+        await super().read_result()
+        error=getattr(self,"profile_failure",None)
+        if error is not None and self.report["status"]=="passed" and "reference_overlay_sha256" in self.report and "stage_profile" not in self.report:
+            self.report=canonical(dict(self.report,stage_profile=error))
