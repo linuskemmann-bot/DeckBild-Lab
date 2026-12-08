@@ -1,0 +1,62 @@
+name: Publish LAB 0.4.61 code-only hardware diagnostic
+on:
+  push:
+    branches: [experimental/native-alpha-supervisor-fix-2026-12-08]
+    paths: ['.github/workflows/publish-native-alpha-wrapper.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lab-release-0.4.61
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild-Lab
+      CANDIDATE_SHA: 88807bd792877b19dd7e837effc149be8f5d283c
+      ZIP_SHA: 298162456bdf0d14a005b3d52d7d581b3fe214dcc4ec16d51987ea5032c78166
+    steps:
+      - name: Fetch exact successful code-only candidate
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/48072321553" | jq -e '.conclusion=="success" and .head_sha=="d49d9bd7d3ae6988afbef8cc29714435411dddb2"'
+          gh api "repos/$GH_REPO/actions/runs/48072700176" | jq -e '.conclusion=="success" and .head_sha=="cb942de2f66e8240d6c906bc8a4b7cb40ff7f0e3"'
+          gh api "repos/$GH_REPO/actions/runs/48072363748" | jq -e '.conclusion=="success" and .head_sha=="88807bd792877b19dd7e837effc149be8f5d283c"'
+          gh api "repos/$GH_REPO/actions/artifacts/16171728522" | jq -e '.expired==false and .digest=="sha256:1436bf51d86ec27854da69112f0c278ad139b894d4329d60dacb660bde682701" and .workflow_run.id==48072363748'
+          gh api "repos/$GH_REPO/actions/artifacts/16171728522/zip" > candidate.zip
+          echo '1436bf51d86ec27854da69112f0c278ad139b894d4329d60dacb660bde682701  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d release
+          (cd release && sha256sum -c SHA256SUMS)
+          echo "$ZIP_SHA  release/DeckBild-Lab-0.4.61.zip" | sha256sum -c
+          jq -e --arg sha "$ZIP_SHA" '.status=="passed" and .package_sha256==$sha and .runtime_approved==false and .published==false' release/updater-preflight.json
+          python3 - <<'PY'
+          import zipfile,json,pathlib
+          p=pathlib.Path("release/DeckBild-Lab-0.4.61.zip")
+          assert p.stat().st_size==1859802
+          with zipfile.ZipFile(p) as z:
+              assert not any(n.endswith(("hardware-review.zip","fused-overlay.zip","fused-dxgi.dll")) for n in z.namelist())
+              assert json.loads(z.read("DeckBild Lab/plugin.json"))["version"]=="0.4.61"
+              assert "DeckBild Lab/native_alpha_private_fetch.py" in z.namelist()
+          print("PUBLIC_PACKAGE_NO_NATIVE_PAYLOAD")
+          PY
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.60"'
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e 'all(.[]; .tag_name!="v0.4.61") and any(.[]; .tag_name=="v0.4.57" and .draft==true)'
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.4.61" >/dev/null 2>&1; then echo 'Refusing to reuse tag'; exit 1; fi
+      - name: Publish only verified LAB code and verify latest
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          ## LAB 0.4.61 – Unabhängiger nativer Prozessstart
+          Keine Spielaktivierung. DeckBild 0.3.95 und private Modellpakete unverändert.
+          - Nativer V11-Test verwendet den bestehenden FSR-Windows-Prozesswrapper, der bereits im regulären physischen FSR-Test erfolgreich war.
+          - Frische initialisierte Prefixes, unabhängiger Windows-Prozessstatus und separate Prozessquittung. Kein Erfolg ohne tatsächlichen Child-Exit.
+          - Begrenzte Fehlerklassen, keine Rohlogs oder Geheimnisse in den privaten Berichten.
+          - 105/105 Paket- und Prozessregressionstests, Direct Updater, tatsächliche Wine-Softwareausführung beider DLLs (12 Frames, 6 bitgleiche Paare), Root-zu-Nonroot-Übergabe bestanden.
+          - Unveränderte Ein-Knopf-Messung, keine weiteren Installationsschritte. Physischer V11-Lauf und konkrete Ursache des vorherigen Geräteabbruchs noch nicht bestätigt.
+          EOF
+          gh release create v0.4.61 release/DeckBild-Lab-0.4.61.zip release/SHA256SUMS --target "$CANDIDATE_SHA" --latest --title 'DeckBild-Lab 0.4.61 – Unabhängiger nativer Prozessstart' --notes-file notes.md
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$ZIP_SHA" 'select(.tag_name=="v0.4.61" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.61.zip" and .digest==$digest)) | {id,html_url,tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size}]}'
+          echo 'LAB_0_4_61_LATEST_VERIFIED'
