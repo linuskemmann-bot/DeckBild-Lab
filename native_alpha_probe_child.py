@@ -14,7 +14,9 @@ if __name__=="__main__":print("alpha_probe_progress=entered",flush=True)
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from native_alpha_probe_package import stage,ARCHIVE_SHA
 from hardware_benchmark_child import active_steam_app,enough_memory
-from fsr_launch_matrix import candidates,command,context,win
+from fsr_launch_matrix import candidates,context,win,init_command,launch,stage_run,full_launch
+from fsr_preflight import stage_probe
+from fsr_diagnostics import sample as sample_fsr
 from fsr_graphics_env import graphics_env
 from native_alpha_probe_diagnostic import diagnose
 from native_alpha_comparison import compare_after_baseline
@@ -36,18 +38,35 @@ def amd_devices():
         except (OSError,ValueError):continue
     return ids
 def run_mode(root,package,mode,steam,exe,strategy,env):
+    # A fresh Windows prefix and independent, hash-verified wrapper per mode.
+    # This is the same receipt transport used by the passing physical FSR test.
     target=root/mode;shutil.copytree(package/"fixture",target)
+    control=target/"launcher";control.mkdir(mode=0o700)
+    probe=control/"fsr-preflight.exe"
+    stage_probe(Path(__file__).resolve().with_name("fsr-preflight.exe"),probe)
     e=context(target,steam,exe,strategy,env)
     e.update(STEAM_COMPAT_INSTALL_PATH=str(target),WINEDLLOVERRIDES="dxgi,d3d12,d3d12core=n",
              DECKBILD_REALISM_SUBMIT_OBSERVE="0",DECKBILD_REALISM_LIVE_READBACK="0")
-    args=[win(target/"amd_fidelityfx_loader_dx12.dll"),win(target/"out"),"853","533","1280","800",mode]
-    cmd=command(steam,exe,strategy,target/"alpha-native-owner.exe",args)
-    if cmd is None:return -125
-    cmd=list(cmd);cmd[cmd.index("runinprefix")]="run"
-    with (target/"stdout.log").open("wb") as out:
-        try:return subprocess.run(cmd,cwd=target,env=e,stdout=out,stderr=subprocess.STDOUT,timeout=240).returncode
-        except subprocess.TimeoutExpired:return -124
-        except OSError:return -125
+    log=target/"stdout.log"
+    # Initialize using the established hello verb before executing any native
+    # DLL; no direct native caller launch on a partially initialized prefix.
+    rc=launch(init_command(steam,exe,strategy,probe),control,e,control/"init.log",80)
+    if rc!=0:
+        log.write_bytes(sample_fsr(control/"init.log"))
+        return -124 if rc==-124 else -125 if rc is None else rc
+    hello=stage_run(control,steam,exe,strategy,probe,e,"hello")
+    if not hello["passed"]:
+        log.write_bytes(sample_fsr(control/"hello.receipt")+b"\n"+sample_fsr(control/"hello.log"))
+        return -124 if hello.get("exit")==-124 else -125
+    args=[win(target/"alpha-native-owner.exe"),win(target/"amd_fidelityfx_loader_dx12.dll"),win(target/"out"),"853","533","1280","800",mode]
+    # The wrapper starts the actual PE with CreateProcessW and a fresh output
+    # file. The child exit is independent of the outer Proton exit.
+    rc,raw,actual=full_launch(control,steam,exe,strategy,probe,e,args,log)
+    log.write_bytes(raw)
+    if rc==-124 or actual==24:return -124
+    if rc!=0:return -125 if rc is None else rc
+    if actual is None:return -125
+    return actual
 def main():
     if os.geteuid()==0 or len(sys.argv)!=2:return fail("nonroot_required")
     if not idle():return fail("idle_or_memory")
