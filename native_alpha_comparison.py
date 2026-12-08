@@ -74,7 +74,7 @@ def compare_reports(reference,optimized,devices):
                 baseline_within_2ms=reference["within_2ms"],fused_within_2ms=optimized["within_2ms"],
                 exact_frames=matches,compared_frames=6,adapter=a,fixture_only=True,runtime_approved=False,
                 physical_game_approved=False,physical_hardware_attested=False,overlay_sha256=OVERLAY_SHA)
-FAILURES={"baseline_invalid","not_idle","overlay_invalid","control_failed","control_invalid","probe_failed","probe_invalid"}
+FAILURES={"baseline_invalid","not_idle","overlay_download_failed","overlay_invalid","control_failed","control_invalid","probe_failed","probe_invalid"}
 COMMON={"schema","status","fixture_only","runtime_approved","physical_game_approved","physical_hardware_attested","overlay_sha256"}
 def failure(code):
     return canonical(dict(schema="lab-native-alpha-comparison-v1",status="failed",failure_code=code,fixture_only=True,runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False,overlay_sha256=OVERLAY_SHA))
@@ -82,7 +82,12 @@ def canonical(r):
     require(type(r) is dict and r.get("schema")=="lab-native-alpha-comparison-v1" and r.get("overlay_sha256")==OVERLAY_SHA,"comparison identity")
     require(r.get("fixture_only") is True and all(r.get(k) is False for k in ("runtime_approved","physical_game_approved","physical_hardware_attested")),"comparison approval")
     if r.get("status")=="failed":
-        require(set(r)==COMMON|{"failure_code"} and r["failure_code"] in FAILURES,"comparison failure")
+        extra={"failure_code"}|({"download_diagnostic"} if "download_diagnostic" in r else set())
+        require(set(r)==COMMON|extra and r["failure_code"] in FAILURES,"comparison failure")
+        if "download_diagnostic" in r:
+            require(r["failure_code"]=="overlay_download_failed","download diagnostic phase")
+            from native_alpha_contents_fetch import canonical_download
+            return dict(r,download_diagnostic=canonical_download(r["download_diagnostic"]))
         return dict(r)
     extra={"baseline_model_ms","fused_model_ms","baseline_within_2ms","fused_within_2ms","exact_frames","compared_frames","adapter"}
     require(set(r)==COMMON|extra and r.get("status") in ("passed","output_mismatch"),"comparison schema")
