@@ -57,8 +57,10 @@ class NativeAlphaProbe(HardwareBenchmark):
         self.box=box;self.pending_receipt=None;self.receipt_key=None;self.run_id=None;self.started=None;self.checkpoint=None
         self.reset_worker_signals()
     def reset_worker_signals(self):
-        self.worker_stage='user_guard';self.worker_entered=False;self.worker_exit=None;self.worker_reason=None;self.worker_stderr=StderrSignals()
-    def worker_phase(self,phase):self.worker_stage=phase
+        self.worker_stage='user_guard';self.worker_last_stage='user_guard';self.worker_entered=False;self.worker_exit=None;self.worker_reason=None;self.worker_stderr=StderrSignals()
+    def worker_phase(self,phase):
+        self.worker_stage=phase
+        if phase in ("user_guard","spawn","startup","preflight","control","probe","comparison"):self.worker_last_stage=phase
     def worker_error(self,exc):
         if isinstance(exc,asyncio.TimeoutError):self.worker_stage='timeout';self.worker_reason='timeout'
         elif self.worker_stage=='spawn':self.worker_reason='permission' if isinstance(exc,PermissionError) else 'missing_file' if isinstance(exc,FileNotFoundError) else 'spawn'
@@ -166,7 +168,7 @@ class NativeAlphaProbe(HardwareBenchmark):
     def interrupted_report(self,code):
         if self.checkpoint is not None:return canonical(dict(self.checkpoint,comparison=comparison_failure("comparison_interrupted")))
         r=self.failure(code)
-        if code=="supervisor_failed":return canonical(dict(r,supervisor_diagnostic=summarize(self.worker_stage,self.worker_exit,self.worker_entered,self.worker_stderr,self.worker_reason)))
+        if code=="supervisor_failed":return canonical(dict(r,supervisor_diagnostic=summarize(self.worker_stage,self.worker_exit,self.worker_entered,self.worker_stderr,self.worker_reason,self.worker_last_stage)))
         return r
     async def run(self):
         try:
@@ -176,6 +178,9 @@ class NativeAlphaProbe(HardwareBenchmark):
         except asyncio.CancelledError:
             self.report=self.interrupted_report("cancelled");self.state="cancelled"
             raise
+        except Exception:
+            self.worker_phase("cleanup");self.worker_reason="cleanup"
+            self.report=self.interrupted_report("supervisor_failed");self.state="failed"
         finally:self.finish_receipt()
     async def stop(self):
         # A task cancelled before its coroutine starts cannot execute finally.
