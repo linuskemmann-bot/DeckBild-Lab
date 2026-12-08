@@ -8,6 +8,10 @@ from pathlib import Path
 class HardwareBenchmark:
     CHILD='hardware_benchmark_child.py'
     TIMEOUT=900
+    CAPTURE_WORKER_SIGNALS=False
+    def worker_phase(self,phase):pass
+    def worker_error(self,exc):pass
+    async def drain_worker_stderr(self,stream):pass
     def __init__(self,root,user,on_complete=None):
         self.root=Path(root);self.user=user;self.on_complete=on_complete;self.task=None;self.process=None
         self.state="idle";self.progress="";self.report=None
@@ -44,30 +48,42 @@ class HardwareBenchmark:
         except ProcessLookupError:pass
         await p.wait()
     async def run(self):
+        stderr_task=None
         try:
+            if self.CAPTURE_WORKER_SIGNALS:self.worker_phase('user_guard')
             if not self.user or self.user=="root":raise ValueError("wrong user")
             pw=pwd.getpwnam(self.user)
             if pw.pw_uid==0 or os.geteuid() not in (0,pw.pw_uid):raise ValueError("wrong user")
             groups=os.getgrouplist(pw.pw_name,pw.pw_gid)
             if pw.pw_gid==0 or 0 in groups:raise ValueError("unexpected root group")
             kwargs=dict(user=pw.pw_uid,group=pw.pw_gid,extra_groups=groups) if os.geteuid()==0 else {}
+            if self.CAPTURE_WORKER_SIGNALS:self.worker_phase('spawn')
             spawning=asyncio.create_task(asyncio.create_subprocess_exec(
                 "/usr/bin/python3","-I","-u",str(Path(__file__).resolve().with_name(self.CHILD)),
                 str(self.root),env=self.child_env(pw),
-                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE if self.CAPTURE_WORKER_SIGNALS else asyncio.subprocess.DEVNULL,
                 limit=131072,start_new_session=True,**kwargs))
             try:self.process=await asyncio.shield(spawning)
             except asyncio.CancelledError:
                 # A cancel during spawn must not orphan the newly created child.
                 self.process=await spawning
                 raise
+            if self.CAPTURE_WORKER_SIGNALS:
+                self.worker_phase('startup')
+                stderr_task=asyncio.create_task(self.drain_worker_stderr(self.process.stderr))
             await asyncio.wait_for(self.read_result(),self.TIMEOUT)
             self.state="complete" if self.report is not None else "failed"
         except asyncio.CancelledError:
             self.state="cancelled";raise
-        except Exception:
+        except Exception as exc:
+            if self.CAPTURE_WORKER_SIGNALS:self.worker_error(exc)
             self.state="failed";self.progress="Messung fehlgeschlagen oder Zeitlimit erreicht."
-        finally:await self.terminate()
+        finally:
+            try:await self.terminate()
+            finally:
+                if stderr_task is not None:
+                    try:await asyncio.wait_for(stderr_task,2)
+                    except (asyncio.TimeoutError,OSError,ValueError):pass
     async def read_result(self):
         p=self.process;report=None
         while True:
