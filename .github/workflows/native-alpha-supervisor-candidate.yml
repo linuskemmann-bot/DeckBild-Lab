@@ -1,4 +1,4 @@
-name: Qualify LAB 0.4.61 supervisor diagnostic review
+name: Qualify LAB 0.4.61 independent Windows receipt transport
 on:
   push:
     branches: [experimental/native-alpha-supervisor-fix-2026-12-08]
@@ -62,10 +62,10 @@ jobs:
           set -euo pipefail
           cd candidate
           sha256sum DeckBild-Lab-0.4.61.zip > SHA256SUMS
-          printf '%s\n' 'LAB 0.4.61 supervisor diagnostics review only. Actual device failure cause still unknown. No active game integration or hardware approval.' > README.txt
+          printf '%s\n' 'LAB 0.4.61 uses existing FSR Windows receipt wrapper with initialized private prefixes and bounded supervisor diagnostics. Actual device failure cause remains unconfirmed. No active game integration or hardware approval.' > README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: DeckBild-Lab-0.4.61-SUPERVISOR-REVIEW
+          name: DeckBild-Lab-0.4.61-WRAPPER-REVIEW
           path: |
             candidate/DeckBild-Lab-0.4.61.zip
             candidate/updater-preflight.json
