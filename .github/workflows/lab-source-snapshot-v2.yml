@@ -1,0 +1,74 @@
+name: LAB V2 import exact editable release source (shadow)
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['.github/workflows/lab-source-snapshot-v2.yml','tools/release_v2/snapshot_release.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch already public exact 0.4.63 release package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.4.63" | jq -e '.draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.63.zip" and .digest=="sha256:9176e451cd8032050cd944be292ca9f047aede10f107a69bc960204036917e8b")'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16184066200/zip" > artifact.zip
+          echo '051ed66ad29f23298db55cf8df25b3c8a89713f4bd0b6000bcddebad51e7a0e9  artifact.zip' | sha256sum -c
+          unzip -q artifact.zip -d package
+          python3 tools/release_v2/snapshot_release.py package/DeckBild-Lab-0.4.63.zip source-tree replay.zip 9176e451cd8032050cd944be292ca9f047aede10f107a69bc960204036917e8b 0.4.63
+          echo '9176e451cd8032050cd944be292ca9f047aede10f107a69bc960204036917e8b  replay.zip' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-v2-exact-source-snapshot
+          path: source-tree/
+          if-no-files-found: error
+  import:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: experimental/pipeline-v2-2026-12-08
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab-v2-exact-source-snapshot
+          path: imported
+      - name: Add only verified already-public text source to new branch
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = experimental/pipeline-v2-2026-12-08
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=Path("imported");m=json.loads((p/"snapshot.json").read_bytes())
+          assert m["base_zip_sha256"]=="9176e451cd8032050cd944be292ca9f047aede10f107a69bc960204036917e8b" and m["version"]=="0.4.63" and m["runtime_approved"] is False
+          files={r["path"]:r for r in m["entries"] if r["editable"]}
+          actual={x.relative_to(p/"src").as_posix() for x in (p/"src").rglob("*") if x.is_file()}
+          assert actual==set(files)
+          for n,r in files.items():
+              x=p/"src"/n
+              assert not x.is_symlink() and x.stat().st_size==r["bytes"] and hashlib.sha256(x.read_bytes()).hexdigest()==r["sha256"]
+              x.read_bytes().decode("utf-8-sig")
+              x.chmod(0o755 if (r["external_attr"]>>16)&0o111 else 0o644)
+          print("SOURCE_IMPORT_VERIFIED",len(files),flush=True)
+          PY
+          test ! -e release-src
+          mv imported release-src
+          git add -f release-src
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m 'Import exact already-published LAB 0.4.63 editable source tree for V2 migration'
+          git push origin HEAD:refs/heads/experimental/pipeline-v2-2026-12-08
+          echo "LAB_V2_SOURCE_COMMIT=$(git rev-parse HEAD)"
