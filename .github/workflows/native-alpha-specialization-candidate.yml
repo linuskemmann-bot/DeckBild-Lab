@@ -1,4 +1,4 @@
-name: Qualify LAB 0.4.62 direct fused-vs-specialized comparison
+name: Qualify LAB 0.4.62 comparison plus independent fusion profiling
 on:
   push:
     branches: [experimental/v11-specialization-lab-2026-12-08]
@@ -40,7 +40,7 @@ jobs:
       - name: Test full extracted package and new private downloader
         run: |
           set -euo pipefail
-          cp test_native_alpha_probe.py test_native_alpha_lifecycle.py test_native_alpha_diagnostic.py test_fixed_measurement.py test_native_alpha_private.py test_native_alpha_one_button.py test_native_alpha_comparison.py test_native_alpha_overlay.py test_native_alpha_supervisor.py test_native_alpha_specialization.py 'candidate/fixture/DeckBild Lab/'
+          cp test_native_alpha_probe.py test_native_alpha_lifecycle.py test_native_alpha_diagnostic.py test_fixed_measurement.py test_native_alpha_private.py test_native_alpha_one_button.py test_native_alpha_comparison.py test_native_alpha_overlay.py test_native_alpha_supervisor.py test_native_alpha_specialization.py test_native_alpha_stage_profile.py 'candidate/fixture/DeckBild Lab/'
           cd 'candidate/fixture/DeckBild Lab'
           python3 test_native_alpha_probe.py
           python3 test_native_alpha_lifecycle.py
@@ -51,6 +51,7 @@ jobs:
           python3 test_native_alpha_comparison.py
           python3 test_native_alpha_overlay.py
           python3 test_native_alpha_specialization.py
+          python3 test_native_alpha_stage_profile.py
       - name: Actual non-root worker supervisor subprocess regression
         run: |
           set -euo pipefail
@@ -63,10 +64,10 @@ jobs:
           set -euo pipefail
           cd candidate
           sha256sum DeckBild-Lab-0.4.62.zip > SHA256SUMS
-          printf '%s\n' 'LAB 0.4.62 compares fused reference and new specialization. Existing original reports remain valid. No physical specialization timing yet. No active game integration or hardware approval.' > README.txt
+          printf '%s\n' 'LAB 0.4.62 compares fused reference and specialization, then independently profiles the fusion. No physical timing or actual game approval for these new paths. No active game integration or hardware approval.' > README.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: DeckBild-Lab-0.4.62-SPECIALIZATION-REVIEW
+          name: DeckBild-Lab-0.4.62-SPECIALIZATION-AND-PROFILE-REVIEW
           path: |
             candidate/DeckBild-Lab-0.4.62.zip
             candidate/updater-preflight.json
