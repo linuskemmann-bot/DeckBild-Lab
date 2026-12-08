@@ -22,18 +22,30 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
     const metric=(label,value)=>row(SP_JSX.jsx(Metric,{label,value}));
     const info=(message)=>row(SP_JSX.jsx("div",{style:note,children:message}));
     const report=probe?.report;
+    const variants=report?.variants;
     const comparison=report?.comparison;
     const specialized=report?.specialization;
     const profile=report?.stage_profile;
     const stageNames=["Historienkopie","Eingabeaufbereitung","Erste neuronale Schicht","Residualblock 1","Residualblock 2","RGB-Rekonstruktion","Komposition"];
     return SP_JSX.jsxs(DFL.PanelSection,{title:"V11 · Hardwarevergleich (Review)",children:[
-        info("Automatisch über Messung starten bei geschlossenem Spiel. Privater Download ca. 141 MB. Fusion gegen Spezialisierung und separate Detailmessung der Fusion."),
+        info("Automatisch über Messung starten bei geschlossenem Spiel. Privater Download ca. 147 MB. Aktuelle Spezialisierung gegen Pack-Stem und Residual-Tile; separate Detailmessung."),
         metric("Status",probe?(labels[probe.state]??"Unbekannt"):"Backend nicht verfügbar"),
         probe?.progress&&running&&info(probe.progress),
         !probe?.ready&&probe&&info("Private LAB-Verbindung fehlt."),
-        report?.status==="passed"&&metric(report.reference_overlay_sha256?"Fusion · Referenz":"Original · Referenz",report.model_ms.toFixed(3)+" ms"),
+        report?.status==="passed"&&metric(variants?"Spezialisierung · Referenz":report.reference_overlay_sha256?"Fusion · Referenz":"Original · Referenz",report.model_ms.toFixed(3)+" ms"),
         report?.status==="passed"&&metric("Ziel ≤ 2 ms",report.within_2ms?"Erreicht":"Überschritten"),
         report?.status==="passed"&&metric("FSR-Reset identisch",report.last_reset_bit_exact?"Ja":"Nein"),
+        ...(["pack_stem","tile","profile"].flatMap(key=>{
+            const v=variants?.[key];if(!v)return [];
+            const name={pack_stem:"Pack-Stem",tile:"Residual-Tile",profile:"Spezialisierung · Detailmessung"}[key];
+            const status=v.status==="passed"?"Bildgleich":v.status==="output_mismatch"?"Abweichende Ausgabe":"Nicht abgeschlossen";
+            return [metric(name,status),...(v.status!=="failed"?[metric(name+" · Laufzeit",v.candidate_model_ms.toFixed(3)+" ms"),metric(name+" · Bitgleiche Frames",v.exact_frames+" / 6")]:[]),
+              ...(v.status==="passed"&&key!=="profile"?[metric(name+" · Zeitänderung",((v.candidate_model_ms/v.reference_model_ms-1)*100).toFixed(1)+" %")]:[]),
+              ...(v.status==="passed"&&key==="profile"?stageNames.map((n,i)=>metric(n,(1000*v.timing.stage_ticks[i]/v.timing.frequency).toFixed(3)+" ms")):[]),
+              ...(v.status==="failed"?[info(name+": "+v.failure_code)]:[]),
+              ...(v.download_diagnostic?[metric(name+" · Download",v.download_diagnostic.stage+" · "+v.download_diagnostic.reason)]:[])];
+        })),
+        variants?.profile?.status==="passed"&&info("Instrumentierte aktuelle Spezialisierung; nicht mit uninstrumentierten Vergleichszeiten gleichsetzen."),
         specialized&&metric("Spezialisierung",specialized.status==="passed"?"Bildgleich":specialized.status==="output_mismatch"?"Abweichende Ausgabe":"Nicht abgeschlossen"),
         specialized&&specialized.status!=="failed"&&metric("Neue Modelllaufzeit",specialized.specialized_model_ms.toFixed(3)+" ms"),
         specialized?.status==="passed"&&metric("Zeitänderung (Einzelprobe)",((specialized.specialized_model_ms/specialized.reference_model_ms-1)*100).toFixed(1)+" %"),
