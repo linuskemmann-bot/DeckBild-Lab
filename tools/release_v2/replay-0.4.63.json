@@ -1,0 +1,75 @@
+{
+  "schema": "deckbild-lab-build-v2",
+  "base_version": "0.4.62",
+  "version": "0.4.63",
+  "base_sha256": "43124089db2b2e772aee40062bf8542cc10021a5a4c8f1d03f12766c8db1043b",
+  "operations": [
+    {
+      "kind": "fragment",
+      "target": "dist/index.js",
+      "source": "native-alpha-probe-ui.js",
+      "start": "function NativeAlphaProbePanel(",
+      "end": "\nfunction Content() {"
+    },
+    {
+      "kind": "text",
+      "target": "fixed_measurement.py",
+      "old": "data={\"lab_version\":\"0.4.62\"",
+      "new": "data={\"lab_version\":\"0.4.63\""
+    },
+    {
+      "kind": "text",
+      "target": "fixed_report.py",
+      "old": "\"0.4.54\",\"0.4.55\",\"0.4.56\",\"0.4.57\",\"0.4.58\",\"0.4.59\",\"0.4.60\",\"0.4.61\",\"0.4.62\")",
+      "new": "\"0.4.54\",\"0.4.55\",\"0.4.56\",\"0.4.57\",\"0.4.58\",\"0.4.59\",\"0.4.60\",\"0.4.61\",\"0.4.62\",\"0.4.63\")"
+    },
+    {
+      "kind": "text",
+      "target": "fixed_report.py",
+      "old": "\"0.4.55\",\"0.4.56\",\"0.4.57\",\"0.4.58\",\"0.4.59\",\"0.4.60\",\"0.4.61\",\"0.4.62\")",
+      "new": "\"0.4.55\",\"0.4.56\",\"0.4.57\",\"0.4.58\",\"0.4.59\",\"0.4.60\",\"0.4.61\",\"0.4.62\",\"0.4.63\")"
+    },
+    {
+      "kind": "text",
+      "target": "main.py",
+      "old": "from native_alpha_private_probe import ProfilePrivateNativeAlphaProbe",
+      "new": "from native_alpha_private_probe import NextPrivateNativeAlphaProbe"
+    },
+    {
+      "kind": "text",
+      "target": "main.py",
+      "old": "self.alpha_probe=ProfilePrivateNativeAlphaProbe(",
+      "new": "self.alpha_probe=NextPrivateNativeAlphaProbe("
+    },
+    {
+      "kind": "replace",
+      "target": "native_alpha_probe.py",
+      "source": "native_alpha_probe.py"
+    },
+    {
+      "kind": "replace",
+      "target": "native_alpha_probe_child.py",
+      "source": "native_alpha_probe_child.py"
+    },
+    {
+      "kind": "replace",
+      "target": "native_alpha_private_probe.py",
+      "source": "native_alpha_private_probe.py"
+    },
+    {
+      "kind": "add",
+      "target": "native_alpha_next_review.py",
+      "source": "native_alpha_next_review.py"
+    },
+    {
+      "kind": "add",
+      "target": "native_alpha_next_fetch.py",
+      "source": "native_alpha_next_fetch.py"
+    },
+    {
+      "kind": "add",
+      "target": "native_alpha_next_receipt.py",
+      "source": "native_alpha_next_receipt.py"
+    }
+  ]
+}
