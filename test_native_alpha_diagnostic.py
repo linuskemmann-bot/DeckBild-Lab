@@ -42,20 +42,51 @@ class Diagnostic(unittest.TestCase):
         self.assertTrue(d["backend_open"]);self.assertEqual(d["signal"],"retirement")
 
 class DirectRoute(unittest.TestCase):
-    def test_control_uses_explicit_native_direct_run(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);package=root/"package";(package/"fixture").mkdir(parents=True)
-            (package/"fixture"/"alpha-native-owner.exe").write_bytes(b"fixture")
-            (package/"fixture"/"amd_fidelityfx_loader_dx12.dll").write_bytes(b"fixture")
-            def launch(cmd,**kwargs):
-                self.assertEqual(cmd[:2],["/fake/proton","run"])
-                self.assertIn("bypass",cmd)
-                self.assertEqual(kwargs["env"]["WINEDLLOVERRIDES"],"dxgi,d3d12,d3d12core=n")
-                self.assertEqual(kwargs["cwd"],root/"bypass")
-                self.assertEqual(kwargs["env"]["STEAM_COMPAT_DATA_PATH"],str(root/"bypass"/"prefix"))
-                self.assertNotIn("DISPLAY",kwargs["env"])
-                return type("Exit",(),{"returncode":0})()
-            with patch.object(child.subprocess,"run",side_effect=launch):
-                self.assertEqual(child.run_mode(root,package,"bypass",Path("/fake/steam"),Path("/fake/proton"),"direct",{"HOME":tmp}),0)
-            self.assertTrue((root/"bypass/prefix").is_dir())
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name);self.package=self.root/"package"
+        (self.package/"fixture").mkdir(parents=True)
+        for n in ("alpha-native-owner.exe","amd_fidelityfx_loader_dx12.dll"):(self.package/"fixture"/n).write_bytes(b"fixture")
+        self.raw=b"NATIVE_REVIEW_BACKEND_OPEN_PASS version=3.1.6\nprobe_child_exit=0\n"
+    def run_case(self,init=0,hello=True,full=None):
+        target=self.root/"bypass";events=[]
+        def stage(src,dst):
+            events.append("stage");self.assertEqual(src.name,"fsr-preflight.exe")
+            self.assertEqual(dst,target/"launcher/fsr-preflight.exe");dst.write_bytes(b"wrapper")
+        def launch(cmd,cwd,env,log,timeout):
+            events.append("init")
+            self.assertEqual(cmd[:2],["/fake/proton","run"])
+            self.assertEqual(cmd[-1],"hello")
+            self.assertEqual(cwd,target/"launcher")
+            self.assertEqual(env["WINEDLLOVERRIDES"],"dxgi,d3d12,d3d12core=n")
+            self.assertEqual(env["STEAM_COMPAT_DATA_PATH"],str(target/"prefix"))
+            self.assertNotIn("DISPLAY",env)
+            return init
+        def preflight(base,steam,exe,strategy,probe,e,mode):
+            events.append("hello");self.assertEqual(mode,"hello");self.assertEqual(probe,target/"launcher/fsr-preflight.exe")
+            return dict(passed=hello,exit=0 if hello else 5)
+        def native(base,steam,exe,strategy,probe,e,args,log):
+            events.append("native")
+            self.assertEqual(args[0],child.win(target/"alpha-native-owner.exe"))
+            self.assertEqual(args[-5:],["853","533","1280","800","bypass"])
+            self.assertEqual(probe,target/"launcher/fsr-preflight.exe")
+            self.assertEqual(e["STEAM_COMPAT_INSTALL_PATH"],str(target))
+            return full if full is not None else (0,self.raw,0)
+        with patch.object(child,"stage_probe",side_effect=stage),patch.object(child,"launch",side_effect=launch),patch.object(child,"stage_run",side_effect=preflight),patch.object(child,"full_launch",side_effect=native):
+            rc=child.run_mode(self.root,self.package,"bypass",Path("/fake/steam"),Path("/fake/proton"),"direct",{"HOME":self.temp.name})
+        return rc,events,(target/"stdout.log").read_bytes()
+    def test_control_uses_initialized_wrapper(self):
+        rc,events,raw=self.run_case()
+        self.assertEqual((rc,events,raw),(0,["stage","init","hello","native"],self.raw))
+    def test_outer_success_without_actual_receipt_rejected(self):
+        rc,events,_=self.run_case(full=(0,b"not a child receipt",None))
+        self.assertEqual(rc,-125);self.assertEqual(events.count("native"),1)
+    def test_actual_child_failure_not_success(self):
+        rc,_,_=self.run_case(full=(0,b"probe_child_exit=42",42));self.assertEqual(rc,42)
+    def test_initialization_failure_no_native_launch(self):
+        rc,events,_=self.run_case(init=-124);self.assertEqual((rc,events),(-124,["stage","init"]))
+    def test_failed_hello_no_native_launch(self):
+        rc,events,_=self.run_case(hello=False);self.assertEqual((rc,events),(-125,["stage","init","hello"]))
+    def test_actual_timeout_not_success(self):
+        rc,_,_=self.run_case(full=(25,b"probe_child_exit=24",24));self.assertEqual(rc,-124)
 if __name__=="__main__":unittest.main(verbosity=2)
