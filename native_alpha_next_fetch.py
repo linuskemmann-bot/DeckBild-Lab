@@ -2,11 +2,12 @@
 import hashlib,os,stat,time,urllib.request
 from pathlib import Path
 from native_alpha_contents_fetch import API,opener,reason,check,DownloadFailure
-from native_alpha_next_review import PROFILE_SIZE,PROFILE_SHA,TILE_SIZE,TILE_SHA
+from native_alpha_next_review import PROFILE_SIZE,PROFILE_SHA,TILE_SIZE,TILE_SHA,PACK_STEM_SIZE,PACK_STEM_SHA
 from native_alpha_specialization_fetch import fetch_specialized
 _PINS={
     "profile":("3ce4c23f53ea78d99a0e22e0bcd2dad74f32650c","5403df23a15af82303315359613d455ccfca2bde",PROFILE_SIZE,PROFILE_SHA,"native-alpha-specialized-profile-overlay-v1/specialized-profile-overlay.zip"),
     "tile":("3d936cbf70874a44f1f60c55f0bb1d653a49b9c0","8ced2da9d270effac5b3fddb4b3a3a9f94322bd5",TILE_SIZE,TILE_SHA,"native-alpha-residual-tile-overlay-v1/residual-tile-overlay.zip"),
+    "pack-stem":("01869a759818f0c7f991c010455557e6d17379be","c7ad7b0ced7f35bd7c3c8c60927b4988f06f87b2",PACK_STEM_SIZE,PACK_STEM_SHA,"native-alpha-pack-stem-overlay-v1/pack-stem-overlay.zip"),
 }
 def fetch_next(sync,root,cancelled,variant):
     ref,blob,size,sha,path=_PINS[variant]
