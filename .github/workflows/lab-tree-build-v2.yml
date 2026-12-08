@@ -1,0 +1,33 @@
+name: LAB V2 direct canonical source tree build (shadow)
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['release-src/**','tools/release_v2/build_tree.py','tools/release_v2/test_build_tree.py','tools/release_v2/tree-plan.json','.github/workflows/lab-tree-build-v2.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/release_v2/test_build_tree.py
+      - name: Fetch immutable foundation and build directly from repository source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16184066200/zip" > artifact.zip
+          echo '051ed66ad29f23298db55cf8df25b3c8a89713f4bd0b6000bcddebad51e7a0e9  artifact.zip' | sha256sum -c
+          unzip -q artifact.zip -d foundation
+          python3 tools/release_v2/build_tree.py foundation/DeckBild-Lab-0.4.63.zip release-src tools/release_v2/tree-plan.json tree-built.zip --compare foundation/DeckBild-Lab-0.4.63.zip | tee tree-build.log
+          unzip -p tree-built.zip 'DeckBild Lab/dist/index.js' > index.js
+          node --check index.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-v2-direct-source-build-proof
+          path: tree-build.log
+          if-no-files-found: error
