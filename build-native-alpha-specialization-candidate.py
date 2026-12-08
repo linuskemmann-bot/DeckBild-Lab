@@ -20,14 +20,14 @@ def build(base,out):
         fixed=once(read("fixed_measurement.py").decode(),'data={"lab_version":"0.4.61"','data={"lab_version":"0.4.62"')
         report=once(read("fixed_report.py").decode(),'"0.4.54","0.4.55","0.4.56","0.4.57","0.4.58","0.4.59","0.4.60","0.4.61")','"0.4.54","0.4.55","0.4.56","0.4.57","0.4.58","0.4.59","0.4.60","0.4.61","0.4.62")')
         report=once(report,'"0.4.55","0.4.56","0.4.57","0.4.58","0.4.59","0.4.60","0.4.61")','"0.4.55","0.4.56","0.4.57","0.4.58","0.4.59","0.4.60","0.4.61","0.4.62")')
-        main=once(read("main.py").decode(),"from native_alpha_private_probe import ComparisonPrivateNativeAlphaProbe","from native_alpha_private_probe import SpecializationPrivateNativeAlphaProbe")
-        main=once(main,"self.alpha_probe=ComparisonPrivateNativeAlphaProbe(","self.alpha_probe=SpecializationPrivateNativeAlphaProbe(")
+        main=once(read("main.py").decode(),"from native_alpha_private_probe import ComparisonPrivateNativeAlphaProbe","from native_alpha_private_probe import ProfilePrivateNativeAlphaProbe")
+        main=once(main,"self.alpha_probe=ComparisonPrivateNativeAlphaProbe(","self.alpha_probe=ProfilePrivateNativeAlphaProbe(")
         changes={PREFIX+"main.py":main.encode(),PREFIX+"dist/index.js":ui.encode(),PREFIX+"fixed_measurement.py":fixed.encode(),PREFIX+"fixed_report.py":report.encode(),
                  **{PREFIX+n:(HERE/n).read_bytes() for n in ("native_alpha_probe.py","native_alpha_probe_child.py","native_alpha_private_probe.py")}}
         for n in ("plugin.json","package.json"):
             d=json.loads(read(n));assert d["version"]=="0.4.61";d["version"]="0.4.62"
             changes[PREFIX+n]=(json.dumps(d,indent=2)+"\n").encode()
-        add={PREFIX+n:(HERE/n).read_bytes() for n in ("native_alpha_specialization.py","native_alpha_specialization_fetch.py")}
+        add={PREFIX+n:(HERE/n).read_bytes() for n in ("native_alpha_specialization.py","native_alpha_specialization_fetch.py","native_alpha_stage_profile.py","native_alpha_stage_profile_fetch.py","native_stage_timing_receipt.py")}
         assert set(changes)<=set(original) and not set(add)&set(original)
         out.parent.mkdir(parents=True,exist_ok=True)
         with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED,compresslevel=5) as z:
@@ -42,7 +42,7 @@ def build(base,out):
             assert z.testzip() is None
             for n in z.namelist():
                 if n.endswith(".py"):ast.parse(z.read(n).decode("utf-8-sig"))
-            assert not any(n.endswith(("hardware-review.zip","fused-overlay.zip","fused-dxgi.dll","specialization-overlay.zip","specialized-dxgi.dll")) for n in z.namelist())
+            assert not any(n.endswith(("hardware-review.zip","fused-overlay.zip","fused-dxgi.dll","specialization-overlay.zip","specialized-dxgi.dll","stage-timing-overlay.zip","timing-dxgi.dll","timing-alpha-native-owner.exe")) for n in z.namelist())
             z.extractall(out.parent/"fixture")
         print("NATIVE_SPECIALIZATION_CANDIDATE",json.dumps({"version":"0.4.62","changed":sorted(changes),"added":sorted(add),"native_payload_public":False,"runtime_approved":False}))
 if __name__=="__main__":build(*map(Path,sys.argv[1:]))
