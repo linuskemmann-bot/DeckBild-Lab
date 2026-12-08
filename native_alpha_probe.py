@@ -9,7 +9,8 @@ from native_alpha_probe_package import ARCHIVE_SHA,ARCHIVE_SIZE
 from native_alpha_probe_diagnostic import canonical_diagnostic
 from native_alpha_contents_fetch import canonical_download
 from native_alpha_supervisor_diagnostic import canonical as canonical_supervisor,StderrSignals,summarize
-from native_alpha_comparison import canonical as canonical_comparison,failure as comparison_failure
+from native_alpha_comparison import canonical as canonical_comparison,failure as comparison_failure,OVERLAY_SHA as REFERENCE_SHA
+from native_alpha_specialization import canonical as canonical_specialization,failure as specialization_failure
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
           "graphics_session_missing","payload_download_failed","control_timeout","control_failed","control_invalid","probe_timeout",
@@ -34,7 +35,11 @@ def canonical(r):
             return dict(r,diagnostic=d)
         return dict(r)
     extra={"adapter","pci_id_corroborated","proton","strategy","model_ms","within_2ms","changed_pixels","mean_rgb_delta","max_rgb_delta","last_reset_bit_exact"}
-    if "comparison" in r:extra.add("comparison")
+    if "reference_overlay_sha256" in r:
+        if r["reference_overlay_sha256"]!=REFERENCE_SHA or "comparison" in r:raise ValueError("reference identity")
+        extra.add("reference_overlay_sha256")
+        if "specialization" in r:extra.add("specialization")
+    elif "comparison" in r:extra.add("comparison")
     if r.get("status")!="passed" or set(r)!=COMMON|extra:raise ValueError("schema")
     a=r["adapter"]
     if type(a) is not dict or set(a)!={"vendor","device","software_flag"} or any(type(v) is not int for v in a.values()) or a["vendor"]!=4098 or not 0<a["device"]<=65535 or a["software_flag"]!=0:raise ValueError("adapter")
@@ -43,6 +48,10 @@ def canonical(r):
     cost,mean,maximum=(r[k] for k in ("model_ms","mean_rgb_delta","max_rgb_delta"))
     if any(type(x) not in (float,int) or not math.isfinite(x) or x<=0 for x in (cost,mean,maximum)) or mean>maximum:raise ValueError("metrics")
     if r["within_2ms"] is not (cost<=2) or type(r["changed_pixels"]) is not int or not 0<r["changed_pixels"]<=1280*800:raise ValueError("metrics")
+    if "specialization" in r:
+        c=canonical_specialization(r["specialization"])
+        if c["status"]!="failed" and (c["adapter"]!=a or c["reference_model_ms"]!=cost or c["reference_within_2ms"] is not r["within_2ms"]):raise ValueError("specialization reference mismatch")
+        return dict(r,specialization=c)
     if "comparison" in r:
         c=canonical_comparison(r["comparison"])
         if c["status"]!="failed" and (c["adapter"]!=a or c["baseline_model_ms"]!=cost or c["baseline_within_2ms"] is not r["within_2ms"]):raise ValueError("comparison baseline mismatch")
@@ -152,7 +161,7 @@ class NativeAlphaProbe(HardwareBenchmark):
                 phase=self.worker_stage;self.worker_phase("invalid_receipt")
                 if report is not None or self.checkpoint is not None:raise ValueError("checkpoint order")
                 cp=canonical(json.loads(s.partition("=")[2]))
-                if cp["status"]!="passed" or "comparison" in cp:raise ValueError("invalid checkpoint")
+                if cp["status"]!="passed" or "comparison" in cp or "specialization" in cp:raise ValueError("invalid checkpoint")
                 self.checkpoint=cp;self.worker_phase(phase)
             elif s.startswith("alpha_probe_json="):
                 phase=self.worker_stage;self.worker_phase("invalid_receipt")
@@ -161,12 +170,16 @@ class NativeAlphaProbe(HardwareBenchmark):
         self.worker_exit=await p.wait()
         if self.worker_exit!=0:self.worker_phase("child_exit");raise ValueError("child failure")
         if report is None:self.worker_phase("no_report");raise ValueError("child report missing")
-        if self.checkpoint is not None and ("comparison" not in report or {k:v for k,v in report.items() if k!="comparison"}!=self.checkpoint):
-            self.worker_phase("invalid_receipt");raise ValueError("checkpoint changed")
+        if self.checkpoint is not None:
+            key="specialization" if "reference_overlay_sha256" in self.checkpoint else "comparison"
+            if key not in report or {k:v for k,v in report.items() if k!=key}!=self.checkpoint:
+                self.worker_phase("invalid_receipt");raise ValueError("checkpoint changed")
         self.report=report
         self.progress="Messung beendet" if report["status"]=="passed" else report["failure_code"]
     def interrupted_report(self,code):
-        if self.checkpoint is not None:return canonical(dict(self.checkpoint,comparison=comparison_failure("comparison_interrupted")))
+        if self.checkpoint is not None:
+            if "reference_overlay_sha256" in self.checkpoint:return canonical(dict(self.checkpoint,specialization=specialization_failure("comparison_interrupted")))
+            return canonical(dict(self.checkpoint,comparison=comparison_failure("comparison_interrupted")))
         r=self.failure(code)
         if code=="supervisor_failed":return canonical(dict(r,supervisor_diagnostic=summarize(self.worker_stage,self.worker_exit,self.worker_entered,self.worker_stderr,self.worker_reason,self.worker_last_stage)))
         return r
