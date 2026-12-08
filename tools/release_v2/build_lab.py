@@ -103,7 +103,9 @@ def build(base,source,manifest,out):
                 a,b=s.index(op["start"]),s.index(op["end"])
                 require(a<b,"fragment order")
                 fragment=source_bytes(source,op["source"]).decode("utf-8")
-                require(fragment.startswith(op["start"]),"fragment signature")
+                require(fragment.count(op["start"])==1,"fragment signature")
+                preamble=fragment[:fragment.index(op["start"])]
+                require(all(not line.strip() or line.lstrip().startswith("//") for line in preamble.splitlines()),"unexpected fragment preamble")
                 changes[n]=(s[:a]+fragment.rstrip()+s[b:]).encode()
         for name in ("plugin.json","package.json"):
             n=PREFIX+name;d=strict_json(old.read(n))
