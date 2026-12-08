@@ -3,7 +3,7 @@
 Not invoked by the released LAB. No network, upload or game writes.
 The caller must supply a completed, validated reference measurement.
 """
-import hashlib,json,math,shutil,stat,zipfile
+import json,math,re,shutil,stat,zipfile
 from pathlib import Path
 from native_alpha_probe_package import ARCHIVE_SHA,digest
 OVERLAY_SHA="8bc45e9e949ebf6218daa244689383e25191a3a5c25df1004dfd46cde3db163b"
@@ -62,6 +62,10 @@ def verified_report(r):
 def compare_reports(reference,optimized,devices):
     a=verified_report(reference);b=verified_report(optimized)
     require(a==b and a["device"] in devices,"PCI identity mismatch")
+    for r in (reference,optimized):
+        require(set(r["frame_sha256"])=={"0","1","2"},"frame sequence")
+        for f in r["frame_sha256"].values():
+            require(set(f)=={"bypass","probe"} and all(type(h) is str and re.fullmatch(r"[a-f0-9]{64}",h) for h in f.values()),"frame hash")
     # Compare complete three-frame output sequences in both modes, not
     # only the changed-pixel count or reset frame.
     matches=sum(reference["frame_sha256"][str(i)][mode]==optimized["frame_sha256"][str(i)][mode] for i in range(3) for mode in ("bypass","probe"))
@@ -70,29 +74,46 @@ def compare_reports(reference,optimized,devices):
                 baseline_within_2ms=reference["within_2ms"],fused_within_2ms=optimized["within_2ms"],
                 exact_frames=matches,compared_frames=6,adapter=a,fixture_only=True,runtime_approved=False,
                 physical_game_approved=False,physical_hardware_attested=False,overlay_sha256=OVERLAY_SHA)
+FAILURES={"baseline_invalid","not_idle","overlay_invalid","control_failed","control_invalid","probe_failed","probe_invalid"}
+COMMON={"schema","status","fixture_only","runtime_approved","physical_game_approved","physical_hardware_attested","overlay_sha256"}
+def failure(code):
+    return canonical(dict(schema="lab-native-alpha-comparison-v1",status="failed",failure_code=code,fixture_only=True,runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False,overlay_sha256=OVERLAY_SHA))
+def canonical(r):
+    require(type(r) is dict and r.get("schema")=="lab-native-alpha-comparison-v1" and r.get("overlay_sha256")==OVERLAY_SHA,"comparison identity")
+    require(r.get("fixture_only") is True and all(r.get(k) is False for k in ("runtime_approved","physical_game_approved","physical_hardware_attested")),"comparison approval")
+    if r.get("status")=="failed":
+        require(set(r)==COMMON|{"failure_code"} and r["failure_code"] in FAILURES,"comparison failure")
+        return dict(r)
+    extra={"baseline_model_ms","fused_model_ms","baseline_within_2ms","fused_within_2ms","exact_frames","compared_frames","adapter"}
+    require(set(r)==COMMON|extra and r.get("status") in ("passed","output_mismatch"),"comparison schema")
+    require(type(r["exact_frames"]) is int and 0<=r["exact_frames"]<=6 and type(r["compared_frames"]) is int and r["compared_frames"]==6,"comparison frames")
+    require((r["exact_frames"]==6)==(r["status"]=="passed"),"comparison parity")
+    for variant in ("baseline","fused"):
+        cost=r[variant+"_model_ms"];require(type(cost) in (float,int) and math.isfinite(cost) and cost>0,"comparison timing")
+        require(r[variant+"_within_2ms"] is (cost<=2),"comparison threshold")
+    a=r["adapter"]
+    require(type(a) is dict and set(a)=={"vendor","device","software_flag"} and all(type(v) is int for v in a.values()) and a["vendor"]==4098 and 0<a["device"]<=65535 and a["software_flag"]==0,"comparison adapter")
+    return dict(r)
 def compare_after_baseline(root,package,overlay,verify,reference,devices,idle,run_mode,steam,exe,strategy,env):
     root,package=Path(root),Path(package)
-    a=verified_report(reference)
-    require(a["device"] in devices,"baseline PCI identity")
-    # The baseline receipt is not enough: verify it again against retained
-    # output files before executing a second DLL.
-    require(verify.verify(root)==reference,"baseline files changed")
-    require(idle(),"not idle")
-    candidate=root/"fused-package"
-    stage_fused(overlay,package,candidate)
-    results=root/"fused-results";results.mkdir(mode=0o700)
+    phase="baseline_invalid"
     try:
-        require(idle(),"not idle before control")
-        require(run_mode(results,candidate,"bypass",steam,exe,strategy,env)==0,"fused control failed")
-        adapter,_=verify.receipts(results/"bypass/stdout.log","bypass")
+        a=verified_report(reference)
+        require(a["device"] in devices,"baseline PCI identity")
+        # Revalidate retained output files; don't trust a naked receipt.
+        require(verify.verify(root)==reference,"baseline files changed")
+        phase="not_idle";require(idle(),"not idle")
+        phase="overlay_invalid";candidate=root/"fused-package"
+        stage_fused(overlay,package,candidate)
+        results=root/"fused-results";results.mkdir(mode=0o700)
+        phase="not_idle";require(idle(),"not idle before control")
+        phase="control_failed";require(run_mode(results,candidate,"bypass",steam,exe,strategy,env)==0,"fused control failed")
+        phase="control_invalid";adapter,_=verify.receipts(results/"bypass/stdout.log","bypass")
         require(adapter==a,"fused control adapter mismatch")
         for i in range(3):verify.read_frame(results/"bypass"/f"out-{i}.f32")
-        require(idle(),"not idle before fused probe")
-        require(run_mode(results,candidate,"probe",steam,exe,strategy,env)==0,"fused probe failed")
-        require(idle(),"not idle after probe")
-        return compare_reports(reference,verify.verify(results),devices)
-    finally:
-        # The existing worker owns its outer temp directory. Keep its process
-        # cleanup contract; no raw output is included in this scalar report.
-        # Do not retry after an unsuccessful launch.
-        pass
+        phase="not_idle";require(idle(),"not idle before fused probe")
+        phase="probe_failed";require(run_mode(results,candidate,"probe",steam,exe,strategy,env)==0,"fused probe failed")
+        phase="not_idle";require(idle(),"not idle after probe")
+        phase="probe_invalid";return canonical(compare_reports(reference,verify.verify(results),devices))
+    except Exception:
+        return failure(phase)
