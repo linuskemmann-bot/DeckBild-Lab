@@ -24,8 +24,10 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
     const report=probe?.report;
     const comparison=report?.comparison;
     const specialized=report?.specialization;
+    const profile=report?.stage_profile;
+    const stageNames=["Historienkopie","Eingabeaufbereitung","Erste neuronale Schicht","Residualblock 1","Residualblock 2","RGB-Rekonstruktion","Komposition"];
     return SP_JSX.jsxs(DFL.PanelSection,{title:"V11 · Hardwarevergleich (Review)",children:[
-        info("Automatisch über Messung starten bei geschlossenem Spiel. Privater Download ca. 134 MB. Fusion gegen neue Spezialisierung; keine erneute Originalmessung, wenn die Fusion verfügbar ist."),
+        info("Automatisch über Messung starten bei geschlossenem Spiel. Privater Download ca. 141 MB. Fusion gegen Spezialisierung und separate Detailmessung der Fusion."),
         metric("Status",probe?(labels[probe.state]??"Unbekannt"):"Backend nicht verfügbar"),
         probe?.progress&&running&&info(probe.progress),
         !probe?.ready&&probe&&info("Private LAB-Verbindung fehlt."),
@@ -39,6 +41,12 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
         specialized&&specialized.status!=="failed"&&metric("Bitgleiche Frames",String(specialized.exact_frames)+" / 6"),
         specialized?.status==="failed"&&info("Fusion erhalten; Spezialisierung nicht abgeschlossen: "+({comparison_interrupted:"Unterbrochen",overlay_download_failed:"Zusatzdownload",overlay_invalid:"Zusatzpaket ungültig",not_idle:"Gerät nicht im Leerlauf",baseline_invalid:"Referenzprüfung",control_failed:"Kontrolllauf",control_invalid:"Kontrollnachweis",probe_failed:"Modelllauf",probe_invalid:"Modellnachweis"})[specialized.failure_code]),
         specialized?.download_diagnostic&&metric("Zusatzdownload",specialized.download_diagnostic.stage+" · "+specialized.download_diagnostic.reason+(specialized.download_diagnostic.http_status?" · HTTP "+specialized.download_diagnostic.http_status:"")),
+        profile&&metric("Fusion · Detailmessung",profile.status==="passed"?"Bildgleich":profile.status==="output_mismatch"?"Abweichende Ausgabe":"Nicht abgeschlossen"),
+        profile?.status==="passed"&&metric("Instrumentierte Einzelprobe",profile.profile_model_ms.toFixed(3)+" ms"),
+        ...(profile?.status==="passed"?stageNames.map((name,i)=>metric(name,(1000*profile.timing.stage_ticks[i]/profile.timing.frequency).toFixed(3)+" ms")):[]),
+        profile?.status==="failed"&&info("Vergleich bleibt erhalten; Detailmessung nicht abgeschlossen: "+({comparison_interrupted:"Unterbrochen",overlay_download_failed:"Zusatzdownload",overlay_invalid:"Zusatzpaket ungültig",not_idle:"Gerät nicht im Leerlauf",baseline_invalid:"Referenzprüfung",control_failed:"Kontrolllauf",control_invalid:"Kontrollnachweis",probe_failed:"Modelllauf",probe_invalid:"Modellnachweis"})[profile.failure_code]),
+        profile?.download_diagnostic&&metric("Profiling-Download",profile.download_diagnostic.stage+" · "+profile.download_diagnostic.reason+(profile.download_diagnostic.http_status?" · HTTP "+profile.download_diagnostic.http_status:"")),
+        profile?.status==="passed"&&info("Zeitstempelabschnitte der instrumentierten Fusion; nicht die Laufzeit der Spezialisierung. Die Instrumentierung kann die Gesamtlaufzeit beeinflussen."),
         comparison&&metric("Vergleich",comparison.status==="passed"?"Bildgleich":comparison.status==="output_mismatch"?"Abweichende Ausgabe":"Nicht abgeschlossen"),
         comparison&&comparison.status!=="failed"&&metric("Optimierte Modelllaufzeit",comparison.fused_model_ms.toFixed(3)+" ms"),
         comparison?.status==="passed"&&metric("Zeitänderung (Einzelprobe)",((comparison.fused_model_ms/comparison.baseline_model_ms-1)*100).toFixed(1)+" %"),
