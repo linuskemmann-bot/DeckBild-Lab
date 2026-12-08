@@ -1,0 +1,65 @@
+name: Publish LAB 0.4.62 code-only comparison and profiling
+on:
+  push:
+    branches: [experimental/v11-specialization-lab-2026-12-08]
+    paths: ['.github/workflows/publish-native-alpha-specialization.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: lab-release-0.4.62
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild-Lab
+      CANDIDATE_SHA: d290fecf3144e7d96335f791cee0f2734d29f108
+      ZIP_SHA: 43124089db2b2e772aee40062bf8542cc10021a5a4c8f1d03f12766c8db1043b
+    steps:
+      - name: Fetch exact successful code-only candidate
+        run: |
+          set -euo pipefail
+          # Private repository runs 48081413525 and 48081566965 and authenticated
+          # fetch checks 48079564618/48081091491 independently verified before
+          # committing this publish workflow. Public token cannot read private CI.
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48076347497 | jq -e '.conclusion=="success" and .head_sha=="24c2e15b70f8c3202f4f8461e5f52cd9a32e483d"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48077841615 | jq -e '.conclusion=="success" and .head_sha=="95323e6ddef154137f2505f53842f60e13be2ffb"'
+          gh api "repos/$GH_REPO/actions/runs/48080978639" | jq -e '.conclusion=="success" and .head_sha=="d290fecf3144e7d96335f791cee0f2734d29f108"'
+          gh api "repos/$GH_REPO/actions/artifacts/16176628992" | jq -e '.expired==false and .digest=="sha256:4d46454b9f12e1f1c93ed301a39f52d015a6ad6d7ef045e032f3e4ab7a8f43cb" and .workflow_run.id==48080978639'
+          gh api "repos/$GH_REPO/actions/artifacts/16176628992/zip" > candidate.zip
+          echo '4d46454b9f12e1f1c93ed301a39f52d015a6ad6d7ef045e032f3e4ab7a8f43cb  candidate.zip' | sha256sum -c
+          unzip -q candidate.zip -d release
+          (cd release && sha256sum -c SHA256SUMS)
+          echo "$ZIP_SHA  release/DeckBild-Lab-0.4.62.zip" | sha256sum -c
+          jq -e --arg sha "$ZIP_SHA" '.status=="passed" and .package_sha256==$sha and .runtime_approved==false and .published==false' release/updater-preflight.json
+          python3 - <<'PY'
+          import zipfile,json,pathlib
+          p=pathlib.Path("release/DeckBild-Lab-0.4.62.zip")
+          assert p.stat().st_size==1871271
+          with zipfile.ZipFile(p) as z:
+              assert not any(n.endswith(("hardware-review.zip","fused-overlay.zip","fused-dxgi.dll","specialization-overlay.zip","specialized-dxgi.dll","stage-timing-overlay.zip","timing-dxgi.dll","timing-alpha-native-owner.exe")) for n in z.namelist())
+              assert json.loads(z.read("DeckBild Lab/plugin.json"))["version"]=="0.4.62"
+              assert all("DeckBild Lab/"+n in z.namelist() for n in ("native_alpha_specialization.py","native_alpha_specialization_fetch.py","native_alpha_stage_profile.py","native_alpha_stage_profile_fetch.py","native_stage_timing_receipt.py"))
+          print("PUBLIC_PACKAGE_NO_NATIVE_PAYLOAD")
+          PY
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.4.61"'
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e 'all(.[]; .tag_name!="v0.4.62") and any(.[]; .tag_name=="v0.4.57" and .draft==true)'
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.4.62" >/dev/null 2>&1; then echo 'Refusing to reuse tag'; exit 1; fi
+      - name: Publish only verified LAB code and verify latest
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          ## LAB 0.4.62 – V11 Spezialisierung und GPU-Detailmessung
+          Keine Spielaktivierung. DeckBild 0.3.95 unverändert. Native Review-Pakete bleiben privat.
+          - Direktvergleich der bereits auf dem Steam Deck gemessenen Fusion mit der neuen Shader-Spezialisierung, sofern das Referenzpaket verfügbar ist.
+          - Separater instrumentierter Fusion-Lauf mit sieben GPU-Zeitintervallen. Nicht als uninstrumentierte oder spezialisierte Laufzeit interpretieren.
+          - Ein vorhandener Messknopf, private Downloads insgesamt ca. 141 MB, keine zusätzliche Installation oder Spielstart für die nativen Proben.
+          - 137/137 Regressionstests, Direct Updater, reale authentifizierte CI-Abrufe, Software-Wine-Gesamtlauf 18 Frames/12 bitgleiche Paare und eine Timingquittung, Root-zu-Nonroot-Übergabe bestanden.
+          - Die neue Spezialisierung und Detailmessung sind noch nicht auf physischer RDNA2-Hardware geprüft. Keine Laufzeit- oder Spielzulassung.
+          EOF
+          gh release create v0.4.62 release/DeckBild-Lab-0.4.62.zip release/SHA256SUMS --target "$CANDIDATE_SHA" --latest --title 'DeckBild-Lab 0.4.62 – V11 Spezialisierung und GPU-Detailmessung' --notes-file notes.md
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$ZIP_SHA" 'select(.tag_name=="v0.4.62" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-Lab-0.4.62.zip" and .digest==$digest)) | {id,html_url,tag_name,draft,prerelease,assets:[.assets[]|{name,digest,size}]}'
+          echo 'LAB_0_4_62_LATEST_VERIFIED'
