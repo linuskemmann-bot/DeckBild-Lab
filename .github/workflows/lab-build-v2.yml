@@ -1,0 +1,44 @@
+name: LAB V2 manifest-driven build and release replay (shadow only)
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['tools/release_v2/**','.github/workflows/lab-build-v2.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/release_v2/test_build_lab.py
+      - name: Fetch exact two qualified packages for shadow reproduction
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p replay/base replay/expected
+          fetch() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$1" | jq -e --arg d "sha256:$2" --argjson run "$3" '.expired==false and .digest==$d and .workflow_run.id==$run'
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" > "$4/artifact.zip"
+            echo "$2  $4/artifact.zip" | sha256sum -c
+            unzip -q "$4/artifact.zip" -d "$4"
+          }
+          fetch 16176628992 4d46454b9f12e1f1c93ed301a39f52d015a6ad6d7ef045e032f3e4ab7a8f43cb 48080978639 replay/base
+          fetch 16184066200 051ed66ad29f23298db55cf8df25b3c8a89713f4bd0b6000bcddebad51e7a0e9 48095513162 replay/expected
+          echo '43124089db2b2e772aee40062bf8542cc10021a5a4c8f1d03f12766c8db1043b  replay/base/DeckBild-Lab-0.4.62.zip' | sha256sum -c
+          echo '9176e451cd8032050cd944be292ca9f047aede10f107a69bc960204036917e8b  replay/expected/DeckBild-Lab-0.4.63.zip' | sha256sum -c
+      - name: Rebuild without version-specific Python builder
+        run: |
+          set -euo pipefail
+          python3 tools/release_v2/build_lab.py replay/base/DeckBild-Lab-0.4.62.zip . tools/release_v2/replay-0.4.63.json replay/rebuilt.zip --compare replay/expected/DeckBild-Lab-0.4.63.zip | tee replay/replay.log
+          unzip -p replay/rebuilt.zip 'DeckBild Lab/dist/index.js' > replay/index.js
+          node --check replay/index.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-v2-shadow-replay-evidence
+          path: replay/replay.log
+          if-no-files-found: error
