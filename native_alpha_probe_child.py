@@ -16,6 +16,7 @@ from hardware_benchmark_child import active_steam_app,enough_memory
 from fsr_launch_matrix import candidates,command,context,win
 from fsr_graphics_env import graphics_env
 from native_alpha_probe_diagnostic import diagnose
+from native_alpha_comparison import compare_after_baseline
 
 def idle():
     return not active_steam_app() and enough_memory()
@@ -98,6 +99,12 @@ def main():
                     "model_ms":r["model_ms"],"within_2ms":r["within_2ms"],"changed_pixels":r["changed_pixels"],
                     "mean_rgb_delta":r["mean_rgb_delta"],"max_rgb_delta":r["max_rgb_delta"],"last_reset_bit_exact":r["last_reset_bit_exact"]}
         except Exception:return fail("probe_invalid",diagnostic("probe",0))
+        overlay=Path(sys.argv[1])/"fused-overlay.zip"
+        # Review only. A supervisor must supply this exact optional archive.
+        # If absent, the original one-button reference path is unchanged.
+        if overlay.exists() or overlay.is_symlink():
+            print("alpha_probe_progress=comparison",flush=True)
+            report["comparison"]=compare_after_baseline(root,package,overlay,verify,r,devices,idle,run_mode,steam,exe,strategy,local)
     # Only small fixed scalar fields, no paths/raw logs/frames. No upload here.
     print("alpha_probe_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":
