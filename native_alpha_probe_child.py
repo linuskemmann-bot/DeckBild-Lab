@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 
+if __name__=="__main__":print("alpha_probe_progress=entered",flush=True)
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from native_alpha_probe_package import stage,ARCHIVE_SHA
 from hardware_benchmark_child import active_steam_app,enough_memory
@@ -55,6 +56,7 @@ def main():
     if not devices:return fail("amd_pci_missing")
     with tempfile.TemporaryDirectory(prefix=".deckbild-native-alpha-",dir=home) as tmp:
         root=Path(tmp);package=root/"package"
+        print("alpha_probe_progress=staging",flush=True)
         try:
             stage(Path(sys.argv[1])/"hardware-review.zip",package)
             spec=importlib.util.spec_from_file_location("native_alpha_verify",package/"verify-alpha-native-hardware-probe.py")
@@ -78,6 +80,7 @@ def main():
         def diagnostic(mode,rc):
             return diagnose(root/mode/"stdout.log",mode,kind,strategy,rc,g)
         if not idle():return fail("idle_or_memory")
+        print("alpha_probe_progress=control",flush=True)
         rc=run_mode(root,package,"bypass",steam,exe,strategy,local)
         if rc!=0:return fail("control_timeout" if rc==-124 else "control_failed",diagnostic("bypass",rc))
         try:
