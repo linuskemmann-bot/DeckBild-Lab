@@ -1,0 +1,41 @@
+name: Reproduce actual released LAB worker startup under non-root
+on:
+  push:
+    branches: [experimental/native-alpha-supervisor-fix-2026-12-08]
+    paths: ['.github/workflows/native-alpha-startup-reproduction.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch and verify exact public 0.4.60 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/16152440552/zip > release-artifact.zip
+          echo '07f41a661f291337d23179b2770c7373fe1f9f8c071ec84e2b5203b5707a99c0  release-artifact.zip' | sha256sum -c
+          unzip -q release-artifact.zip -d release
+          echo '2403e5dd159f10793b8361294e1b54db460d7681d5f45a0ed5e4bf61b69820ee  release/DeckBild-Lab-0.4.60.zip' | sha256sum -c
+          mkdir -p /tmp/lab-real-release /tmp/lab-payload
+          unzip -q release/DeckBild-Lab-0.4.60.zip -d /tmp/lab-real-release
+          sudo useradd -m -s /bin/bash labreview
+      - name: Real isolated Python invocation as non-root, same as LAB
+        run: |
+          set -euo pipefail
+          set +e
+          sudo -u labreview env -i HOME=/home/labreview PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/python3 -I -u '/tmp/lab-real-release/DeckBild Lab/native_alpha_probe_child.py' /tmp/lab-payload > /tmp/child-stdout.txt 2> /tmp/child-stderr.txt
+          rc=$?
+          set -e
+          printf 'RELEASE_WORKER_EXIT=%s\n' "$rc"
+          cat /tmp/child-stdout.txt /tmp/child-stderr.txt
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('/tmp/child-stdout.txt')
+          rows=[json.loads(l.split('=',1)[1]) for l in p.read_text().splitlines() if l.startswith('alpha_probe_json=')]
+          assert len(rows)==1 and rows[0]['status']=='failed' and rows[0]['failure_code'] in ('amd_pci_missing','idle_or_memory'),rows
+          print('NONROOT_STARTUP_GUARDS_PASS')
+          PY
