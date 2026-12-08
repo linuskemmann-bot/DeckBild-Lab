@@ -63,3 +63,31 @@ class ComparisonPrivateNativeAlphaProbe(PrivateNativeAlphaProbe):
         error=getattr(self,"overlay_failure",None)
         if error is not None and self.report["status"]=="passed" and "comparison" not in self.report:
             self.report=canonical(dict(self.report,comparison=error))
+
+class SpecializationPrivateNativeAlphaProbe(ComparisonPrivateNativeAlphaProbe):
+    """Use only the fusion reference and the new specialization when available."""
+    async def fetch_optional(self):
+        from native_alpha_specialization_fetch import fetch_specialized
+        from native_alpha_specialization import canonical as canonical_specialization,failure
+        self.specialization_failure=None
+        await super().fetch_optional()
+        if self.overlay_failure is not None:return
+        self.progress="Privates V11-Spezialisierungspaket wird geprüft"
+        stop=threading.Event()
+        task=asyncio.create_task(asyncio.to_thread(fetch_specialized,self.box.sync,self.root,stop))
+        try:await asyncio.shield(task)
+        except asyncio.CancelledError:
+            stop.set()
+            try:await task
+            except Exception:pass
+            raise
+        except DownloadFailure as e:
+            self.specialization_failure=canonical_specialization(dict(failure("overlay_download_failed"),download_diagnostic=e.diagnostic))
+        except Exception:
+            self.specialization_failure=failure("overlay_download_failed")
+    async def read_result(self):
+        from native_alpha_probe import canonical
+        await super().read_result()
+        error=getattr(self,"specialization_failure",None)
+        if error is not None and self.report["status"]=="passed" and "reference_overlay_sha256" in self.report and "specialization" not in self.report:
+            self.report=canonical(dict(self.report,specialization=error))
