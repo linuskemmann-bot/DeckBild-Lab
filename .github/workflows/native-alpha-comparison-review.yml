@@ -1,0 +1,60 @@
+name: REVIEW ONLY qualify optional native V11 comparison
+on:
+  push:
+    branches: [experimental/native-alpha-comparison-2026-12-08]
+    paths: ['.github/workflows/native-alpha-comparison-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run existing and additional scalar/flow regressions
+        run: |
+          set -euo pipefail
+          python3 -m py_compile native_alpha_comparison.py native_alpha_probe_child.py native_alpha_probe.py
+          for test in test_native_alpha_probe.py test_native_alpha_lifecycle.py test_native_alpha_diagnostic.py test_native_alpha_private.py test_native_alpha_one_button.py test_fixed_measurement.py test_native_alpha_comparison.py; do python3 "$test"; done
+      - name: Stage actual qualified reference and optional DLL overlay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48022828958 | jq -e '.conclusion=="success" and .head_sha=="fb19167d17a571c964b05cb05d274b77635ac81c"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/16150057918 | jq -e '.expired==false and .workflow_run.id==48022828958 and .digest=="sha256:a655f798a06b085b2231eef1420be0412c8ced1172aa92179238d9bdf5eff942"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/16150057918/zip > overlay-artifact.zip
+          echo 'a655f798a06b085b2231eef1420be0412c8ced1172aa92179238d9bdf5eff942  overlay-artifact.zip' | sha256sum -c
+          unzip -q overlay-artifact.zip -d overlay
+          (cd overlay && sha256sum -c SHA256SUMS)
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15979056424/zip > hardware-review.zip
+          echo 'a374776f5b432527f3d05b7c727decf5c7e099c370ea94da3a45eeb7edebc4e9  hardware-review.zip' | sha256sum -c
+          python3 - <<'PY'
+          import json,tempfile,pathlib
+          from native_alpha_probe_package import stage,digest
+          from native_alpha_comparison import stage_fused,MANIFEST
+          with tempfile.TemporaryDirectory() as name:
+              root=pathlib.Path(name);base=root/"package";opt=root/"fused-package"
+              m=stage(pathlib.Path("hardware-review.zip"),base)
+              p=stage_fused(pathlib.Path("overlay/fused-overlay.zip"),base,opt)
+              assert p==MANIFEST
+              before=m["files"]
+              assert all(digest(base/n)==h for n,h in before.items())
+              assert all(digest(opt/n)==h for n,h in before.items() if n.startswith("fixture/") and n!="fixture/dxgi.dll")
+              assert digest(opt/"fixture/dxgi.dll")==p["fused_dll_sha256"]
+              print("EXACT_COMPARISON_OVERLAY_STAGE_PASS",len(before),len(list((opt/"fixture").iterdir())))
+          PY
+      - name: Mark review evidence only
+        run: |
+          mkdir -p evidence
+          printf '%s\n' 'Exact existing reference archive and separate fused DLL verified. Optional comparison code is not deployed; no private download on device or physical GPU execution.' > evidence/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-alpha-comparison-review-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
