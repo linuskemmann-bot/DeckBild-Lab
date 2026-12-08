@@ -23,14 +23,22 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
     const info=(message)=>row(SP_JSX.jsx("div",{style:note,children:message}));
     const report=probe?.report;
     const comparison=report?.comparison;
+    const specialized=report?.specialization;
     return SP_JSX.jsxs(DFL.PanelSection,{title:"V11 · Hardwarevergleich (Review)",children:[
-        info("Automatisch über Messung starten bei geschlossenem Spiel. Privater Download ca. 127 MB."),
+        info("Automatisch über Messung starten bei geschlossenem Spiel. Privater Download ca. 134 MB. Fusion gegen neue Spezialisierung; keine erneute Originalmessung, wenn die Fusion verfügbar ist."),
         metric("Status",probe?(labels[probe.state]??"Unbekannt"):"Backend nicht verfügbar"),
         probe?.progress&&running&&info(probe.progress),
         !probe?.ready&&probe&&info("Private LAB-Verbindung fehlt."),
-        report?.status==="passed"&&metric("Modelllaufzeit",report.model_ms.toFixed(3)+" ms"),
+        report?.status==="passed"&&metric(report.reference_overlay_sha256?"Fusion · Referenz":"Original · Referenz",report.model_ms.toFixed(3)+" ms"),
         report?.status==="passed"&&metric("Ziel ≤ 2 ms",report.within_2ms?"Erreicht":"Überschritten"),
         report?.status==="passed"&&metric("FSR-Reset identisch",report.last_reset_bit_exact?"Ja":"Nein"),
+        specialized&&metric("Spezialisierung",specialized.status==="passed"?"Bildgleich":specialized.status==="output_mismatch"?"Abweichende Ausgabe":"Nicht abgeschlossen"),
+        specialized&&specialized.status!=="failed"&&metric("Neue Modelllaufzeit",specialized.specialized_model_ms.toFixed(3)+" ms"),
+        specialized?.status==="passed"&&metric("Zeitänderung (Einzelprobe)",((specialized.specialized_model_ms/specialized.reference_model_ms-1)*100).toFixed(1)+" %"),
+        specialized&&specialized.status!=="failed"&&metric("Spezialisierung ≤ 2 ms",specialized.specialized_within_2ms?"Erreicht":"Überschritten"),
+        specialized&&specialized.status!=="failed"&&metric("Bitgleiche Frames",String(specialized.exact_frames)+" / 6"),
+        specialized?.status==="failed"&&info("Fusion erhalten; Spezialisierung nicht abgeschlossen: "+({comparison_interrupted:"Unterbrochen",overlay_download_failed:"Zusatzdownload",overlay_invalid:"Zusatzpaket ungültig",not_idle:"Gerät nicht im Leerlauf",baseline_invalid:"Referenzprüfung",control_failed:"Kontrolllauf",control_invalid:"Kontrollnachweis",probe_failed:"Modelllauf",probe_invalid:"Modellnachweis"})[specialized.failure_code]),
+        specialized?.download_diagnostic&&metric("Zusatzdownload",specialized.download_diagnostic.stage+" · "+specialized.download_diagnostic.reason+(specialized.download_diagnostic.http_status?" · HTTP "+specialized.download_diagnostic.http_status:"")),
         comparison&&metric("Vergleich",comparison.status==="passed"?"Bildgleich":comparison.status==="output_mismatch"?"Abweichende Ausgabe":"Nicht abgeschlossen"),
         comparison&&comparison.status!=="failed"&&metric("Optimierte Modelllaufzeit",comparison.fused_model_ms.toFixed(3)+" ms"),
         comparison?.status==="passed"&&metric("Zeitänderung (Einzelprobe)",((comparison.fused_model_ms/comparison.baseline_model_ms-1)*100).toFixed(1)+" %"),
