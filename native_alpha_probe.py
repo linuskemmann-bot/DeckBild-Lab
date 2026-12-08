@@ -8,6 +8,7 @@ from hardware_benchmark import HardwareBenchmark
 from native_alpha_probe_package import ARCHIVE_SHA,ARCHIVE_SIZE
 from native_alpha_probe_diagnostic import canonical_diagnostic
 from native_alpha_contents_fetch import canonical_download
+from native_alpha_comparison import canonical as canonical_comparison
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
           "graphics_session_missing","payload_download_failed","control_timeout","control_failed","control_invalid","probe_timeout",
@@ -29,6 +30,7 @@ def canonical(r):
             return dict(r,diagnostic=d)
         return dict(r)
     extra={"adapter","pci_id_corroborated","proton","strategy","model_ms","within_2ms","changed_pixels","mean_rgb_delta","max_rgb_delta","last_reset_bit_exact"}
+    if "comparison" in r:extra.add("comparison")
     if r.get("status")!="passed" or set(r)!=COMMON|extra:raise ValueError("schema")
     a=r["adapter"]
     if type(a) is not dict or set(a)!={"vendor","device","software_flag"} or any(type(v) is not int for v in a.values()) or a["vendor"]!=4098 or not 0<a["device"]<=65535 or a["software_flag"]!=0:raise ValueError("adapter")
@@ -37,10 +39,14 @@ def canonical(r):
     cost,mean,maximum=(r[k] for k in ("model_ms","mean_rgb_delta","max_rgb_delta"))
     if any(type(x) not in (float,int) or not math.isfinite(x) or x<=0 for x in (cost,mean,maximum)) or mean>maximum:raise ValueError("metrics")
     if r["within_2ms"] is not (cost<=2) or type(r["changed_pixels"]) is not int or not 0<r["changed_pixels"]<=1280*800:raise ValueError("metrics")
+    if "comparison" in r:
+        c=canonical_comparison(r["comparison"])
+        if c["status"]!="failed" and (c["adapter"]!=a or c["baseline_model_ms"]!=cost or c["baseline_within_2ms"] is not r["within_2ms"]):raise ValueError("comparison baseline mismatch")
+        return dict(r,comparison=c)
     return dict(r)
 class NativeAlphaProbe(HardwareBenchmark):
     CHILD="native_alpha_probe_child.py"
-    TIMEOUT=750
+    TIMEOUT=1250 # review-only: four sequential launches may be needed
     def __init__(self,root,user,box=None):
         super().__init__(root,user,None)
         self.box=box;self.pending_receipt=None;self.receipt_key=None;self.run_id=None;self.started=None
@@ -113,6 +119,7 @@ class NativeAlphaProbe(HardwareBenchmark):
             s=line.decode("utf-8").strip()
             if s=="alpha_probe_progress=preflight":self.progress="Isolierter FSR-Kontrolltest"
             elif s=="alpha_probe_progress=probe":self.progress="Einzelner V11-Modellframe"
+            elif s=="alpha_probe_progress=comparison":self.progress="Isolierter Vergleich mit optimiertem V11"
             elif s.startswith("alpha_probe_json="):
                 if report is not None:raise ValueError("duplicate report")
                 report=canonical(json.loads(s.partition("=")[2]))
