@@ -134,10 +134,12 @@ class NativeAlphaProbe(HardwareBenchmark):
     async def read_result(self):
         p=self.process;report=None
         while True:
+            phase=self.worker_stage
+            self.worker_phase("stream")
             line=await p.stdout.readline()
-            if not line:break
+            if not line:self.worker_phase(phase);break
             if len(line)>16384:raise ValueError("oversized")
-            s=line.decode("utf-8").strip()
+            s=line.decode("utf-8").strip();self.worker_phase(phase)
             if s=="alpha_probe_progress=entered":self.worker_entered=True
             elif s=="alpha_probe_progress=staging":self.worker_phase("preflight");self.progress="Privates Testpaket wird lokal geprüft"
             elif s=="alpha_probe_progress=preflight":self.worker_phase("preflight");self.progress="Isolierter FSR-Kontrolltest"
@@ -145,19 +147,20 @@ class NativeAlphaProbe(HardwareBenchmark):
             elif s=="alpha_probe_progress=probe":self.worker_phase("probe");self.progress="Einzelner V11-Modellframe"
             elif s=="alpha_probe_progress=comparison":self.worker_phase("comparison");self.progress="Isolierter Vergleich mit optimiertem V11"
             elif s.startswith("alpha_probe_checkpoint_json="):
-                if report is not None or self.checkpoint is not None:raise ValueError("checkpoint order")
                 phase=self.worker_stage;self.worker_phase("invalid_receipt")
+                if report is not None or self.checkpoint is not None:raise ValueError("checkpoint order")
                 cp=canonical(json.loads(s.partition("=")[2]))
                 if cp["status"]!="passed" or "comparison" in cp:raise ValueError("invalid checkpoint")
                 self.checkpoint=cp;self.worker_phase(phase)
             elif s.startswith("alpha_probe_json="):
-                if report is not None:raise ValueError("duplicate report")
                 phase=self.worker_stage;self.worker_phase("invalid_receipt")
+                if report is not None:raise ValueError("duplicate report")
                 report=canonical(json.loads(s.partition("=")[2]));self.worker_phase(phase)
         self.worker_exit=await p.wait()
         if self.worker_exit!=0:self.worker_phase("child_exit");raise ValueError("child failure")
         if report is None:self.worker_phase("no_report");raise ValueError("child report missing")
-        if self.checkpoint is not None and ("comparison" not in report or {k:v for k,v in report.items() if k!="comparison"}!=self.checkpoint):raise ValueError("checkpoint changed")
+        if self.checkpoint is not None and ("comparison" not in report or {k:v for k,v in report.items() if k!="comparison"}!=self.checkpoint):
+            self.worker_phase("invalid_receipt");raise ValueError("checkpoint changed")
         self.report=report
         self.progress="Messung beendet" if report["status"]=="passed" else report["failure_code"]
     def interrupted_report(self,code):
