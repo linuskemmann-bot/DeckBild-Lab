@@ -8,6 +8,7 @@ from hardware_benchmark import HardwareBenchmark
 from native_alpha_probe_package import ARCHIVE_SHA,ARCHIVE_SIZE
 from native_alpha_probe_diagnostic import canonical_diagnostic
 from native_alpha_contents_fetch import canonical_download
+from native_alpha_supervisor_diagnostic import canonical as canonical_supervisor,StderrSignals,summarize
 from native_alpha_comparison import canonical as canonical_comparison,failure as comparison_failure
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
@@ -19,8 +20,11 @@ def canonical(r):
         raise ValueError("identity")
     if any(r.get(k) is not False for k in ("runtime_approved","physical_game_approved","physical_hardware_attested")):raise ValueError("approval")
     if r.get("status")=="failed":
-        extra={"failure_code"}|({"diagnostic"} if "diagnostic" in r else set())|({"download_diagnostic"} if "download_diagnostic" in r else set())
+        extra={"failure_code"}|({"diagnostic"} if "diagnostic" in r else set())|({"download_diagnostic"} if "download_diagnostic" in r else set())|({"supervisor_diagnostic"} if "supervisor_diagnostic" in r else set())
         if set(r)!=COMMON|extra or r["failure_code"] not in FAILURES:raise ValueError("failure")
+        if "supervisor_diagnostic" in r:
+            if r["failure_code"]!="supervisor_failed" or "diagnostic" in r or "download_diagnostic" in r:raise ValueError("supervisor phase")
+            return dict(r,supervisor_diagnostic=canonical_supervisor(r["supervisor_diagnostic"]))
         if "download_diagnostic" in r:
             if r["failure_code"]!="payload_download_failed" or "diagnostic" in r:raise ValueError("download diagnostic phase")
             return dict(r,download_diagnostic=canonical_download(r["download_diagnostic"]))
@@ -46,10 +50,27 @@ def canonical(r):
     return dict(r)
 class NativeAlphaProbe(HardwareBenchmark):
     CHILD="native_alpha_probe_child.py"
+    CAPTURE_WORKER_SIGNALS=True
     TIMEOUT=1250 # review-only: four sequential launches may be needed
     def __init__(self,root,user,box=None):
         super().__init__(root,user,None)
         self.box=box;self.pending_receipt=None;self.receipt_key=None;self.run_id=None;self.started=None;self.checkpoint=None
+        self.reset_worker_signals()
+    def reset_worker_signals(self):
+        self.worker_stage='user_guard';self.worker_entered=False;self.worker_exit=None;self.worker_reason=None;self.worker_stderr=StderrSignals()
+    def worker_phase(self,phase):self.worker_stage=phase
+    def worker_error(self,exc):
+        if isinstance(exc,asyncio.TimeoutError):self.worker_stage='timeout';self.worker_reason='timeout'
+        elif self.worker_stage=='spawn':self.worker_reason='permission' if isinstance(exc,PermissionError) else 'missing_file' if isinstance(exc,FileNotFoundError) else 'spawn'
+        elif self.worker_stage=='user_guard':self.worker_reason='user_guard'
+        if self.process is not None and self.worker_exit is None:self.worker_exit=self.process.returncode
+    async def drain_worker_stderr(self,stream):
+        try:
+            while True:
+                chunk=await stream.read(4096)
+                if not chunk:break
+                self.worker_stderr.feed(chunk)
+        finally:self.worker_stderr.clear()
     def failure(self,code):
         return canonical(dict(schema="lab-native-alpha-probe-v1",status="failed",failure_code=code,runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False,archive_sha256=ARCHIVE_SHA))
     def start(self,confirmed,active):
@@ -69,7 +90,7 @@ class NativeAlphaProbe(HardwareBenchmark):
             # Leave the journal for recovery rather than silently losing it.
             return "save_failed"
         if result=="started":
-            self.run_id=run_id;self.started=started;self.receipt_key=None;self.checkpoint=None
+            self.run_id=run_id;self.started=started;self.receipt_key=None;self.checkpoint=None;self.reset_worker_signals()
         elif self.box is not None:
             try:self.box.clear_active(run_id)
             except (OSError,ValueError):return "save_failed"
@@ -117,24 +138,33 @@ class NativeAlphaProbe(HardwareBenchmark):
             if not line:break
             if len(line)>16384:raise ValueError("oversized")
             s=line.decode("utf-8").strip()
-            if s=="alpha_probe_progress=preflight":self.progress="Isolierter FSR-Kontrolltest"
-            elif s=="alpha_probe_progress=probe":self.progress="Einzelner V11-Modellframe"
-            elif s=="alpha_probe_progress=comparison":self.progress="Isolierter Vergleich mit optimiertem V11"
+            if s=="alpha_probe_progress=entered":self.worker_entered=True
+            elif s=="alpha_probe_progress=staging":self.worker_phase("preflight");self.progress="Privates Testpaket wird lokal geprüft"
+            elif s=="alpha_probe_progress=preflight":self.worker_phase("preflight");self.progress="Isolierter FSR-Kontrolltest"
+            elif s=="alpha_probe_progress=control":self.worker_phase("control");self.progress="Isolierter FSR-Kontrolltest"
+            elif s=="alpha_probe_progress=probe":self.worker_phase("probe");self.progress="Einzelner V11-Modellframe"
+            elif s=="alpha_probe_progress=comparison":self.worker_phase("comparison");self.progress="Isolierter Vergleich mit optimiertem V11"
             elif s.startswith("alpha_probe_checkpoint_json="):
                 if report is not None or self.checkpoint is not None:raise ValueError("checkpoint order")
+                phase=self.worker_stage;self.worker_phase("invalid_receipt")
                 cp=canonical(json.loads(s.partition("=")[2]))
                 if cp["status"]!="passed" or "comparison" in cp:raise ValueError("invalid checkpoint")
-                self.checkpoint=cp
+                self.checkpoint=cp;self.worker_phase(phase)
             elif s.startswith("alpha_probe_json="):
                 if report is not None:raise ValueError("duplicate report")
-                report=canonical(json.loads(s.partition("=")[2]))
-        if await p.wait()!=0 or report is None:raise ValueError("child failure")
+                phase=self.worker_stage;self.worker_phase("invalid_receipt")
+                report=canonical(json.loads(s.partition("=")[2]));self.worker_phase(phase)
+        self.worker_exit=await p.wait()
+        if self.worker_exit!=0:self.worker_phase("child_exit");raise ValueError("child failure")
+        if report is None:self.worker_phase("no_report");raise ValueError("child report missing")
         if self.checkpoint is not None and ("comparison" not in report or {k:v for k,v in report.items() if k!="comparison"}!=self.checkpoint):raise ValueError("checkpoint changed")
         self.report=report
         self.progress="Messung beendet" if report["status"]=="passed" else report["failure_code"]
     def interrupted_report(self,code):
         if self.checkpoint is not None:return canonical(dict(self.checkpoint,comparison=comparison_failure("comparison_interrupted")))
-        return self.failure(code)
+        r=self.failure(code)
+        if code=="supervisor_failed":return canonical(dict(r,supervisor_diagnostic=summarize(self.worker_stage,self.worker_exit,self.worker_entered,self.worker_stderr,self.worker_reason)))
+        return r
     async def run(self):
         try:
             await super().run()
