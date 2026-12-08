@@ -107,3 +107,18 @@ def stage_current_tile(overlay,base,current,target):
     require(base.parent==current.parent==target.parent,"isolated reference")
     return _stage(overlay,current,target,current_hashes(base),TILE_SHA,TILE_SIZE,TILE,
         {"dxgi.dll":("tiled-dxgi.dll",TILE["candidate_dll_sha256"],TILE["candidate_dll_size"])})
+
+PACK_STEM_SHA="f8288b5bffdfaf80c16f28c953f6d67a0ffb77d61bd27347216cde9bc62911b0"
+PACK_STEM_SIZE=6613238
+PACK_STEM=dict(schema="native-alpha-pack-stem-overlay-v1",base_archive_sha256=ARCHIVE_SHA,
+    reference_overlay_sha256=CURRENT_SHA,reference_dll_sha256=CURRENT["candidate_dll_sha256"],
+    caller_sha256=CURRENT["caller_sha256"],caller_revision=CURRENT["caller_revision"],
+    candidate_dll_revision="e340e021e7b1cfbd2f8eeeda688e3164fede4ab0",
+    candidate_dll_sha256="2e5879b6e2eb6c4b9c92a497ed480da0ca56c2629453e7680677c518e92c7ab4",candidate_dll_size=27873280,
+    qualified_software_run=48087507401,source_artifact=16178664447,comparison_artifact=16180627489,
+    runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False)
+def stage_current_pack_stem(overlay,base,current,target):
+    base,current,target=map(Path,(base,current,target))
+    require(base.parent==current.parent==target.parent,"isolated reference")
+    return _stage(overlay,current,target,current_hashes(base),PACK_STEM_SHA,PACK_STEM_SIZE,PACK_STEM,
+        {"dxgi.dll":("pack-stem-dxgi.dll",PACK_STEM["candidate_dll_sha256"],PACK_STEM["candidate_dll_size"])})
