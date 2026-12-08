@@ -1,8 +1,7 @@
 name: LAB V2 import exact editable release source (shadow)
+# Historical reconstruction, not the current package build path.
 on:
-  push:
-    branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['.github/workflows/lab-source-snapshot-v2.yml','tools/release_v2/snapshot_release.py']
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read

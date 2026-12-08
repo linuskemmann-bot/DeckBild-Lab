@@ -2,7 +2,8 @@ name: LAB V2 direct canonical source tree build (shadow)
 on:
   push:
     branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['release-src/**','tools/release_v2/build_tree.py','tools/release_v2/test_build_tree.py','tools/release_v2/tree-plan.json','.github/workflows/lab-tree-build-v2.yml']
+    paths: ['release-src/**','tools/release_v2/build_tree.py','tools/release_v2/build_lab.py','tools/release_v2/snapshot_release.py','tools/release_v2/fetch_foundation.py','tools/release_v2/test_fetch_foundation.py','tools/release_v2/test_build_tree.py','tools/release_v2/tree-plan.json','.github/workflows/lab-tree-build-v2.yml']
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
@@ -15,14 +16,13 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/release_v2/test_build_tree.py
+      - run: python3 tools/release_v2/test_fetch_foundation.py
       - name: Fetch immutable foundation and build directly from repository source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16184066200/zip" > artifact.zip
-          echo '051ed66ad29f23298db55cf8df25b3c8a89713f4bd0b6000bcddebad51e7a0e9  artifact.zip' | sha256sum -c
-          unzip -q artifact.zip -d foundation
+          python3 tools/release_v2/fetch_foundation.py foundation/DeckBild-Lab-0.4.63.zip
           python3 tools/release_v2/build_tree.py foundation/DeckBild-Lab-0.4.63.zip release-src tools/release_v2/tree-plan.json tree-built.zip --compare foundation/DeckBild-Lab-0.4.63.zip | tee tree-build.log
           unzip -p tree-built.zip 'DeckBild Lab/dist/index.js' > index.js
           node --check index.js

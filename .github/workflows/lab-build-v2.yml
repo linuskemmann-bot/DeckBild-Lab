@@ -1,8 +1,7 @@
 name: LAB V2 manifest-driven build and release replay (shadow only)
+# Historical reconstruction, not the current package build path.
 on:
-  push:
-    branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['tools/release_v2/**','.github/workflows/lab-build-v2.yml']
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
