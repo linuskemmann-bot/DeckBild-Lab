@@ -125,6 +125,7 @@ class NextPrivateNativeAlphaProbe(PrivateNativeAlphaProbe):
     async def fetch_optional(self):
         from native_alpha_next_fetch import fetch_specialized,fetch_next
         from native_alpha_next_receipt import ORDER,failure,canonical as canonical_variant
+        from native_alpha_next_review import VARIANTS
         self.variant_failures={}
         async def download(fn,*args):
             stop=threading.Event()
@@ -138,8 +139,8 @@ class NextPrivateNativeAlphaProbe(PrivateNativeAlphaProbe):
         self.progress="Aktuelle V11-Referenz wird geprüft"
         await download(fetch_specialized)
         for variant in ORDER:
-            self.progress={"pack_stem":"Pack-Stem-Paket wird geprüft","tile":"Residual-Tile-Paket wird geprüft","profile":"GPU-Profilingpaket wird geprüft"}[variant]
-            try:await download(fetch_next,{"pack_stem":"pack-stem","tile":"tile","profile":"profile"}[variant])
+            self.progress=VARIANTS[variant]["download_label"]
+            try:await download(fetch_next,VARIANTS[variant]["fetch_key"])
             except DownloadFailure as e:
                 self.variant_failures[variant]=canonical_variant(variant,dict(failure(variant,"overlay_download_failed"),download_diagnostic=e.diagnostic))
             except Exception:

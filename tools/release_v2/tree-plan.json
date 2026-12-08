@@ -1,7 +1,18 @@
 {
   "schema": "deckbild-lab-tree-plan-v2",
-  "version": "0.4.63",
+  "version": "0.4.64",
   "foundation_sha256": "9176e451cd8032050cd944be292ca9f047aede10f107a69bc960204036917e8b",
-  "changes": {},
-  "additions": {}
+  "changes": {
+    "DeckBild Lab/native_alpha_next_review.py": "8702e9e1ece06fac9b5cfd5a0920600398d40bf40c70f8e5c3264b8a11b656b2",
+    "DeckBild Lab/native_alpha_next_receipt.py": "17db729c40b114c9ef8587353ad1a46f1badd533748fe1e9c72cc5b8f44f4556",
+    "DeckBild Lab/native_alpha_probe_child.py": "a8372077e99f36db594d79ad4eb9f5e6dc66f5e11708893923b2f904006e3260",
+    "DeckBild Lab/native_alpha_private_probe.py": "a2a7bcbc9fc445dabe6445bbe55370f7b23e99fedf37706c786ec0e56e09bd50",
+    "DeckBild Lab/native_alpha_probe.py": "f7d4a05f7a4d1d078981374744c78b9a6f3f466f456c999422cbef01da8b588f",
+    "DeckBild Lab/native_alpha_next_fetch.py": "62d9d69f182d2f2f6f44a308bb1864e0d47b4bd42be7807eb36d97b326921253",
+    "DeckBild Lab/plugin.json": "1d3de442d06cf1396157f6175f8efacb074ec13e0ba62bb6c07b3c601f2d2a15",
+    "DeckBild Lab/package.json": "8c76e1c389d0c43744562694a3ac3fea38774475c9bc3f584a534ff7cff65342"
+  },
+  "additions": {
+    "DeckBild Lab/native_alpha_candidate_contract.py": "acf3bb4a53a7e130fe73a7104e70bb6e81cce51c3dda77b88ddee0acef80dd48"
+  }
 }

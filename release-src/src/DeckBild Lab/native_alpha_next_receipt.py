@@ -5,10 +5,9 @@ variant; never treat profiling or a faster single frame as game approval.
 """
 from pathlib import Path
 from native_alpha_comparison import require,verified_report,compare_reports,canonical as legacy_canonical,failure as legacy_failure
-from native_alpha_next_review import CURRENT_SHA,PACK_STEM_SHA,TILE_SHA,PROFILE_SHA,stage_current_pack_stem,stage_current_tile,stage_current_profile
+from native_alpha_next_review import CURRENT_SHA,VARIANTS,ORDER,stage_variant
 from native_stage_timing_receipt import read_stage_timing,same_total
-PINS={"pack_stem":PACK_STEM_SHA,"tile":TILE_SHA,"profile":PROFILE_SHA}
-ORDER=("pack_stem","tile","profile")
+PINS={key:spec["sha256"] for key,spec in VARIANTS.items()}
 SCHEMA="lab-native-alpha-next-variant-v1"
 def from_legacy(variant,r,detail=None):
     r=legacy_canonical(r)
@@ -40,8 +39,7 @@ def run_variant(variant,root,base,package,overlay,verify,reference,devices,idle,
         require(a["device"] in devices and verify.verify(root)==reference,"reference integrity")
         phase="not_idle";require(idle(),"not idle")
         phase="overlay_invalid";candidate=root/(variant+"-package")
-        stage={"pack_stem":stage_current_pack_stem,"tile":stage_current_tile,"profile":stage_current_profile}[variant]
-        stage(overlay,base,package,candidate)
+        stage_variant(variant,overlay,base,package,candidate)
         results=root/(variant+"-results");results.mkdir(mode=0o700)
         phase="not_idle";require(idle(),"not idle before control")
         phase="control_failed";require(run_mode(results,candidate,"bypass",steam,exe,strategy,env)==0,"candidate control failed")

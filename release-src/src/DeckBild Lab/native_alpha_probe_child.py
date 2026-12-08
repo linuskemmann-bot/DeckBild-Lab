@@ -19,7 +19,7 @@ from fsr_preflight import stage_probe
 from fsr_diagnostics import sample as sample_fsr
 from fsr_graphics_env import graphics_env
 from native_alpha_probe_diagnostic import diagnose
-from native_alpha_next_review import stage_current,CURRENT_SHA
+from native_alpha_next_review import stage_current,CURRENT_SHA,VARIANTS
 from native_alpha_next_receipt import ORDER,run_variant
 
 def idle():
@@ -128,9 +128,8 @@ def main():
         except Exception:return fail("probe_invalid",diagnostic("probe",0))
         report["reference_overlay_sha256"]=CURRENT_SHA
         report["variants"]={}
-        files={"pack_stem":"pack-stem-overlay.zip","tile":"residual-tile-overlay.zip","profile":"specialized-profile-overlay.zip"}
         for variant in ORDER:
-            candidate=Path(sys.argv[1])/files[variant]
+            candidate=Path(sys.argv[1])/VARIANTS[variant]["file"]
             if not (candidate.exists() or candidate.is_symlink()):continue
             print("alpha_probe_checkpoint_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
             print("alpha_probe_progress=variant:"+variant,flush=True)

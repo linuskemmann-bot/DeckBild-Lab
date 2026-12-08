@@ -2,7 +2,7 @@ name: LAB V2 direct canonical source tree build (shadow)
 on:
   push:
     branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['release-src/**','tools/release_v2/build_tree.py','tools/release_v2/build_lab.py','tools/release_v2/snapshot_release.py','tools/release_v2/fetch_foundation.py','tools/release_v2/test_fetch_foundation.py','tools/release_v2/test_build_tree.py','tools/release_v2/tree-plan.json','.github/workflows/lab-tree-build-v2.yml']
+    paths: ['release-src/**','tools/release_v2/build_tree.py','tools/release_v2/build_lab.py','tools/release_v2/snapshot_release.py','tools/release_v2/fetch_foundation.py','tools/release_v2/test_fetch_foundation.py','tools/release_v2/test_build_tree.py','tools/release_v2/tree-plan.json','tools/release_v2/test_candidate_contract.py','tools/release_v2/test_shadow_updater.py','.github/workflows/lab-tree-build-v2.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +15,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: updater
+          persist-credentials: false
       - run: python3 tools/release_v2/test_build_tree.py
       - run: python3 tools/release_v2/test_fetch_foundation.py
       - name: Fetch immutable foundation and build directly from repository source
@@ -23,11 +29,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/release_v2/fetch_foundation.py foundation/DeckBild-Lab-0.4.63.zip
-          python3 tools/release_v2/build_tree.py foundation/DeckBild-Lab-0.4.63.zip release-src tools/release_v2/tree-plan.json tree-built.zip --compare foundation/DeckBild-Lab-0.4.63.zip | tee tree-build.log
-          unzip -p tree-built.zip 'DeckBild Lab/dist/index.js' > index.js
+          mkdir -p evidence
+          python3 tools/release_v2/build_tree.py foundation/DeckBild-Lab-0.4.63.zip release-src tools/release_v2/tree-plan.json evidence/DeckBild-Lab-0.4.64.zip | tee evidence/tree-build.log
+          unzip -p evidence/DeckBild-Lab-0.4.64.zip 'DeckBild Lab/dist/index.js' > index.js
           node --check index.js
+          python3 tools/release_v2/test_candidate_contract.py evidence/DeckBild-Lab-0.4.64.zip -v
+          python3 tools/release_v2/test_shadow_updater.py evidence/DeckBild-Lab-0.4.64.zip updater foundation/DeckBild-Lab-0.4.63.zip evidence/updater-preflight.json
       - uses: actions/upload-artifact@v4
         with:
-          name: lab-v2-direct-source-build-proof
-          path: tree-build.log
+          name: lab-v2-shadow-candidate-package
+          path: evidence/
           if-no-files-found: error

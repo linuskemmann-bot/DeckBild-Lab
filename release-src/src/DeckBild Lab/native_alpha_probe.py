@@ -13,6 +13,7 @@ from native_alpha_comparison import canonical as canonical_comparison,failure as
 from native_alpha_specialization import canonical as canonical_specialization,failure as specialization_failure
 from native_alpha_stage_profile import canonical as canonical_profile,failure as profile_failure
 from native_alpha_next_receipt import CURRENT_SHA,ORDER,canonical as canonical_variant,failure as variant_failure
+from native_alpha_next_review import VARIANTS
 
 FAILURES={"nonroot_required","idle_or_memory","amd_pci_missing","payload_invalid","proton_missing",
           "graphics_session_missing","payload_download_failed","control_timeout","control_failed","control_invalid","probe_timeout",
@@ -180,7 +181,7 @@ class NativeAlphaProbe(HardwareBenchmark):
             elif s.startswith("alpha_probe_progress=variant:"):
                 variant=s.partition(":")[2]
                 if variant not in ORDER or self.checkpoint is None or self.checkpoint.get("reference_overlay_sha256")!=CURRENT_SHA or variant in self.checkpoint["variants"] or self.current_variant is not None:raise ValueError("variant order")
-                self.current_variant=variant;self.worker_phase("comparison");self.progress={"pack_stem":"V11 Pack-Stem Vergleich","tile":"V11 Residual-Tile Vergleich","profile":"GPU-Detailmessung der Spezialisierung"}[variant]
+                self.current_variant=variant;self.worker_phase("comparison");self.progress=VARIANTS[variant]["progress_label"]
             elif s.startswith("alpha_probe_checkpoint_json="):
                 phase=self.worker_stage;self.worker_phase("invalid_receipt")
                 if report is not None:raise ValueError("checkpoint order")

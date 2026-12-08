@@ -122,3 +122,22 @@ def stage_current_pack_stem(overlay,base,current,target):
     require(base.parent==current.parent==target.parent,"isolated reference")
     return _stage(overlay,current,target,current_hashes(base),PACK_STEM_SHA,PACK_STEM_SIZE,PACK_STEM,
         {"dxgi.dll":("pack-stem-dxgi.dll",PACK_STEM["candidate_dll_sha256"],PACK_STEM["candidate_dll_size"])})
+
+
+# The legacy device-eligible variants retain precisely their existing
+# immutable identities. One table is consumed by fetch, staging and receipt
+# routing; no network response can add a new variant or alter its pins.
+VARIANTS={
+    "pack_stem":dict(fetch_key="pack-stem",file="pack-stem-overlay.zip",
+        sha256=PACK_STEM_SHA,size=PACK_STEM_SIZE,stage=stage_current_pack_stem,
+        download_label="Pack-Stem-Paket wird geprüft",progress_label="V11 Pack-Stem Vergleich"),
+    "tile":dict(fetch_key="tile",file="residual-tile-overlay.zip",
+        sha256=TILE_SHA,size=TILE_SIZE,stage=stage_current_tile,
+        download_label="Residual-Tile-Paket wird geprüft",progress_label="V11 Residual-Tile Vergleich"),
+    "profile":dict(fetch_key="profile",file="specialized-profile-overlay.zip",
+        sha256=PROFILE_SHA,size=PROFILE_SIZE,stage=stage_current_profile,
+        download_label="GPU-Profilingpaket wird geprüft",progress_label="GPU-Detailmessung der Spezialisierung"),
+}
+ORDER=tuple(VARIANTS)
+def stage_variant(variant,overlay,base,current,target):
+    return VARIANTS[variant]["stage"](overlay,base,current,target)
