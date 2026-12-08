@@ -92,3 +92,18 @@ def stage_current_profile(overlay,base,current,target):
     return _stage(overlay,current,target,current_hashes(base),PROFILE_SHA,PROFILE_SIZE,PROFILE,
         {"dxgi.dll":("timing-dxgi.dll",PROFILE["timing_dll_sha256"],PROFILE["timing_dll_size"]),
          "alpha-native-owner.exe":("timing-alpha-native-owner.exe",PROFILE["timing_caller_sha256"],PROFILE["timing_caller_size"])})
+
+TILE_SHA="4066fe22843d4f7b1439b9353870e084beacf7d3687c85126c2ff33f6a08cffa"
+TILE_SIZE=6593085
+TILE=dict(schema="native-alpha-residual-tile-overlay-v1",base_archive_sha256=ARCHIVE_SHA,
+    reference_overlay_sha256=CURRENT_SHA,reference_dll_sha256=CURRENT["candidate_dll_sha256"],
+    caller_sha256=CURRENT["caller_sha256"],caller_revision=CURRENT["caller_revision"],
+    candidate_dll_revision="fa45d09601864566c34121f463a309f0f8e046fa",
+    candidate_dll_sha256="5afb574b4004c797e6656d619708cca5c5fab3a5161939c504f11f56b5344bc0",candidate_dll_size=27705344,
+    qualified_software_run=48086418971,source_artifact=16180620924,comparison_artifact=16180173091,
+    runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False)
+def stage_current_tile(overlay,base,current,target):
+    base,current,target=map(Path,(base,current,target))
+    require(base.parent==current.parent==target.parent,"isolated reference")
+    return _stage(overlay,current,target,current_hashes(base),TILE_SHA,TILE_SIZE,TILE,
+        {"dxgi.dll":("tiled-dxgi.dll",TILE["candidate_dll_sha256"],TILE["candidate_dll_size"])})
