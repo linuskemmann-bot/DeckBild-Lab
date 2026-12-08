@@ -19,9 +19,8 @@ from fsr_preflight import stage_probe
 from fsr_diagnostics import sample as sample_fsr
 from fsr_graphics_env import graphics_env
 from native_alpha_probe_diagnostic import diagnose
-from native_alpha_comparison import stage_fused,OVERLAY_SHA as REFERENCE_SHA
-from native_alpha_specialization import compare_after_reference
-from native_alpha_stage_profile import profile_after_reference
+from native_alpha_next_review import stage_current,CURRENT_SHA
+from native_alpha_next_receipt import ORDER,run_variant
 
 def idle():
     return not active_steam_app() and enough_memory()
@@ -83,11 +82,9 @@ def main():
             spec=importlib.util.spec_from_file_location("native_alpha_verify",package/"verify-alpha-native-hardware-probe.py")
             verify=importlib.util.module_from_spec(spec);spec.loader.exec_module(verify)
             base=package
-            overlay=Path(sys.argv[1])/"fused-overlay.zip"
-            reference_fused=overlay.exists() or overlay.is_symlink()
-            if reference_fused:
-                package=root/"fused-package"
-                stage_fused(overlay,base,package)
+            overlay=Path(sys.argv[1])/"specialization-overlay.zip"
+            package=root/"current-package"
+            stage_current(overlay,base,package)
         except Exception:return fail("payload_invalid")
         print("alpha_probe_progress=preflight",flush=True)
         env={"HOME":str(home),"USER":user.pw_name,"LOGNAME":user.pw_name,"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"}
@@ -129,22 +126,15 @@ def main():
                     "model_ms":r["model_ms"],"within_2ms":r["within_2ms"],"changed_pixels":r["changed_pixels"],
                     "mean_rgb_delta":r["mean_rgb_delta"],"max_rgb_delta":r["max_rgb_delta"],"last_reset_bit_exact":r["last_reset_bit_exact"]}
         except Exception:return fail("probe_invalid",diagnostic("probe",0))
-        if reference_fused:
-            report["reference_overlay_sha256"]=REFERENCE_SHA
-            candidate=Path(sys.argv[1])/"specialization-overlay.zip"
-            profile=Path(sys.argv[1])/"stage-timing-overlay.zip"
-            has_candidate=candidate.exists() or candidate.is_symlink()
-            has_profile=profile.exists() or profile.is_symlink()
-            if has_candidate or has_profile:
-                print("alpha_probe_checkpoint_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
-            if has_candidate:
-                print("alpha_probe_progress=comparison",flush=True)
-                report["specialization"]=compare_after_reference(root,base,package,candidate,verify,r,devices,idle,run_mode,steam,exe,strategy,local)
-            if has_profile:
-                if has_candidate:
-                    print("alpha_probe_checkpoint_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
-                print("alpha_probe_progress=profiling",flush=True)
-                report["stage_profile"]=profile_after_reference(root,base,package,profile,verify,r,devices,idle,run_mode,steam,exe,strategy,local)
+        report["reference_overlay_sha256"]=CURRENT_SHA
+        report["variants"]={}
+        files={"pack_stem":"pack-stem-overlay.zip","tile":"residual-tile-overlay.zip","profile":"specialized-profile-overlay.zip"}
+        for variant in ORDER:
+            candidate=Path(sys.argv[1])/files[variant]
+            if not (candidate.exists() or candidate.is_symlink()):continue
+            print("alpha_probe_checkpoint_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
+            print("alpha_probe_progress=variant:"+variant,flush=True)
+            report["variants"][variant]=run_variant(variant,root,base,package,candidate,verify,r,devices,idle,run_mode,steam,exe,strategy,local)
     # Only small fixed scalar fields, no paths/raw logs/frames. No upload here.
     print("alpha_probe_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":
