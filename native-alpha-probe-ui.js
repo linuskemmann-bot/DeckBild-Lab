@@ -22,14 +22,21 @@ function NativeAlphaProbePanel({fixedActive,mainBusy}) {
     const metric=(label,value)=>row(SP_JSX.jsx(Metric,{label,value}));
     const info=(message)=>row(SP_JSX.jsx("div",{style:note,children:message}));
     const report=probe?.report;
-    return SP_JSX.jsxs(DFL.PanelSection,{title:"V11 · Hardware-Einzelprobe (Review)",children:[
-        info("Automatisch über Messung starten bei geschlossenem Spiel. Privater Download ca. 120 MB."),
+    const comparison=report?.comparison;
+    return SP_JSX.jsxs(DFL.PanelSection,{title:"V11 · Hardwarevergleich (Review)",children:[
+        info("Automatisch über Messung starten bei geschlossenem Spiel. Privater Download ca. 127 MB."),
         metric("Status",probe?(labels[probe.state]??"Unbekannt"):"Backend nicht verfügbar"),
         probe?.progress&&running&&info(probe.progress),
         !probe?.ready&&probe&&info("Private LAB-Verbindung fehlt."),
         report?.status==="passed"&&metric("Modelllaufzeit",report.model_ms.toFixed(3)+" ms"),
         report?.status==="passed"&&metric("Ziel ≤ 2 ms",report.within_2ms?"Erreicht":"Überschritten"),
         report?.status==="passed"&&metric("FSR-Reset identisch",report.last_reset_bit_exact?"Ja":"Nein"),
+        comparison&&metric("Vergleich",comparison.status==="passed"?"Bildgleich":comparison.status==="output_mismatch"?"Abweichende Ausgabe":"Nicht abgeschlossen"),
+        comparison&&comparison.status!=="failed"&&metric("Optimierte Modelllaufzeit",comparison.fused_model_ms.toFixed(3)+" ms"),
+        comparison?.status==="passed"&&metric("Vergleichbare Einzelprobe",((1-comparison.fused_model_ms/comparison.baseline_model_ms)*100).toFixed(1)+" % weniger Zeit"),
+        comparison&&comparison.status!=="failed"&&metric("Bitgleiche Frames",String(comparison.exact_frames)+" / 6"),
+        comparison?.status==="failed"&&info("Referenz erhalten; Vergleich nicht abgeschlossen: "+({overlay_download_failed:"Zusatzdownload",overlay_invalid:"Zusatzpaket ungültig",not_idle:"Gerät nicht im Leerlauf",baseline_invalid:"Referenzprüfung",control_failed:"Kontrolllauf",control_invalid:"Kontrollnachweis",probe_failed:"Modelllauf",probe_invalid:"Modellnachweis"})[comparison.failure_code]),
+        comparison?.download_diagnostic&&metric("Zusatzdownload",comparison.download_diagnostic.stage+" · "+comparison.download_diagnostic.reason+(comparison.download_diagnostic.http_status?" · HTTP "+comparison.download_diagnostic.http_status:"")),
         report?.status==="failed"&&info(failures[report.failure_code]??"Test nicht bestätigt."),
         report?.diagnostic&&metric("Proton",({ge_10_32:"GE-Proton 10-32",experimental:"Experimental",proton_10:"Proton 10"})[report.diagnostic.proton]??"Unbekannt"),
         report?.diagnostic&&metric("Abgeschlossene Frames",String(report.diagnostic.frames_seen)+" / 3"),
