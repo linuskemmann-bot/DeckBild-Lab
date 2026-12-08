@@ -21,6 +21,7 @@ from fsr_graphics_env import graphics_env
 from native_alpha_probe_diagnostic import diagnose
 from native_alpha_comparison import stage_fused,OVERLAY_SHA as REFERENCE_SHA
 from native_alpha_specialization import compare_after_reference
+from native_alpha_stage_profile import profile_after_reference
 
 def idle():
     return not active_steam_app() and enough_memory()
@@ -131,10 +132,19 @@ def main():
         if reference_fused:
             report["reference_overlay_sha256"]=REFERENCE_SHA
             candidate=Path(sys.argv[1])/"specialization-overlay.zip"
-            if candidate.exists() or candidate.is_symlink():
+            profile=Path(sys.argv[1])/"stage-timing-overlay.zip"
+            has_candidate=candidate.exists() or candidate.is_symlink()
+            has_profile=profile.exists() or profile.is_symlink()
+            if has_candidate or has_profile:
                 print("alpha_probe_checkpoint_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
+            if has_candidate:
                 print("alpha_probe_progress=comparison",flush=True)
                 report["specialization"]=compare_after_reference(root,base,package,candidate,verify,r,devices,idle,run_mode,steam,exe,strategy,local)
+            if has_profile:
+                if has_candidate:
+                    print("alpha_probe_checkpoint_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
+                print("alpha_probe_progress=profiling",flush=True)
+                report["stage_profile"]=profile_after_reference(root,base,package,profile,verify,r,devices,idle,run_mode,steam,exe,strategy,local)
     # Only small fixed scalar fields, no paths/raw logs/frames. No upload here.
     print("alpha_probe_json="+json.dumps(report,allow_nan=False,separators=(",",":")),flush=True)
 if __name__=="__main__":
