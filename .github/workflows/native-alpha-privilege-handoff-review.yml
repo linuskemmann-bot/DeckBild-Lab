@@ -1,0 +1,77 @@
+name: Verify actual private archive handoff from root supervisor to non-root worker
+on:
+  push:
+    branches: [experimental/native-alpha-supervisor-fix-2026-12-08]
+    paths: ['.github/workflows/native-alpha-privilege-handoff-review.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Fetch exact tested candidate and pinned payloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3"; echo "$4  $3" | sha256sum -c; }
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/48072363748 | jq -e '.conclusion=="success" and .head_sha=="88807bd792877b19dd7e837effc149be8f5d283c"'
+          fetch DeckBild-Lab 16171728522 candidate.zip 1436bf51d86ec27854da69112f0c278ad139b894d4329d60dacb660bde682701
+          unzip -q candidate.zip -d candidate
+          echo '298162456bdf0d14a005b3d52d7d581b3fe214dcc4ec16d51987ea5032c78166  candidate/DeckBild-Lab-0.4.61.zip' | sha256sum -c
+          mkdir -p /tmp/lab-handoff /tmp/lab-handoff-input
+          unzip -q candidate/DeckBild-Lab-0.4.61.zip -d /tmp/lab-handoff
+          fetch DeckBild 15979056424 /tmp/lab-handoff-input/hardware-review.zip a374776f5b432527f3d05b7c727decf5c7e099c370ea94da3a45eeb7edebc4e9
+          fetch DeckBild 16150057918 overlay.zip a655f798a06b085b2231eef1420be0412c8ced1172aa92179238d9bdf5eff942
+          unzip -q overlay.zip -d /tmp/lab-handoff-input
+          (cd /tmp/lab-handoff-input && sha256sum -c SHA256SUMS)
+          sudo useradd -m -s /bin/bash labreview
+          sudo chown -R root:root /tmp/lab-handoff /tmp/lab-handoff-input
+          sudo chmod -R a-w /tmp/lab-handoff
+      - name: Run real supervisor with root-owned archives and actual unprivileged process
+        run: |
+          set -euo pipefail
+          cat >/tmp/lab-handoff-test.py <<'PY'
+          import asyncio,os,shutil,sys,tempfile
+          from pathlib import Path
+          from unittest.mock import patch
+          sys.path.insert(0,"/tmp/lab-handoff/DeckBild Lab")
+          import native_alpha_private_probe as p
+          import native_alpha_overlay_fetch as o
+          from native_alpha_outbox import NativeAlphaOutbox
+          from native_alpha_probe_package import digest,ARCHIVE_SHA
+          from native_alpha_comparison import OVERLAY_SHA
+          source=Path("/tmp/lab-handoff-input")
+          seen=[]
+          def fixture(name,sha):
+              def fetch(sync,root,stop):
+                  assert os.geteuid()==0 and not stop.is_set()
+                  assert root.stat().st_uid==0 and root.stat().st_mode&0o777==0o700
+                  path=root/name
+                  shutil.copyfile(source/name,path)
+                  path.chmod(0o644)
+                  assert digest(path)==sha
+                  seen.append(root)
+                  return path
+              return fetch
+          async def main():
+              assert os.geteuid()==0
+              with tempfile.TemporaryDirectory() as name:
+                  root=Path(name)
+                  box=NativeAlphaOutbox(root/"DeckBild Lab")
+                  box.sync.config=lambda:{"repo":"synthetic-ci-only","token":"not-a-real-credential"}
+                  probe=p.ComparisonPrivateNativeAlphaProbe(root,"labreview",box)
+                  with patch.object(p,"fetch",side_effect=fixture("hardware-review.zip",ARCHIVE_SHA)),patch.object(o,"fetch_overlay",side_effect=fixture("fused-overlay.zip",OVERLAY_SHA)):
+                      assert probe.start(True,False)=="started"
+                      await probe.task
+                  assert probe.worker_entered and probe.worker_exit==0,probe.report
+                  assert probe.report["failure_code"] in ("amd_pci_missing","idle_or_memory"),probe.report
+                  assert len(seen)==2 and seen[0]==seen[1] and not seen[0].exists()
+                  assert probe.root==root and probe.process is None
+                  assert box.active() is None and len(box.pending())==1
+                  print("ROOT_TO_NONROOT_HANDOFF_PASS",probe.report["failure_code"],probe.worker_exit,flush=True)
+          asyncio.run(main())
+          PY
+          sudo env -i HOME=/root PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/python3 -I -u /tmp/lab-handoff-test.py
