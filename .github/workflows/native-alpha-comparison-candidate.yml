@@ -1,0 +1,67 @@
+name: Qualify LAB 0.4.60 optional comparison candidate
+on:
+  push:
+    branches: [experimental/native-alpha-comparison-2026-12-08]
+    paths: ['.github/workflows/native-alpha-comparison-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: updater
+          persist-credentials: false
+      - name: Fetch exact reviewed inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          fetch DeckBild-Lab 16011578828 base ed5155b5398b98fe0da48245087202fba6818535f95b177a719cb1b834a4e5db
+          (cd base && sha256sum -c SHA256SUMS)
+          echo 'aa5ced41c8e28d5ac9011c3df206ae782405d7534bb7ad08042e59055c48f3e0  base/DeckBild-Lab-0.4.59.zip' | sha256sum -c
+      - name: Build private-payload update and verify exact updater
+        run: |
+          set -euo pipefail
+          python3 build-native-alpha-comparison-candidate.py base/DeckBild-Lab-0.4.59.zip candidate/DeckBild-Lab-0.4.60.zip
+          python3 test-comparison-updater.py candidate/DeckBild-Lab-0.4.60.zip updater base/DeckBild-Lab-0.4.59.zip candidate/updater-preflight.json
+          node --input-type=module --check < 'candidate/fixture/DeckBild Lab/dist/index.js'
+      - name: Test full extracted package and new private downloader
+        run: |
+          set -euo pipefail
+          cp test_native_alpha_probe.py test_native_alpha_lifecycle.py test_native_alpha_diagnostic.py test_fixed_measurement.py test_native_alpha_private.py test_native_alpha_one_button.py test_native_alpha_comparison.py test_native_alpha_overlay.py 'candidate/fixture/DeckBild Lab/'
+          cd 'candidate/fixture/DeckBild Lab'
+          python3 test_native_alpha_probe.py
+          python3 test_native_alpha_lifecycle.py
+          python3 test_native_alpha_diagnostic.py
+          python3 test_fixed_measurement.py
+          python3 test_native_alpha_private.py
+          python3 test_native_alpha_one_button.py
+          python3 test_native_alpha_comparison.py
+          python3 test_native_alpha_overlay.py
+      - name: Package evidence
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum DeckBild-Lab-0.4.60.zip > SHA256SUMS
+          printf '%s\n' 'LAB 0.4.60 comparison review candidate. Optional private overlay; reference retained. No active game integration or hardware approval.' > README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-Lab-0.4.60-COMPARISON-CANDIDATE
+          path: |
+            candidate/DeckBild-Lab-0.4.60.zip
+            candidate/updater-preflight.json
+            candidate/SHA256SUMS
+            candidate/README.txt
+          if-no-files-found: error
+          retention-days: 30
